@@ -1,2 +1,2 @@
 kind=attestation_letter
-sha256=fb3c37163cd3b58efb2a050ebd647f11debb7b1736ea448ebaccd1faf866c079
+sha256=7d85a4534ddca6a7edd2cd2ff723f08ba17119583169729662a80f4efd6f5815

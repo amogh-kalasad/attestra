@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from attestra.models import ENGAGEMENT_TYPES
+from attestra.models import ENGAGEMENT_TYPES, NEW_ENGAGEMENT_TYPES
 from attestra.reports.render import KINDS
 
 
@@ -22,7 +22,10 @@ def test_template_config_covers_assessment_types_and_frameworks():
     assert cfg["template_id"] == "attestra_builtin"
     for t in ENGAGEMENT_TYPES:
         assert t in cfg["supported_assessment_types"]
-    assert len(cfg["supported_frameworks"]) == 9
+    from attestra.compliance.engine import load_library
+
+    # Every framework in the control library is offered by the report template (and nothing else).
+    assert set(cfg["supported_frameworks"]) == set(load_library().frameworks)
     assert "retest" in cfg["kinds"]
     assert "technical" in cfg["kinds"]
     assert cfg["cvss_legend"]["critical"]
@@ -77,8 +80,12 @@ def test_technical_renders_stored_fields(loaded):
     assert "Standards and test types" in body
     assert "OWASP Top 10" in body or "A03:2021" in body
     assert "CVSS:3.1/AV:N" in body
-    assert "staging" in body
-    assert "web_dast" in body or "Web app scan" in body
+    from attestra.reports.labels import environment_label
+
+    assert environment_label("staging") in body  # environments render as display labels
+    from attestra.models import TEST_TYPES
+
+    assert TEST_TYPES["web_dast"]["label"] in body  # test types render with their catalogue label
     assert "Assumptions, limitations and confidentiality" in body
     assert "Conclusion" in body
     assert "DRAFT" in body
@@ -95,11 +102,11 @@ def test_retest_report_kind(loaded):
     with db.session() as s:
         findings = [f for f in services.list_findings(s, loaded) if f.status in ("new", "triaged", "validated")]
         assert findings
-        f = findings[0]
+        f = findings[0]  # read-only snapshot: use the rows transition() returns from here on
         if f.status == "new":
-            services.transition(s, f.id, to="triaged", actor="tester")
+            f = services.transition(s, f.id, to="triaged", actor="tester")
         if f.status == "triaged":
-            services.transition(s, f.id, to="validated", actor="tester", note="validated for retest test")
+            f = services.transition(s, f.id, to="validated", actor="tester", note="validated for retest test")
         rt = request_retest(s, f.id, actor="tester", note="please verify fix")
         finalize_retest(s, rt.id, result="still_open", actor="lead", force_asset_reached=True, note="still present")
         r = generate_report(s, loaded, kind="retest", actor="tester")
@@ -107,7 +114,9 @@ def test_retest_report_kind(loaded):
 
     assert "Retest and remediation verification" in body
     assert f"F-{f.id}" in body
-    assert "still_open" in body
+    from attestra.reports.labels import status_label
+
+    assert status_label("still_open") in body  # retest outcomes render as display labels
     assert "Unresolved risks" in body
     assert "Historical evidence is not overwritten" in body or "not overwritten" in body
 
@@ -143,16 +152,22 @@ def test_technical_report_for_each_assessment_type(fresh_db, eng_type):
 
     today = date.today()
     with db.session() as s:
+        # retest/continuous can no longer be created (kept for existing engagements only): create a
+        # current type and convert it, as a pre-existing record would be, to prove reports still render.
+        legacy = eng_type not in NEW_ENGAGEMENT_TYPES
         e = services.create_engagement(
             s,
             tenant=f"Type {eng_type}",
             name=f"{eng_type} engagement",
-            type=eng_type,
+            type="va" if legacy else eng_type,
             frameworks=["pci_dss_4"],
             window_start=today - timedelta(days=1),
             window_end=today + timedelta(days=1),
             actor="tester",
         )
+        if legacy:
+            e.type = eng_type
+            s.flush()
         kind = "retest" if eng_type == "retest" else "technical"
         r = generate_report(s, e.id, kind=kind, actor="tester")
         body = Path(r.path).read_text(encoding="utf-8")

@@ -281,3 +281,21 @@ def list_renewal_requests(
     if status:
         q = q.where(CreditRenewalRequest.status == status)
     return list(s.scalars(q))
+
+
+def refund_unstarted_run(s: Session, tenant_id: int, *, scan_run_id: int, engagement_id: int | None,
+                         actor: str, note: str) -> CreditTransaction | None:
+    """Pre-start refund for an admitted run that is refused before execution (e.g. the
+    organization's subscription lapsed while queued). Idempotent via the refund key."""
+    from attestra.persistence.mongo import collections as C
+    from attestra.persistence.mongo.adapters import _db
+
+    doc = _db()[C.CREDIT_TRANSACTIONS].find_one(
+        {"tenant_id": int(tenant_id), "scan_run_id": int(scan_run_id), "reason": REASON_SCAN_ADMIT}
+    )
+    if doc is None:
+        return None
+    debit = CreditTransaction(tenant_id=tenant_id, amount=doc["amount"], reason=REASON_SCAN_ADMIT)
+    debit.id = int(doc["_id"])
+    return refund_for_scan(s, tenant_id, actor=actor, scan_run_id=scan_run_id, engagement_id=engagement_id,
+                           debit_tx=debit, post_start=False, note=note)

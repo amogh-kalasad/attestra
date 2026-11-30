@@ -35,7 +35,8 @@ def _report(extra_eval_urls: tuple[str, ...] = ()) -> bytes:
             {
                 "@name": SHOP,
                 "alerts": [
-                    # Same plugin, two alertRefs: must stay two findings.
+                    # Same plugin, two CSP alertRefs: CSP directive alerts consolidate into one
+                    # "Weak or Incomplete CSP" finding per origin (review corrections).
                     _alert("10055", "10055-10", "CSP: script-src unsafe-eval", "693", "2",
                            [_inst(SHOP + p, evidence="script-src 'unsafe-eval'") for p in eval_urls]),
                     _alert("10055", "10055-5", "CSP: script-src unsafe-inline", "693", "2",
@@ -98,19 +99,18 @@ def test_zap_instances_grouped_per_rule_and_host(engagement):
         assert run.updated_findings == 0
         shop = [f for f in rows if f.location == SHOP + "/"]
         assert sorted(f.title for f in shop) == [
-            "CSP: script-src unsafe-eval",
-            "CSP: script-src unsafe-inline",
             "Cross Site Scripting (Reflected)",
+            "Weak or Incomplete Content Security Policy (CSP)",
             "X-Content-Type-Options Header Missing",
         ], titles
         api = [f for f in rows if f.location == "https://api.shop.example.com/"]
-        assert [f.title for f in api] == ["CSP: script-src unsafe-eval"]
-        assert len(rows) == 5
+        assert [f.title for f in api] == ["Weak or Incomplete Content Security Policy (CSP)"]  # same rule, other host: separate
+        assert len(rows) == 4
 
         by = {f.title: f for f in shop}
-        ev = by["CSP: script-src unsafe-eval"]
+        ev = by["Weak or Incomplete Content Security Policy (CSP)"]  # unsafe-eval (3 URLs) + unsafe-inline (2 URLs) on one origin
         assert ev.affected_urls == [SHOP + "/", SHOP + "/robots.txt", SHOP + "/sitemap.xml"]
-        assert ev.occurrences == 3
+        assert ev.occurrences == 5
         xss = by["Cross Site Scripting (Reflected)"]
         assert xss.affected_urls == [SHOP + "/search?q=1 [param: q]", SHOP + "/product [param: name]"]
         assert xss.severity == "high"
@@ -118,8 +118,9 @@ def test_zap_instances_grouped_per_rule_and_host(engagement):
         assert len(xcto.affected_urls) == 2
 
         obs = list(s.scalars(select(FindingObservation).where(FindingObservation.finding_id == ev.id)))
-        assert sorted(o.location for o in obs) == sorted(ev.affected_urls)
-        assert all(any(r.startswith("evidence: ") for r in o.evidence_refs) for o in obs)
+        assert len(obs) == 5 and {o.location for o in obs} == set(ev.affected_urls)
+        # The 3 unsafe-eval instances carry evidence text in the fixture; it is kept per observation.
+        assert sum(1 for o in obs if any(r.startswith("evidence: ") for r in o.evidence_refs)) == 3
 
 
 def test_reimport_is_idempotent(engagement):
@@ -132,7 +133,7 @@ def test_reimport_is_idempotent(engagement):
         run2 = services.import_results(s, engagement, tool="zap", filename="zap.json", data=data, actor="tester")
         after = {f.id: list(f.affected_urls) for f in _zap_findings(s, engagement)}
     assert run2.new_findings == 0
-    assert run2.updated_findings == run1.new_findings == 5
+    assert run2.updated_findings == run1.new_findings == 4
     assert before == after  # same findings, URL lists not duplicated
 
 
@@ -145,9 +146,9 @@ def test_new_url_on_rescan_joins_existing_finding(engagement):
             s, engagement, tool="zap", filename="zap2.json", data=_report(("/login",)), actor="tester"
         )
         rows = _zap_findings(s, engagement)
-        ev = next(f for f in rows if f.title == "CSP: script-src unsafe-eval" and f.location == SHOP + "/")
+        ev = next(f for f in rows if f.title == "Weak or Incomplete Content Security Policy (CSP)" and f.location == SHOP + "/")
     assert run2.new_findings == 0
-    assert len(rows) == 5
+    assert len(rows) == 4
     assert ev.affected_urls[-1] == SHOP + "/login"
     assert len(ev.affected_urls) == 4
 
@@ -174,7 +175,8 @@ def test_legacy_per_url_finding_is_adopted(engagement):
         legacy_id = legacy.id
         services.import_results(s, engagement, tool="zap", filename="zap.json", data=_report(), actor="tester")
         f = s.get(Finding, legacy_id)
-        evals = [x for x in _zap_findings(s, engagement) if x.title == "CSP: script-src unsafe-eval" and x.location == SHOP + "/"]
+        # The legacy per-URL row is adopted as the consolidated CSP finding (no duplicate row).
+        evals = [x for x in _zap_findings(s, engagement) if x.title == "Weak or Incomplete Content Security Policy (CSP)" and x.location == SHOP + "/"]
     assert [x.id for x in evals] == [legacy_id]
     assert f.status == "triaged"  # triage state kept
     assert f.location == SHOP + "/"
@@ -185,8 +187,8 @@ def test_scan_history_fingerprints_grouped():
     from attestra.history import _fingerprints_and_sev
 
     fps, by_sev = _fingerprints_and_sev(_report(), "zap", asset_id=1)
-    assert len(fps) == 5
-    assert sum(by_sev.values()) == 5
+    assert len(fps) == 4  # CSP directives on one origin share a fingerprint
+    assert sum(by_sev.values()) == 4
 
 
 def test_other_tools_not_grouped():
@@ -213,5 +215,5 @@ def test_technical_report_lists_affected_urls(engagement):
     assert "### Affected URLs (3)" in md
     assert "Affected URLs.</b> (3)" in body
     assert "<li>https://shop.example.com/sitemap.xml</li>" in body
-    assert "(3 affected URLs, listed below)" in body
-    assert "(3 observations)" in body
+    assert "(3 affected URLs, listed above)" in body
+    assert "(5 observations)" in body  # consolidated CSP finding: 3 + 2 instances

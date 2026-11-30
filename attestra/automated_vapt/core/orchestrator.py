@@ -282,6 +282,9 @@ def create_execution(
     guard.require_feature_enabled()
     guard.require_write(principal)
     eng = guard.load_engagement(s, engagement_id, principal)
+    from attestra.subscriptions.entitlements import require_tenant_feature
+
+    require_tenant_feature(int(eng.tenant_id), "vapt.run", actor=actor, context="vapt.create_execution")
     asset = guard.load_asset(s, eng, asset_id)
     # FND-07: asset-aware readiness (authorization must cover the asset environment).
     guard.assert_engagement_ready(eng, asset)
@@ -410,6 +413,11 @@ def run_execution(
         raise ServiceError(f"execution status {ex.status} cannot be started")
 
     eng = guard.load_engagement(s, ex.engagement_id, principal)
+    # Re-checked immediately before execution: a subscription that lapsed while the
+    # execution was queued never starts new paid work (the worker marks it FAILED).
+    from attestra.subscriptions.entitlements import require_tenant_feature
+
+    require_tenant_feature(int(eng.tenant_id), "vapt.run", actor=actor, context="vapt.run_execution")
     asset = guard.load_asset(s, eng, ex.asset_id) if ex.asset_id else None
     if asset is None:
         raise ServiceError("execution asset missing")

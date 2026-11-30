@@ -113,6 +113,9 @@ def create_share(
         raise ShareError(f"ttl_days must be between 1 and {MAX_TTL_DAYS}")
 
     eng, asset, scan = _resolve_targets(s, principal, kind=kind, asset_id=asset_id, scan_run_id=scan_run_id)
+    from attestra.subscriptions.entitlements import require_tenant_feature
+
+    require_tenant_feature(int(eng.tenant_id), "report.advanced", actor=principal.actor, context="share.create")
     raw = secrets.token_urlsafe(TOKEN_BYTES)
     # secrets.token_urlsafe(32) yields >32 bytes of entropy from the secrets module
     row = ShareLink(

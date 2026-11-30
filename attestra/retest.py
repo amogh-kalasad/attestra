@@ -159,6 +159,9 @@ def request_retest(
     f = s.get(Finding, finding_id)
     if not f:
         raise LookupError(f"finding {finding_id} not found")
+    from attestra.subscriptions.entitlements import require_engagement_feature
+
+    require_engagement_feature(int(f.engagement_id), "retest.request", actor=actor, context="retest.request")
     if f.status not in ("validated", "fixed"):
         raise services.ServiceError(f"cannot request retest from status '{f.status}'")
     if scan_run_id is not None:

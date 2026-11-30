@@ -35,6 +35,9 @@ def test_password_roundtrip(fresh_db):
 
 
 def test_four_eyes_by_user_id(fresh_db, loaded):
+    from tests.conftest import mark_endpoint_tested
+
+    mark_endpoint_tested(loaded)  # QA refuses to sign a technical report with zero tested endpoints
     import pytest
 
     from attestra import db

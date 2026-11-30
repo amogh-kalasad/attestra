@@ -1540,6 +1540,9 @@ def generate_report(
     if kind not in KINDS:
         raise services.ServiceError(f"kind must be one of {KINDS}")
     eng = services.get_engagement(s, engagement_id)
+    from attestra.subscriptions.entitlements import require_tenant_feature
+
+    require_tenant_feature(int(eng.tenant_id), "report.generate", actor=actor, context=f"report.generate:{kind}")
     _assert_not_before_window(eng)
     if kind == "compliance":
         if not framework:

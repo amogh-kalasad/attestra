@@ -49,9 +49,13 @@ def legacy_db():
 
 def test_0004_applies_once_and_is_additive(legacy_db):
     from attestra.persistence.mongo import collections as C
-    from attestra.persistence.mongo.migrations import apply_pending
+    from attestra.persistence.mongo.migrations import MIGRATIONS, apply_pending
 
-    assert apply_pending(legacy_db) == ["0004_upgrade_int_indexes"]
+    # Every revision after 0003 is pending on this deployment (0004 plus any later ones),
+    # applied once and in order; a second run applies nothing.
+    expected = [rev for rev, _d, _f in MIGRATIONS if not rev.startswith(("0001", "0002", "0003"))]
+    applied = apply_pending(legacy_db)
+    assert applied == expected and applied[0] == "0004_upgrade_int_indexes"
     assert apply_pending(legacy_db) == []
     names = set(legacy_db.list_collection_names())
     assert {C.API_INVENTORIES, C.DISCOVERY_CANDIDATES, C.ASSET_SNAPSHOTS, C.ASSET_CHANGE_EVENTS} <= names

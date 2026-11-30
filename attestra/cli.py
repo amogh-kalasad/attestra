@@ -761,6 +761,32 @@ def cmd_worker(args) -> None:
     print("worker stopped")
 
 
+def cmd_billing_reconcile(args) -> None:
+    import json as _json
+
+    from attestra import config
+    from attestra.subscriptions import reconcile
+
+    config.validate_runtime_config()
+    print(_json.dumps(reconcile.run(actor="cli"), default=str, indent=2))
+
+
+def cmd_billing_notify(args) -> None:
+    from attestra.subscriptions import notifications
+
+    print(notifications.deliver_pending())
+
+
+def cmd_billing_status(args) -> None:
+    from attestra.subscriptions.routes import admin_subscription_rows
+
+    for r in admin_subscription_rows():
+        if args.review_only and not r["review_required"]:
+            continue
+        flag = " [REVIEW]" if r["review_required"] else ""
+        print(f"{r['tenant_id']:>5}  {r['account_type']:<8} {r['status']:<20} {r['plan']:<22} {r['name']}{flag}")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="attestra", description="Attestra: from findings to signed attestation.")
     p.add_argument("--actor", default="cli", help="legacy actor name when no --api-key / --user (offline only)")
@@ -984,6 +1010,15 @@ def main(argv: list[str] | None = None) -> None:
     sps.add_argument("--mongo-uri", default=None)
     sps.add_argument("--mongo-db", default=None)
     sps.set_defaults(fn=cmd_mongo_migrate_status)
+
+    sp = sub.add_parser("billing", help="subscription billing operations (reconcile, notifications, status)")
+    bsub = sp.add_subparsers(dest="billing_cmd", required=True)
+    bsub.add_parser("reconcile", help="retry failed webhooks, sync provider state, expire grants, send emails"
+                    ).set_defaults(fn=cmd_billing_reconcile)
+    bsub.add_parser("notify", help="deliver queued subscription emails").set_defaults(fn=cmd_billing_notify)
+    bst = bsub.add_parser("status", help="show organization subscription classification and access")
+    bst.add_argument("--review-only", action="store_true", help="only organizations needing classification review")
+    bst.set_defaults(fn=cmd_billing_status)
 
     sp = sub.add_parser("serve", help="run the API and dashboard")
     sp.add_argument("--host", default="127.0.0.1")

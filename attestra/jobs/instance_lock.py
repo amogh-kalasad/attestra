@@ -10,8 +10,9 @@ from pathlib import Path
 from attestra import config
 
 # A running worker refreshes its lock file every ~30 s (see WorkerPool._heartbeat).
-# The web page treats an older lock as "looks stale"; acquire() still only frees a
-# lock whose process is gone, so a stale-looking lock never starts a second worker.
+# A lock not refreshed for LOCK_REFRESH_STALE_S is treated as abandoned (hung worker, or
+# kill -9 across container PID namespaces): acquire() takes it over and the web page shows
+# it as a stale lock rather than a running worker.
 LOCK_REFRESH_STALE_S = 600
 
 _STILL_ACTIVE = 259

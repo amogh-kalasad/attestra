@@ -1,0 +1,128 @@
+{% extends "_layout.html" %}
+{% block title %}Plans &amp; pricing &middot; Attestra{% endblock %}
+{% block main %}
+<div class="page-head">
+  <div>
+    <h1>Plans &amp; pricing</h1>
+    <p class="meta">Every organization starts with Basic access. Paid plans unlock engagement creation, testing, and reporting for everyone in your organization; each person's role still decides what they can do.</p>
+  </div>
+  {% if any_annual %}
+  <div class="actions" role="group" aria-label="Billing interval">
+    <a class="btn {{ '' if interval == 'month' else 'ghost' }}" href="/pricing?interval=month" {{ 'aria-current=true' if interval == 'month' }}>Monthly</a>
+    <a class="btn {{ '' if interval == 'year' else 'ghost' }}" href="/pricing?interval=year" {{ 'aria-current=true' if interval == 'year' }}>Annual</a>
+  </div>
+  {% endif %}
+</div>
+
+{% if checkout_cancelled %}<div class="flash err" role="status">Checkout was cancelled. Nothing was charged.</div>{% endif %}
+{% if current %}
+<div class="card current-plan">
+  <div><span class="meta">Your organization</span><br><strong>{{ current.plan.name }}</strong>
+    <span class="pill">{{ current.status|label }}</span>
+    {% if current.cancel_at_period_end and current.current_period_end %}<span class="meta"> · ends {{ current.current_period_end|dt("%Y-%m-%d") }}</span>{% endif %}</div>
+  <a class="btn ghost" href="/account/subscription">Manage subscription</a>
+</div>
+{% endif %}
+
+{% set paid = plans | selectattr("role", "equalto", "paid") | list %}
+{% if not paid %}
+<div class="card empty">
+  <h2>Paid plans are not available yet</h2>
+  <p class="meta">Plan pricing has not been published. Your organization keeps Basic access in the meantime.{% if contact_sales_url %} <a href="{{ contact_sales_url }}" rel="noopener">Contact sales</a>.{% endif %}</p>
+</div>
+{% endif %}
+
+<div class="plan-grid">
+  {% for p in plans %}
+  {% set price = p.prices.get(interval) %}
+  {% set is_current = current and current.plan.plan_id == p.plan_id %}
+  <section class="card plan-card{{ ' is-current' if is_current }}" aria-labelledby="plan-{{ p.plan_id }}">
+    <h2 id="plan-{{ p.plan_id }}">{{ p.name }}{% if is_current %} <span class="pill">Current</span>{% endif %}</h2>
+    <p class="meta">{{ p.description }}</p>
+    <div class="price">
+      {% if p.role == "default_access" %}
+        <strong>Included</strong><span class="meta">Basic access for every organization</span>
+      {% elif price %}
+        <strong>{{ fmt(price.amount_minor, p.currency) }}</strong><span class="meta">per {{ "month" if interval == "month" else "year" }}, billed {{ "monthly" if interval == "month" else "annually" }}</span>
+      {% elif p.contact_sales %}
+        <strong>Custom</strong><span class="meta">Contact sales for pricing</span>
+      {% else %}
+        <strong>—</strong><span class="meta">Not offered with {{ "monthly" if interval == "month" else "annual" }} billing</span>
+      {% endif %}
+    </div>
+    <ul class="limits">
+      <li>Seats: {{ p.limits.users if p.limits.users else ("Not limited by plan" if p.role == "paid" else "—") }}</li>
+      <li>Active engagements: {{ p.limits.engagements if p.limits.engagements else ("Not limited by plan" if p.role == "paid" else "View existing only") }}</li>
+      <li>Included scan credits per billing period: {{ p.included_credits_per_period if p.included_credits_per_period else "None included" }}</li>
+    </ul>
+    <div class="plan-action">
+      {% if p.role == "default_access" %}
+        <span class="meta">{{ "Your current access" if is_current else "Always included" }}</span>
+      {% elif is_current %}
+        <a class="btn ghost" href="/account/subscription">Manage</a>
+      {% elif price and price.available and p.purchasable %}
+        {% if not principal %}
+          <a class="btn" href="/register">Create an account to subscribe</a>
+        {% elif not current %}
+          <span class="meta">Subscriptions belong to an organization; ask your organization's billing administrator.</span>
+        {% elif not current.manageable %}
+          <span class="meta">Your organization is managed by Attestra operators.</span>
+        {% elif not can_manage %}
+          <span class="meta">Only your organization's billing administrator can subscribe.</span>
+        {% elif not billing_enabled %}
+          <span class="meta">Online checkout is not enabled on this deployment.</span>
+        {% elif current.paid_access and current.source == "provider" %}
+          <form method="post" action="/account/subscription/change-plan">
+            <input type="hidden" name="plan_id" value="{{ p.plan_id }}"><input type="hidden" name="interval" value="{{ interval }}">
+            <button type="submit" class="btn">Switch to {{ p.name }}</button>
+          </form>
+        {% else %}
+          <form method="post" action="/account/subscription/checkout" class="checkout-form">
+            <input type="hidden" name="plan_id" value="{{ p.plan_id }}"><input type="hidden" name="interval" value="{{ interval }}">
+            <button type="submit" class="btn" data-loading-text="Opening secure checkout…">Subscribe to {{ p.name }}</button>
+          </form>
+        {% endif %}
+      {% elif p.contact_sales %}
+        {% if contact_sales_url %}<a class="btn ghost" href="{{ contact_sales_url }}" rel="noopener">Contact sales</a>{% else %}<span class="meta">Contact your Attestra account manager.</span>{% endif %}
+      {% endif %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+
+{% if plans %}
+<div class="card">
+  <h2>Compare features</h2>
+  <div class="table-wrap">
+  <table class="compare">
+    <thead><tr><th scope="col">Feature</th>{% for p in plans %}<th scope="col">{{ p.name }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for group, feats in groups %}
+      <tr class="group"><th colspan="{{ plans|length + 1 }}" scope="rowgroup">{{ group }}</th></tr>
+      {% for f in feats %}
+      <tr><th scope="row">{{ f.label }}</th>
+        {% for p in plans %}<td>{% if f.id in p.features %}<span class="yes" aria-label="Included">✓</span>{% else %}<span class="no" aria-label="Not included">—</span>{% endif %}</td>{% endfor %}
+      </tr>
+      {% endfor %}
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="meta">Scan credits are an allowance: a feature must be included in your plan <em>and</em> your organization needs credits to run it. Prices are set by Attestra administrators and charged by our payment provider{% if plans|selectattr("currency")|list %} in the currency shown{% endif %}. Taxes may apply at checkout.</p>
+</div>
+{% endif %}
+
+<style>
+  .plan-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:var(--space-4); }
+  .plan-card { display:flex; flex-direction:column; gap:10px; }
+  .plan-card.is-current { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+  .plan-card .price strong { display:block; font-size:26px; letter-spacing:-.02em; }
+  .plan-card .limits { margin:0; padding-left:18px; color:var(--ink-2); font-size:13px; }
+  .plan-card .plan-action { margin-top:auto; }
+  .current-plan { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  table.compare td { text-align:center; }
+  table.compare tr.group th { background:var(--field); font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--quiet); }
+  table.compare .yes { color:var(--ok-ink); font-weight:700; }
+  table.compare .no { color:var(--quiet); }
+</style>
+{% endblock %}

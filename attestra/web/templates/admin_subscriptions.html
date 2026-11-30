@@ -1,0 +1,35 @@
+{% extends "_layout.html" %}
+{% block title %}Subscriptions &middot; Billing administration &middot; Attestra{% endblock %}
+{% block main %}
+<div class="page-head">
+  <div><h1>Organization subscriptions</h1>
+  <p class="meta"><strong>Customer</strong> organizations are governed by subscriptions (Basic until paid). <strong>Managed</strong> organizations are operator-run and use the internal managed plan. Rows marked “review” were classified by migration and need confirmation.</p></div>
+  <div class="actions">
+    <form method="get" action="/admin/subscriptions" class="row" style="gap:6px">
+      <label for="status" class="sr">Status</label>
+      <select id="status" name="status" onchange="this.form.submit()"><option value="">All statuses</option>{% for s in statuses %}<option value="{{ s }}" {{ "selected" if s == status_filter }}>{{ s|label }}</option>{% endfor %}</select>
+    </form>
+    <a class="btn ghost" href="/admin/billing/events">Billing events</a>
+  </div>
+</div>
+<div class="card">
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Organization</th><th>Type</th><th>Access</th><th>Status</th><th>Source</th><th>Period end</th><th></th></tr></thead>
+    {% for r in rows %}
+    <tr>
+      <td><strong>{{ r.name }}</strong> <span class="meta">#{{ r.tenant_id }}</span></td>
+      <td>{{ r.account_type|label }}{% if r.review_required %} <span class="pill" title="Classified automatically by migration; confirm or change">review</span>{% endif %}</td>
+      <td>{{ r.plan }}{% if r.paid %} <span class="chip done">paid features</span>{% endif %}</td>
+      <td>{{ r.status|label }}{% if r.needs_reconcile %} <span class="pill" title="Waiting for reconciliation">sync</span>{% endif %}</td>
+      <td>{{ r.source|label if r.source else "—" }}</td>
+      <td>{{ r.current_period_end|dt("%Y-%m-%d") }}</td>
+      <td><a href="/admin/tenants/{{ r.tenant_id }}/subscription">Manage</a></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="meta">No organizations match.</td></tr>
+    {% endfor %}
+  </table>
+  </div>
+</div>
+{% endblock %}

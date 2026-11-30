@@ -22,6 +22,19 @@ _SessionLocal = None
 
 _UNSET = object()
 current_tenant_ids: ContextVar[frozenset[int] | None] = ContextVar("attestra_tenant_ids", default=None)
+# Innermost open MongoSession, so direct read helpers can autoflush pending writes first.
+active_session: ContextVar[object | None] = ContextVar("attestra_active_session", default=None)
+
+
+def autoflush_active() -> None:
+    """Flush the innermost open session (SQLAlchemy autoflush semantics for direct Mongo reads).
+
+    Reads that bypass the session (``read_models.view_all`` and friends) would otherwise miss
+    changes made earlier in the same unit of work, e.g. a finding just marked with a ticket.
+    """
+    s = active_session.get()
+    if s is not None:
+        s.flush()
 
 
 @contextmanager
@@ -53,9 +66,12 @@ def session(tenant_ids: Iterable[int] | None | object = _UNSET):
     else:
         ids = None if tenant_ids is None else frozenset(int(t) for t in tenant_ids)
     s = MongoSession(ids)
+    token = active_session.set(s)
     try:
         yield s
         s.commit()
     except Exception:
         s.rollback()
         raise
+    finally:
+        active_session.reset(token)

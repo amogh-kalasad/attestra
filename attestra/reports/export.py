@@ -152,6 +152,10 @@ def _set_export_fields(report, **fields) -> None:
         from attestra.persistence.mongo import report_store
 
         report_store.set_fields(report.id, fields)
+        # Keep the caller's view current (it is a snapshot of the document).
+        report._doc.update(fields)
+        for k in fields:
+            report._cache.pop(k, None)
         return
     for k, v in fields.items():
         setattr(report, k, v)

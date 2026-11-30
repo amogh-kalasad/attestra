@@ -112,7 +112,7 @@ def test_engagement_json_export_shape_and_audit(loaded):
         payload = export_engagement_json(s, loaded, actor="exporter@test")
 
         assert payload["version"] == __version__
-        assert payload["export_schema_version"] == EXPORT_SCHEMA_VERSION == 1
+        assert payload["export_schema_version"] == EXPORT_SCHEMA_VERSION == 2
         assert set(payload) >= {"version", "export_schema_version", "engagement", "findings", "controls", "evidence", "reports"}
 
         eng = payload["engagement"]
@@ -159,7 +159,13 @@ def test_engagement_json_export_evidence_no_body_keys(loaded):
     from attestra import db, services
     from attestra.reports.engagement_export import export_engagement_json
 
-    allowed = {"kind", "filename", "sha256", "note", "finding_id"}
+    # Reviewed metadata whitelist (provenance, capture and redaction state); adding a field to the
+    # export must be a deliberate change here. Bodies, paths, and secrets stay forbidden.
+    allowed = {
+        "id", "kind", "filename", "sha256", "note", "finding_id", "role", "content_type", "source_tool",
+        "source_tool_label", "observation_id", "import_run_id", "parent_evidence_id", "redaction_status",
+        "capture_status", "capture_failure_reason", "captured_by", "captured_at",
+    }
     forbidden = {"body", "bytes", "content", "data", "path", "password", "secret", "api_key", "token"}
 
     with db.session() as s:
@@ -311,23 +317,20 @@ def test_xlsx_evidence_metadata_only(loaded):
     ws = wb["Evidence"]
     headers = [c.value for c in next(ws.iter_rows(min_row=1, max_row=1))]
     assert "path" not in headers
-    assert headers == [
-        "finding_id",
-        "evidence id",
-        "kind",
-        "filename",
-        "sha256",
-        "note",
-    ]
+    from attestra.reports.xlsx_export import EVIDENCE_COLUMNS
+
+    assert headers == list(EVIDENCE_COLUMNS)
+    assert not any("path" in h or "body" in h or "content" in h for h in headers)
+    col = {h: i for i, h in enumerate(headers)}
     rows = list(ws.iter_rows(min_row=2, values_only=True))
-    match = [r for r in rows if str(r[1]) == str(ev_id)]
+    match = [r for r in rows if str(r[col["evidence id"]]) == str(ev_id)]
     assert match
     row = match[0]
-    assert str(row[0]) == str(finding_id)
-    assert row[2] == "note"
-    assert row[3] == "cap.txt"
-    assert row[4] == sha
-    assert row[5] == "capture note"
+    assert str(row[col["finding_id"]]) == str(finding_id)
+    assert row[col["kind"]] == "note"
+    assert row[col["filename"]] == "cap.txt"
+    assert row[col["sha256"]] == sha
+    assert row[col["note"]] == "capture note"
     for cell in row:
         assert secret not in str(cell)
 
@@ -375,7 +378,7 @@ def test_api_and_ui_xlsx_json_routes(client, loaded, auth_headers):
     api_j = client.get(f"/api/engagements/{loaded}/export/json", headers=auth_headers)
     assert api_j.status_code == 200, api_j.text
     payload = api_j.json()
-    assert payload["export_schema_version"] == 1
+    assert payload["export_schema_version"] == 2
     assert "findings" in payload and "controls" in payload
 
     client.headers.pop("Authorization", None)

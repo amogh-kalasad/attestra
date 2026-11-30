@@ -91,7 +91,7 @@ Tenant-wide list of every target with grade, open counts, last scan, and score t
 
 Staff roll-up of open severity, SLA ageing, weekly inflow, and worst/best site grades.
 
-`GET /dashboard` (template `dashboard.html`) calls [[attestra/dashboards.py#summary_for_principal]]. Keys: `open_by_severity`, `sla_ageing` (`ok` / `due_soon` within 7d / `overdue` via `Finding.sla_due`), `trend` (last N weeks opened plus current vs previous open), and `site_grades` (worst/best from [[attestra/services.py#list_tenant_sites]]). Read-only roles redirect to `/portal`. Nav links Dashboard; the page links to `/sites`.
+`GET /dashboard` ([[attestra/web/ui.py#metrics_dashboard]], template `dashboard.html`, linked from More → Ops) calls [[attestra/dashboards.py#summary_for_principal]]. Keys: `open_by_severity`, `sla_ageing` (`ok` / `due_soon` within 7d / `overdue` via `Finding.sla_due`), `trend` (last N weeks opened plus current vs previous open), and `site_grades` (worst/best from [[attestra/services.py#list_tenant_sites]]). Read-only roles redirect to `/portal`. Nav links Dashboard; the page links to `/sites`.
 
 ### Finding comments
 
@@ -121,7 +121,7 @@ CSS tab panels use `:target` / `:has(:target)` so `#edit` reveals Overview witho
 
 Client-side severity/status/tool/target filters on the findings card; the API supports the same filters.
 
-`engagement.html` `#findings` rows carry `data-severity`, `data-status`, `data-tools`, and `data-asset`. A filter bar updates visibility and an “N shown” count; optional query params (`severity`, `status`, `tool`, `asset`) are mirrored via `history.replaceState` and passed through [[attestra/web/ui.py#_engagement_ctx]] as `findings_filter`. Export CSV stays available. `GET /api/engagements/{eid}/findings` accepts `status`, `severity`, `tool`, and `asset_id` via [[attestra/services.py#list_findings]].
+`engagement.html` `#findings` rows carry `data-severity`, `data-status`, `data-tools`, `data-asset`, and `data-assignee`. A filter bar (severity, status, tool, target, assignee incl. “Assigned to me”) updates visibility and an “N shown” count via [[attestra/web/static/attestra.js]]; optional query params (`severity`, `status`, `tool`, `asset`, `assigned`) are mirrored via `history.replaceState` and passed through [[attestra/web/ui.py#_engagement_ctx]] as `findings_filter` (with `finding_assignees` / `me_username`). The finding page assigns or clears an assignee ([[attestra/web/ui.py#ui_assign_finding]]). Export CSV stays available. `GET /api/engagements/{eid}/findings` accepts `status`, `severity`, `tool`, and `asset_id` via [[attestra/services.py#list_findings]].
 
 ### In-page confirmation dialog
 
@@ -152,7 +152,7 @@ Spacing tokens (`--space-1`…`--space-7`) keep section gaps, card stacks inside
 
 Public customer signup creates a new organization and a tenant-scoped lead (never platform admin).
 
-When `ATTESTRA_CUSTOMER_SELF_SERVICE_REGISTRATION` is on (default), `/register` and `POST /api/register` call [[attestra/users/registration.py#register_customer]]: validate username/password/email/org, create tenant (`plan=standard`) + lead + membership, bootstrap credits via the existing credit account path, audit `user.self_register` / `tenant.create`, and send a best-effort welcome via [[attestra/users/mailer.py#send_welcome]]. Rate-limited like invite accept. Login at `/login` links to register when enabled; nonfunctional SSO buttons are not shown. Invites and CLI user creation remain unchanged. Subscription feature access continues to use `SUBSCRIPTION_SERVICE` credits and RBAC — customers cannot allocate credits or change their own plan.
+When `ATTESTRA_CUSTOMER_SELF_SERVICE_REGISTRATION` is on (default), `/register` and `POST /api/register` call [[attestra/users/registration.py#register_customer]]: validate username/password/email/org, create a `customer` tenant (legacy `plan=standard` label kept) + lead + membership, bootstrap credits via the existing credit account path, record Basic access in subscription history, audit `user.self_register` / `tenant.create`, and send a best-effort welcome via [[attestra/users/mailer.py#send_welcome]]. Rate-limited like invite accept. Login at `/login` links to register when enabled; nonfunctional SSO buttons are not shown. Invites and CLI user creation remain unchanged. New organizations start with read-only Basic access; paid features need a verified subscription ([[subscriptions]]). Credits stay governed by `SUBSCRIPTION_SERVICE`, and customers cannot allocate credits or grant themselves a plan.
 
 ## Client remediation portal
 

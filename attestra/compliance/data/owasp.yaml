@@ -77,6 +77,10 @@ cwe:
   770: {top10: A04, asvs: "V11.1.4", wstg: "WSTG-BUSL-05"}
   346: {top10: A07, asvs: "V14.5.3", wstg: "WSTG-CLNT-07"}
   1059: {top10: A04, asvs: "V1.1.1", wstg: "WSTG-INFO-10"}
+  # CWE-1427 LLM prompt injection (AASI AI-app tests). Primary reference is OWASP LLM Top 10
+  # LLM01 (ai_taxonomy.yaml); ASVS 4.0/WSTG 4.2 have no LLM items, so the closest web refs are
+  # the code-injection ones used for CWE-94.
+  1427: {top10: A03, asvs: "V5.2.1", wstg: "WSTG-INPV-11"}
 
 # OWASP Top 10 for LLM Applications 2025 (https://genai.owasp.org/llm-top-10/).
 # The 42001 control and CWE mapping lives in packs/iso_42001_2023.yaml (llm_top10).

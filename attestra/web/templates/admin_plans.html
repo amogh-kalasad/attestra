@@ -1,0 +1,30 @@
+{% extends "_layout.html" %}
+{% block title %}Plans &middot; Billing administration &middot; Attestra{% endblock %}
+{% block main %}
+<div class="page-head">
+  <div><h1>Subscription plans</h1>
+  <p class="meta">Published plans are versioned. Editing a published plan opens a new draft version; existing subscriptions keep the exact version they bought until they change plan.</p></div>
+  <div class="actions"><a class="btn" href="/admin/plans/new">New plan</a><a class="btn ghost" href="/admin/subscriptions">Subscriptions</a></div>
+</div>
+<div class="card">
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Plan</th><th>Version</th><th>State</th><th>Visibility</th><th>Monthly</th><th>Annual</th><th>Purchase</th><th></th></tr></thead>
+    {% for p in plans %}
+    <tr>
+      <td><strong>{{ p.name }}</strong><br><span class="mono meta">{{ p.plan_id }}</span>{% if p.system %} <span class="pill">system</span>{% endif %}</td>
+      <td>v{{ p.version }}</td>
+      <td><span class="st st-{{ p.state }}">{{ p.state|label }}</span>{% if p.problems %}<br><span class="meta" title="{{ p.problems|join('; ') }}">{{ p.problems|length }} item(s) before publishing</span>{% endif %}</td>
+      <td>{{ p.visibility|label }}</td>
+      <td>{{ fmt(p.prices.month.amount_minor, p.currency) }}</td>
+      <td>{{ fmt(p.prices.year.amount_minor, p.currency) }}</td>
+      <td>{{ "Checkout" if p.purchasable else ("Contact sales" if p.contact_sales else "—") }}</td>
+      <td><a href="/admin/plans/{{ p.plan_id }}">Edit</a></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="8" class="meta">No plans yet. Run migrations (attestra init) to seed the catalogue.</td></tr>
+    {% endfor %}
+  </table>
+  </div>
+</div>
+{% endblock %}

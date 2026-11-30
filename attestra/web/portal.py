@@ -191,6 +191,7 @@ def portal_finding(request: Request, eid: int, fid: int):
                 can_write
                 and has_permission(principal.role, "portal.retest_request")
                 and f.status in ("validated", "fixed")
+                and _retest_entitled(e.tenant_id)
             ),
             "evidence_max_bytes": PORTAL_EVIDENCE_MAX_BYTES,
         })
@@ -324,3 +325,10 @@ def auditor_engagement(request: Request, eid: int):
             "branding": tenant_branding(s, e.tenant_id),
             "can_write": False,
         })
+
+
+def _retest_entitled(tenant_id: int) -> bool:
+    """Show the retest form only when the organization's plan includes ``retest.request``."""
+    from attestra.subscriptions.entitlements import check_tenant_feature
+
+    return check_tenant_feature(int(tenant_id), "retest.request").allowed

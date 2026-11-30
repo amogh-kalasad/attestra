@@ -77,6 +77,11 @@ def _err(exc: Exception) -> HTTPException:
 
     if isinstance(exc, HTTPException):
         return exc
+    from attestra.subscriptions.entitlements import entitlement_http_exception
+
+    denied = entitlement_http_exception(exc)
+    if denied is not None:
+        return denied
     if isinstance(exc, (LookupError, TenantAccessDenied)):
         return HTTPException(404, str(exc).strip("'\""))
     if isinstance(exc, PermissionError):
@@ -204,6 +209,9 @@ class _DefaultOrch:
         from attestra.aasi.orchestrator import AasiOrchestrator, MemoryStore
 
         eng = _engagement(s, engagement_id, principal)
+        from attestra.subscriptions.entitlements import require_tenant_feature
+
+        require_tenant_feature(int(eng.tenant_id), "aasi.run", actor=actor, context="aasi.start_run")
         mongo = _mongo_store(s, principal)
         key = (idempotency_key or "").strip() or f"aasi-{engagement_id}-{uuid.uuid4().hex}"
         run = mongo.create_run(

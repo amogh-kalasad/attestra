@@ -83,6 +83,9 @@ def test_technical_numbering_consolidation_and_mongo_source(eng):
 
 
 def test_generate_sign_verify_and_audit(eng):
+    from tests.conftest import mark_endpoint_tested
+
+    mark_endpoint_tested(eng)  # QA refuses to sign a technical report with zero tested endpoints
     from attestra import db
     from attestra.reports import render
 
@@ -105,7 +108,11 @@ def test_generate_sign_verify_and_audit(eng):
     assert signed.status == "signed" and signed.approved_by == "lead" and signed.algorithm and signed.signed_at
     with db.session() as s:
         v = render.verify_report(s, rid)
-    assert v["status"] == "signed" and v["hash_matches"] and v["signature_valid"] and v["sha256"] == sha
+    # Signing re-seals the document (approver/QA names in document control), so the signed hash is
+    # the stored one, not the draft hash; it must match the file on disk and carry a valid signature.
+    stored = _m()["reports"].find_one({"_id": rid})["sha256"]
+    assert v["status"] == "signed" and v["hash_matches"] and v["signature_valid"] and v["sha256"] == stored
+    assert sha  # draft was sealed too
     actions = {a["action"] for a in _m()["audit_events"].find({"entity": "report", "entity_id": rid})}
     assert {"report.generate", "report.submit", "report.qa_approve", "report.sign"} <= actions
 

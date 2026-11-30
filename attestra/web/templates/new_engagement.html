@@ -26,7 +26,7 @@
     <h2>Client</h2>
     <p class="hint" style="margin-top:0;margin-bottom:14px">Who the engagement is for. Industry and country drive compliance framework recommendations.</p>
     <div class="fields">
-      <div><label for="tenant">Client / company name <span style="color:var(--danger)">*</span></label><input type="text" id="tenant" name="tenant" required placeholder="Example Retail Pvt Ltd"></div>
+      {% if own_org %}<div><label for="tenant">Organization</label><input type="text" id="tenant" name="tenant" value="{{ own_org }}" readonly aria-readonly="true"><p class="muted" style="margin:4px 0 0;font-size:12px">Engagements are created for your own organization.</p></div>{% else %}<div><label for="tenant">Client / company name <span style="color:var(--danger)">*</span></label><input type="text" id="tenant" name="tenant" required placeholder="Example Retail Pvt Ltd"></div>{% endif %}
       <div><label for="industry">Industry <span style="color:var(--danger)">*</span></label>
         <select id="industry" name="industry" required>
           <option value="">Select industry</option>

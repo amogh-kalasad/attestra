@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import threading
 import time
 import uuid
@@ -233,6 +234,20 @@ def resume_queued_jobs(s: Session, worker_id: str | None = None) -> int:
     return n
 
 
+def _refund_unstarted(s: Session, run: ScanRun, reason: str) -> None:
+    """Never-started run refused for subscription reasons: pre-start refund per credit policy."""
+    try:
+        from attestra.credits.service import refund_unstarted_run
+        from attestra.subscriptions.entitlements import tenant_for_engagement
+
+        tid = tenant_for_engagement(run.engagement_id)
+        if tid is not None:
+            refund_unstarted_run(s, tid, scan_run_id=run.id, engagement_id=run.engagement_id,
+                                 actor="system", note=f"Refund: run not started ({reason[:120]})")
+    except Exception:  # noqa: BLE001 - refund is best effort; ledger keeps the debit for review
+        logging.getLogger("attestra.jobs").warning("pre-start refund failed for run %s", run.id, exc_info=True)
+
+
 def run_one_job(s: Session, job: Job, *, cancel: threading.Event | None = None) -> None:
     """Execute adapter → hash raw → import → complete (or quarantine/fail).
 
@@ -267,6 +282,8 @@ def _run_one_job(s: Session, job: Job, *, cancel: threading.Event | None = None)
         run.status = "refused"
         run.refuse_reason = exc.reason
         fail_job(s, job, exc.reason, retry=False)
+        if str(exc.reason).startswith("subscription:"):
+            _refund_unstarted(s, run, exc.reason)
         return
 
     run.status = "running"

@@ -49,6 +49,9 @@ def test_every_kind_exports_twice_without_dropping_words(loaded, kind):
 
 
 def test_pdf_is_styled_and_marked_draft_until_signed(loaded):
+    from tests.conftest import mark_endpoint_tested
+
+    mark_endpoint_tested(loaded)  # QA refuses to sign a technical report with zero tested endpoints
     from attestra import db
     from attestra.reports import approve_report, generate_report
     from attestra.reports.export import export_report_formats

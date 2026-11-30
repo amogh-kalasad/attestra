@@ -1,0 +1,129 @@
+{% extends "_layout.html" %}
+{% block title %}Subscription &amp; billing &middot; Attestra{% endblock %}
+{% block main %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="/">Home</a><span aria-hidden="true">/</span><span class="current">Subscription &amp; billing</span>
+</nav>
+<div class="page-head">
+  <div>
+    <h1>Subscription &amp; billing</h1>
+    <p class="meta">Your organization's plan applies to everyone in it. Times are shown in {{ tz_label }}.</p>
+  </div>
+  <div class="actions"><a class="btn ghost" href="/pricing">Compare plans</a></div>
+</div>
+
+{% if sub.payment_action_required %}
+<div class="warn" role="alert"><strong>Payment action required.</strong> {% if sub.last_payment_failed_at %}The last payment attempt on {{ sub.last_payment_failed_at|dt }} failed. {% endif %}{% if sub.paid_access %}Paid features remain available until {{ sub.paid_access_until|dt }} (grace period).{% else %}Paid features are paused until payment succeeds.{% endif %} Existing data stays available.{% if can_manage and sub.billing_enabled %} Use <strong>Manage billing</strong> to update your payment method.{% endif %}</div>
+{% elif sub.status in ("expired", "cancelled", "suspended") and not sub.paid_access %}
+<div class="warn" role="status">Your subscription is <strong>{{ sub.status|label|lower }}</strong>. Your organization has read-only Basic access — existing engagements, findings, and reports remain available; new paid work is blocked. <a href="/pricing">Choose a plan</a> to reactivate.</div>
+{% endif %}
+
+<div class="stat-strip">
+  <div class="stat-card"><div class="label">Current access</div><div class="value">{{ sub.plan.name }}</div><div class="note">{{ "Paid features active" if sub.paid_access else "Basic (read-only) access" }}</div></div>
+  <div class="stat-card"><div class="label">Status</div><div class="value">{{ ("Managed" if sub.account_type == "managed" else (sub.status|label)) }}</div><div class="note">{% if sub.source == "manual" %}Granted by an Attestra administrator{% elif sub.source == "provider" %}Billed {{ sub.interval|label|lower if sub.interval else "" }}{% else %}No paid subscription{% endif %}</div></div>
+  <div class="stat-card"><div class="label">{{ "Ends" if sub.cancel_at_period_end else "Renews" }}</div><div class="value" style="font-size:18px">{{ (sub.current_period_end or sub.expires_at)|dt("%Y-%m-%d") }}</div><div class="note">{% if sub.current_period_start %}Period started {{ sub.current_period_start|dt("%Y-%m-%d") }}{% else %}—{% endif %}</div></div>
+  <div class="stat-card"><div class="label">Test-run credits</div><div class="value">{{ sub.credits.balance }}</div><div class="note">of {{ sub.credits.grant_total }} granted{% if not sub.credits.enforcement %} (informational){% endif %}</div></div>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h2>Plan details</h2>
+    <table>
+      <tr><th scope="row">Plan</th><td>{{ (sub.subscribed_plan.name if sub.subscribed_plan else sub.plan.name) }}{% if sub.subscribed_plan %} <span class="meta">v{{ sub.subscribed_plan.version }}</span>{% endif %}</td></tr>
+      <tr><th scope="row">Billing interval</th><td>{{ sub.interval|label if sub.interval else "—" }}</td></tr>
+      <tr><th scope="row">Started</th><td>{{ sub.started_at|dt }}</td></tr>
+      <tr><th scope="row">Current period</th><td>{% if sub.current_period_start %}{{ sub.current_period_start|dt("%Y-%m-%d") }} → {{ sub.current_period_end|dt("%Y-%m-%d") }}{% else %}—{% endif %}</td></tr>
+      <tr><th scope="row">Cancellation</th><td>{% if sub.cancel_at_period_end %}Scheduled for {{ sub.current_period_end|dt("%Y-%m-%d") }}{% elif sub.cancelled_at %}Cancelled {{ sub.cancelled_at|dt }}{% else %}Not scheduled{% endif %}</td></tr>
+      {% if sub.scheduled_change %}<tr><th scope="row">Scheduled change</th><td>Moves to {{ sub.scheduled_change.plan_id|label }} on {{ sub.scheduled_change.effective_at|dt("%Y-%m-%d") }}</td></tr>{% endif %}
+      <tr><th scope="row">Last payment</th><td>{{ sub.last_payment_succeeded_at|dt }}</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h2>Usage</h2>
+    <table>
+      <tr><th scope="row">Seats</th><td>{{ sub.usage.users.used }}{% if sub.usage.users.limit %} of {{ sub.usage.users.limit }}{% endif %}</td></tr>
+      <tr><th scope="row">Active engagements</th><td>{{ sub.usage.engagements.used }}{% if sub.usage.engagements.limit %} of {{ sub.usage.engagements.limit }}{% endif %}</td></tr>
+      <tr><th scope="row">Test-run credits</th><td>{{ sub.credits.label }}</td></tr>
+    </table>
+    <p class="meta">Credits are shared by the organization; a feature must be in your plan and credits must remain to run tests.</p>
+  </div>
+</div>
+
+{% if can_manage and sub.manageable %}
+<div class="card">
+  <h2>Manage</h2>
+  {% if not sub.billing_enabled %}
+    <p class="meta">Online billing is not enabled on this deployment. Contact your Attestra administrator to change your plan.</p>
+  {% else %}
+  <div class="row" style="gap:10px;flex-wrap:wrap">
+    {% if sub.source == "provider" %}
+    <form method="post" action="/account/subscription/portal"><button type="submit" class="btn">Manage billing &amp; invoices</button></form>
+    {% endif %}
+    {% if not sub.paid_access %}<a class="btn" href="/pricing">Choose a plan</a>{% endif %}
+    {% if sub.status == "cancel_at_period_end" %}
+    <form method="post" action="/account/subscription/resume"><button type="submit" class="btn ghost">Keep my subscription</button></form>
+    {% endif %}
+  </div>
+  {% if sub.source == "provider" and sub.status in ("active", "trialing", "past_due") %}
+  <details class="cancel-box">
+    <summary>Cancel subscription</summary>
+    <form method="post" action="/account/subscription/cancel">
+      <fieldset>
+        <legend class="meta">When should the subscription end?</legend>
+        <label><input type="radio" name="mode" value="period_end" checked> At the end of the current billing period (recommended — paid features stay until {{ sub.current_period_end|dt("%Y-%m-%d") }})</label><br>
+        <label><input type="radio" name="mode" value="immediate"> Immediately (no refund for the remaining period)</label><br>
+        <label><input type="checkbox" name="confirm" value="yes"> I understand immediate cancellation removes paid features now</label>
+      </fieldset>
+      <div class="form-actions"><button type="submit" class="btn danger">Cancel subscription</button></div>
+    </form>
+  </details>
+  {% endif %}
+  {% endif %}
+</div>
+{% endif %}
+
+{% if can_manage and invoices %}
+<div class="card">
+  <h2>Billing history</h2>
+  <table>
+    <thead><tr><th>Invoice</th><th>Date</th><th>Status</th><th>Amount</th><th></th></tr></thead>
+    {% for i in invoices %}
+    <tr><td class="mono">{{ i.number or "—" }}</td><td>{{ i.created|dt("%Y-%m-%d") }}</td><td>{{ i.status|label }}</td>
+      <td>{{ fmt(i.amount_paid or i.amount_due, i.currency) }}</td>
+      <td>{% if i.hosted_invoice_url %}<a href="{{ i.hosted_invoice_url }}" rel="noopener noreferrer" target="_blank">View</a>{% endif %}{% if i.invoice_pdf %} · <a href="{{ i.invoice_pdf }}" rel="noopener noreferrer">PDF</a>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% elif invoice_error %}
+<div class="card"><h2>Billing history</h2><p class="meta">{{ invoice_error }}</p></div>
+{% endif %}
+
+<div class="card">
+  <h2>Included features</h2>
+  <div class="feature-cols">
+  {% for group, feats in features_by_group %}
+    <div><h3>{{ group }}</h3><ul class="feat-list">
+      {% for f in feats %}<li class="{{ 'on' if f.id in sub.features else 'off' }}"><span aria-hidden="true">{{ "✓" if f.id in sub.features else "🔒" }}</span> {{ f.label }}<span class="sr">{{ " (included)" if f.id in sub.features else " (not included)" }}</span></li>{% endfor %}
+    </ul></div>
+  {% endfor %}
+  </div>
+</div>
+
+{% if sub.history %}
+<div class="card">
+  <h2>Recent subscription events</h2>
+  <table>
+    <thead><tr><th>When</th><th>Event</th><th>By</th></tr></thead>
+    {% for h in sub.history %}<tr><td>{{ h.ts|dt }}</td><td>{{ h.event|label }}</td><td>{{ h.actor }}</td></tr>{% endfor %}
+  </table>
+</div>
+{% endif %}
+<style>
+  .feature-cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:var(--space-4); }
+  .feature-cols h3 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--quiet); margin:0 0 6px; }
+  .feat-list { list-style:none; margin:0; padding:0; font-size:13px; }
+  .feat-list li.off { color:var(--quiet); }
+  .cancel-box { margin-top:var(--space-4); }
+  .cancel-box summary { cursor:pointer; color:var(--danger); font-weight:600; }
+</style>
+{% endblock %}

@@ -35,6 +35,9 @@ def signed(loaded, monkeypatch):
         pytest.skip("mongo-mode test: run with --persistence=mongo")
     monkeypatch.setenv("ATTESTRA_MONGO_READS", "domain")
     monkeypatch.setattr(render, "_assert_not_before_window", lambda *a, **k: None)
+    from tests.conftest import mark_endpoint_tested
+
+    mark_endpoint_tested(loaded)  # QA refuses to sign a technical report with zero tested endpoints
     emitted: list[dict] = []
     import attestra.webhooks.service as wh
 

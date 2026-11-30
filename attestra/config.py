@@ -422,6 +422,10 @@ def validate_runtime_config() -> None:
 
     validate_intrusive_allowlist()
     validate_default_secrets(APP_ENV)
+    # SaaS subscription entitlements + billing provider (distinct from SUBSCRIPTION_SERVICE credits).
+    from attestra.subscriptions import settings as subscription_settings
+
+    subscription_settings.validate()
 
 
 _DEFAULT_API_KEY_PEPPER = "attestra-dev-pepper-change-me"

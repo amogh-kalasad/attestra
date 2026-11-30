@@ -154,6 +154,58 @@ MIGRATIONS.append(
 )
 
 
+def _m0007_subscriptions(db: Database) -> None:
+    """SaaS subscriptions: collections, indexes, seed catalogue, and organization classification.
+
+    Additive and idempotent (safe to re-run after interruption): nothing is dropped, existing
+    ``plan`` strings, credit balances/ledger rows, engagements, and reports are untouched, and
+    no subscription (paid or otherwise) is fabricated. Each tenant without ``account_type`` is
+    classified explicitly:
+
+    * evidence of self-service signup (audit ``user.self_register`` / ``tenant.create`` via
+      ``self_service``) -> ``customer`` (subscription-governed; Basic until it subscribes);
+    * otherwise -> ``managed`` (operator-run organization, existing access preserved) with
+      ``classification_review_required=True`` so an administrator confirms or reclassifies it.
+    """
+    from attestra.persistence.mongo.indexes import ensure_subscription_indexes
+    from attestra.subscriptions.catalogue import seed_catalogue
+
+    for name in C.SUBSCRIPTION_COLLECTIONS:
+        db[name]  # touch / create empty
+    ensure_subscription_indexes(db)
+    seed_catalogue(db, actor="migration_0007")
+    self_service: set[int] = set()
+    for ev in db[C.AUDIT_EVENTS].find(
+        {"$or": [{"action": "user.self_register"}, {"action": "tenant.create", "details.via": "self_service"}]},
+        {"action": 1, "entity_id": 1, "details": 1},
+    ):
+        tid = (ev.get("details") or {}).get("tenant_id") if ev.get("action") == "user.self_register" else ev.get("entity_id")
+        if tid is not None:
+            self_service.add(int(tid))
+    now = datetime.now(UTC)
+    for t in db[C.TENANTS].find({"account_type": {"$exists": False}}, {"_id": 1}):
+        tid = int(t["_id"])
+        customer = tid in self_service
+        db[C.TENANTS].update_one(
+            {"_id": tid, "account_type": {"$exists": False}},
+            {"$set": {
+                "account_type": "customer" if customer else "managed",
+                "classification_source": "migration_0007",
+                "classification_review_required": not customer,
+                "classified_at": now,
+            }},
+        )
+
+
+MIGRATIONS.append(
+    (
+        "0007_subscriptions",
+        "Subscription/billing collections + indexes, seed plan catalogue, classify organizations",
+        _m0007_subscriptions,
+    )
+)
+
+
 def applied_revisions(db: Database) -> set[str]:
     return {doc["_id"] for doc in db[C.SCHEMA_MIGRATIONS].find({}, {"_id": 1})}
 

@@ -548,6 +548,27 @@ Package `attestra/aasi/` builds bounded context, runs logical roles (strategist 
 
 Further design notes live under [docs/ai_security/](docs/ai_security/).
 
+## Subscriptions, pricing, and billing
+
+Organizations get **Basic** (read-only) access when they register. Paid plans unlock engagement creation, targets, scans, automated VAPT, AASI, schedules, reporting, exports, compliance workflows, and team invites. Enforcement happens in the backend service layer, so it covers the API, UI, CLI, schedules, and workers alike. Each user's RBAC role still applies on top of the plan.
+
+- Customers compare plans at `/pricing` and manage their subscription at `/account/subscription`. Payment happens on Stripe-hosted Checkout, and features unlock only after a verified Stripe webhook.
+- Platform admins manage versioned plans at `/admin/plans`, organizations at `/admin/subscriptions`, and webhook events at `/admin/billing/events`.
+- The seeded Starter, Professional, and Enterprise plans are **drafts with no prices or limits**. Configure and publish them after commercial approval.
+- `SUBSCRIPTION_SERVICE` still controls test-run **credits** only. Feature entitlements are controlled separately (`ATTESTRA_SUBSCRIPTIONS_ENABLED`, on by default).
+- Reconciliation runs through `attestra billing reconcile` or the maintenance tick.
+
+Settings are listed in `.env.example`. Full documentation is in `docs/subscriptions/`:
+
+- `SUBSCRIPTION_ARCHITECTURE.md`
+- `PLAN_CATALOGUE.md`
+- `ENTITLEMENT_ENFORCEMENT.md`
+- `STRIPE_BILLING_SETUP.md`
+- `WEBHOOK_OPERATIONS.md`
+- `ADMINISTRATION_GUIDE.md`
+- `PRODUCTION_DEPLOYMENT.md`
+- `OPERATIONS_RUNBOOK.md`
+
 ## Reports
 
 Generate drafts, then Submit for QA, QA approve or reject, and a lead signs.

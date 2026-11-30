@@ -183,7 +183,7 @@ def test_report_includes_run_evidence(passing_run):
     assert 'id="automated-testing-evidence"' in body
     assert "Automated testing evidence" in body
     assert "T01" in body and "T02" in body
-    assert "PASSED" in body
+    assert "Passed" in body  # case status rendered as a display label
     # No AT-* figures for a fully-passing run.
     assert "Fig. AT-" not in body
     # Engagement gallery still has the files on disk (unchanged by report filter).

@@ -187,6 +187,13 @@ def register_builtin_tasks() -> None:
         enabled=intel_auto_refresh_enabled,
         description="KEV/EPSS feed refresh through WP3's validated feed store",
     )
+    # SaaS billing: webhook retry, provider reconciliation, grant expiry, notification outbox.
+    try:
+        from attestra.subscriptions.reconcile import register_maintenance_task
+
+        register_maintenance_task()
+    except Exception:  # noqa: BLE001 - invalid billing settings are reported by validate_runtime_config
+        logging.getLogger("attestra.maintenance").warning("billing reconciliation task not registered", exc_info=True)
 
 
 register_builtin_tasks()

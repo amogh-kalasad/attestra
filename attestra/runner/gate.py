@@ -133,6 +133,17 @@ def check(
     now = now or utcnow()
     today = now.date() if isinstance(now, datetime) else date.today()
 
+    # 0: organization subscription entitlement. Runs at admission *and* immediately before
+    # execution (worker), so a subscription revoked while a job is queued never starts paid
+    # work. Already-running scans are not interrupted (safe-stop policy).
+    from attestra.subscriptions.entitlements import check_tenant_feature, tenant_for_engagement
+
+    tid = tenant_for_engagement(engagement_id)
+    if tid is not None:
+        decision = check_tenant_feature(tid, "scan.run")
+        if not decision.allowed:
+            return _refuse(s, actor, asset_id, f"subscription: {decision.reason} (scan.run not entitled)")
+
     # 1-5: policy decision (authorization env, window, intrusive, rate, ownership)
     decision = policy.decide(policy_input(s, engagement_id, asset_id, tool=tool, profile=profile, now=now))
     if not decision.allow:

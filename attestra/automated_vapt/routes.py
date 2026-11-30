@@ -22,6 +22,11 @@ def _principal(request: Request):
 
 
 def _err(e: Exception) -> HTTPException:
+    from attestra.subscriptions.entitlements import entitlement_http_exception
+
+    denied = entitlement_http_exception(e)
+    if denied is not None:
+        return denied
     msg = str(e)
     if isinstance(e, LookupError):
         return HTTPException(404, msg.strip("'\""))

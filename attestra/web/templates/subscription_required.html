@@ -1,0 +1,36 @@
+{% extends "_layout.html" %}
+{% block title %}Subscription required &middot; Attestra{% endblock %}
+{% block main %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="/">Home</a><span aria-hidden="true">/</span><span class="current">Subscription required</span>
+</nav>
+<div class="card locked-page">
+  <div class="lock-big" aria-hidden="true"><svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div>
+  {% if decision.reason == "quota_exceeded" %}
+    <h1>Plan limit reached</h1>
+    <p>{{ decision.message }}</p>
+  {% elif decision.reason == "feature_not_in_plan" %}
+    <h1>{{ feature_label }} is not included in your plan</h1>
+    <p>Your organization's current plan ({{ decision.current_plan }}) does not include this feature.{% if decision.required_plan %} It is available from the <strong>{{ decision.required_plan|label }}</strong> plan.{% endif %}</p>
+  {% elif decision.reason == "subscription_state_unavailable" %}
+    <h1>Subscription status unavailable</h1>
+    <p>We could not verify your organization's subscription right now, so paid operations are paused. Nothing was changed. Try again in a few minutes.</p>
+  {% elif decision.reason in ("permission_denied", "tenant_access_denied") %}
+    <h1>Not available for your account</h1>
+    <p>{{ decision.message }}</p>
+  {% else %}
+    <h1>{{ feature_label }} needs a paid subscription</h1>
+    <p>Your organization currently has <strong>Basic</strong> access{% if decision.status and decision.status not in ("none", "managed") %} (subscription status: {{ decision.status|label|lower }}){% endif %}. You can keep viewing your organization, existing engagements, findings, and reports. Subscribe to unlock {{ feature_label|lower }}.</p>
+  {% endif %}
+  <div class="form-actions">
+    {% if decision.reason not in ("permission_denied", "tenant_access_denied", "subscription_state_unavailable") %}<a class="btn" href="/pricing">View plans</a>{% endif %}
+    {% if ent %}<a class="btn ghost" href="/account/subscription">Subscription status</a>{% endif %}
+    <a class="btn ghost" href="/">Back to dashboard</a>
+  </div>
+  <p class="meta">Reference: <span class="mono">{{ decision.feature }}</span> · {{ decision.reason }}</p>
+</div>
+<style>
+  .locked-page { text-align:left; max-width:760px; }
+  .locked-page .lock-big { color:var(--quiet-2); margin-bottom:8px; }
+</style>
+{% endblock %}

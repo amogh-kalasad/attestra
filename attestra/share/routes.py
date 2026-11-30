@@ -30,6 +30,11 @@ def _principal(request: Request):
 
 
 def _err(e: Exception) -> HTTPException:
+    from attestra.subscriptions.entitlements import entitlement_http_exception
+
+    denied_sub = entitlement_http_exception(e)
+    if denied_sub is not None:
+        return denied_sub
     if isinstance(e, LookupError):
         return HTTPException(404, str(e).strip("'\""))
     msg = str(e)

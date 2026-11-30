@@ -43,8 +43,13 @@ class TenantRepository(BaseRepository):
         data_region: str = "default",
         plan: str = "standard",
         ownership_validity_days: int = 30,
+        account_type: str = "managed",
         doc_id: int | None = None,
     ) -> dict[str, Any]:
+        """Operator/registration path only. ``account_type`` is ``customer`` for self-service
+        signups (subscription-governed) and ``managed`` for operator-created organizations."""
+        if account_type not in ("customer", "managed"):
+            raise ValueError("account_type must be customer or managed")
         if self.tenant_ids is not None:
             # Only unscoped (admin/operator) callers may create tenants.
             raise TenantAccessDenied("tenant creation requires an unscoped caller")
@@ -60,6 +65,9 @@ class TenantRepository(BaseRepository):
                 "data_region": data_region,
                 "plan": plan,
                 "ownership_validity_days": int(ownership_validity_days),
+                "account_type": account_type,
+                "classification_source": "created",
+                "classification_review_required": False,
             },
             doc_id=doc_id,
         )

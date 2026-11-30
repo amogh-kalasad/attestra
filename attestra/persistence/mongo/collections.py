@@ -74,6 +74,23 @@ AASI_DECISIONS = "aasi_decisions"
 # AASI Phase 6 — attack-path graph (tenant-scoped; provenance on edges).
 AASI_GRAPH_NODES = "aasi_graph_nodes"
 AASI_GRAPH_EDGES = "aasi_graph_edges"
+# SaaS subscriptions, plan catalogue, and billing (organization-owned).
+SUBSCRIPTION_PLANS = "subscription_plans"
+SUBSCRIPTIONS = "subscriptions"
+SUBSCRIPTION_HISTORY = "subscription_history"
+BILLING_ACCOUNTS = "billing_accounts"
+BILLING_EVENTS = "billing_events"
+CHECKOUT_SESSIONS = "checkout_sessions"
+NOTIFICATION_OUTBOX = "notification_outbox"
+SUBSCRIPTION_COLLECTIONS: tuple[str, ...] = (
+    SUBSCRIPTION_PLANS,
+    SUBSCRIPTIONS,
+    SUBSCRIPTION_HISTORY,
+    BILLING_ACCOUNTS,
+    BILLING_EVENTS,
+    CHECKOUT_SESSIONS,
+    NOTIFICATION_OUTBOX,
+)
 
 # Domain collections that participate in normal CRUD (excludes meta).
 DOMAIN_COLLECTIONS: tuple[str, ...] = (
@@ -142,4 +159,5 @@ DOMAIN_COLLECTIONS: tuple[str, ...] = (
     AASI_DECISIONS,
     AASI_GRAPH_NODES,
     AASI_GRAPH_EDGES,
+    *SUBSCRIPTION_COLLECTIONS,
 )

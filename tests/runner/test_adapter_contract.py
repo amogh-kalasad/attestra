@@ -34,17 +34,37 @@ def _no_tools(monkeypatch):
 
     monkeypatch.setattr(base.shutil, "which", lambda name: None)
     for mod in list(sys.modules.values()):
-        if getattr(mod, "__name__", "").startswith("attestra.runner.scanners.") and hasattr(mod, "which"):
+        if not getattr(mod, "__name__", "").startswith("attestra.runner.scanners."):
+            continue
+        if hasattr(mod, "which"):
             monkeypatch.setattr(mod, "which", lambda name: None, raising=False)
+        # Python-package scanners (garak, pyrit, safelabs, ...) are detected through the shared
+        # scanner env or an import probe, not PATH: hide those too so the result does not depend
+        # on what happens to be installed on the developer machine.
+        for attr in dir(mod):
+            if attr.startswith("_") and attr.endswith(("_in_shared_env", "_importable")):
+                monkeypatch.setattr(mod, attr, lambda *a, **k: False)
+    try:
+        from attestra.aasi import pyrit_native
+
+        monkeypatch.setattr(pyrit_native, "available", lambda *a, **k: False)
+    except ImportError:
+        pass
 
 
 _WP4_REGISTERED = {"subfinder", "dnsx", "httpx_probe"}  # INT registers the discovery adapters
 
 
 def test_eleven_existing_adapters_have_default_meta():
-    legacy = set(_ADAPTERS) - _WP4_REGISTERED
-    assert legacy <= set(sdk.DEFAULT_META)
-    assert len(legacy) == 11
+    # The 11 adapters that predate the SDK get their metadata from DEFAULT_META; adapters added
+    # later (WP4 discovery, AASI native scanners) declare their own ``meta``. Every registered
+    # adapter must have one or the other.
+    assert len(sdk.DEFAULT_META) == 11
+    assert set(sdk.DEFAULT_META) <= set(_ADAPTERS)
+    own_meta = {n for n, a in _ADAPTERS.items() if isinstance(getattr(a, "meta", None), sdk.AdapterMeta)}
+    legacy = set(_ADAPTERS) - _WP4_REGISTERED - own_meta
+    assert legacy == set(sdk.DEFAULT_META)
+    assert all(sdk.meta_for(a) is not None for a in _ADAPTERS.values())
 
 
 @pytest.mark.parametrize("adapter", ALL, ids=lambda a: a.name)

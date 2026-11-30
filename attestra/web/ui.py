@@ -165,6 +165,9 @@ from attestra.reports.labels import (  # noqa: E402 - exposure honesty helpers f
 )
 
 templates.env.filters["effective_exposure_label"] = _effective_exposure_label
+from attestra.subscriptions.entitlements import ui_allows as _ui_allows  # noqa: E402
+
+templates.env.globals["feature_allowed"] = _ui_allows
 templates.env.globals.update(
     type_labels=ENGAGEMENT_TYPE_LABELS,
     role_labels=ROLE_LABELS,
@@ -242,7 +245,21 @@ def _render(request: Request, template: str, ctx: dict, status_code: int = 200) 
     if base["org_credits"] is None and principal is not None:
         with data_access.session() as s:
             base["org_credits"] = _org_credits_for(principal, s)
+    # Organization entitlements for navigation/buttons (UX only; services enforce).
+    from attestra.subscriptions.entitlements import ui_summary
+
+    try:
+        base["ent"] = ui_summary(principal) if principal is not None else None
+    except Exception:  # noqa: BLE001 - rendering must not fail on billing state
+        base["ent"] = None
     return templates.TemplateResponse(request, template, {**base, **ctx}, status_code=status_code)
+
+
+def _require_export(eid: int, principal) -> None:
+    """``report.export`` entitlement for UI downloads (denial renders the upgrade page)."""
+    from attestra.subscriptions.entitlements import require_engagement_feature
+
+    require_engagement_feature(int(eid), "report.export", actor=principal.actor, context="export.ui")
 
 
 def _safe_next(target: str | None) -> str:
@@ -405,6 +422,22 @@ def sites_dashboard(request: Request):
         return _render(request, "sites.html", {"rows": rows, "sort": sort, "q": q})
 
 
+@router.get("/dashboard", response_class=HTMLResponse)
+def metrics_dashboard(request: Request):
+    """Open findings by severity, SLA ageing, trend, and per-site grades."""
+    # @lat: [[interfaces#Web dashboard#Metrics dashboard]]
+    from attestra import dashboards
+
+    principal, redirect = _require_login(request)
+    if redirect:
+        return redirect
+    if principal.role in READ_ONLY_ROLES:
+        return RedirectResponse("/portal", status_code=303)
+    with data_access.session() as s:
+        summary = dashboards.summary_for_principal(s, principal)
+        return _render(request, "dashboard.html", {"summary": summary})
+
+
 @router.get("/tuning/false-positives", response_class=HTMLResponse)
 def false_positive_rates(request: Request):
     """Phase 7.4: share of each tool's findings marked false_positive, within the user's tenants."""
@@ -452,6 +485,21 @@ def new_engagement_form(request: Request):
         return _back("/portal", error="Your role is read-only, so you can't create engagements.")
     if not has_permission(principal.role, "engagement.create"):
         return _back("/", error="Only leads and admins can create engagements. Ask your lead to set one up.")
+    from attestra.subscriptions import entitlements as _ent
+
+    own_tid = _ent.home_tenant_id(principal)
+    own_org = None
+    if own_tid is not None:
+        decision = _ent.authorize_feature(principal, own_tid, "engagement.create")
+        if not decision.allowed:
+            from attestra.subscriptions.routes import render_locked
+
+            return render_locked(request, decision)
+        with data_access.session() as s:
+            from attestra.models import Tenant as _Tenant
+
+            row = s.get(_Tenant, own_tid)
+            own_org = row.name if row is not None else None
     lib = load_library()
     from attestra.compliance.recommend import catalogues
 
@@ -464,6 +512,7 @@ def new_engagement_form(request: Request):
         "technical_scopes": cats["technical_scopes"],
         "recommend_disclaimer": cats["disclaimer"],
         "today": date.today(),
+        "own_org": own_org,
     })
 
 
@@ -513,7 +562,14 @@ def create_engagement(
                 principal=principal,
             )
             eid = e.id
-    except (services.ServiceError, ValueError) as e:
+    except services.ServiceError as e:
+        from attestra.subscriptions.entitlements import EntitlementDenied
+
+        if isinstance(e, EntitlementDenied):
+            # Forged or stale form: rejected server-side, nothing was created.
+            return RedirectResponse(f"/subscription/required?feature={quote(e.decision.feature)}", status_code=303)
+        return _back("/engagements/new", error=str(e))
+    except ValueError as e:
         return _back("/engagements/new", error=str(e))
     return _back(f"/engagements/{eid}", msg="Engagement created. Next: record the signed authorization and add targets.", anchor="#scope")
 
@@ -646,6 +702,26 @@ def _production_safe_mutation_enabled() -> bool:
         return False
 
 
+def _finding_assignees_map(s, eid: int) -> dict[int, str]:
+    from attestra.assignments import assignees_for_engagement
+
+    return assignees_for_engagement(s, eid)
+
+
+def _tenant_usernames(s, tenant_id: int) -> list[str]:
+    """Active usernames that can be assigned findings in this tenant (plus platform admins)."""
+    from sqlalchemy import select
+
+    from attestra.models import TenantMembership, User
+
+    members = {
+        m.user_id
+        for m in s.scalars(select(TenantMembership).where(TenantMembership.tenant_id == tenant_id))
+    }
+    users = list(s.scalars(select(User).where(User.active.is_(True)).order_by(User.username)))
+    return [u.username for u in users if u.role == "admin" or u.tenant_id == tenant_id or u.id in members]
+
+
 def _engagement_ctx(
     request: Request,
     s,
@@ -716,6 +792,10 @@ def _engagement_ctx(
         "e": e,
         "type_label": engagement_type_label(e.type),
         "findings": findings,
+        # Client-side findings filter (severity/status/tool/target/assignee), seeded from the URL.
+        "findings_filter": {k: request.query_params.get(k, "") for k in ("severity", "status", "tool", "asset", "assigned")},
+        "finding_assignees": _finding_assignees_map(s, eid),
+        "me_username": (principal.username or "").strip().lower() if principal else "",
         "passed_checks": services.list_passed_checks(s, eid),
         "imports": imports,
         "scans": scans,
@@ -819,6 +899,7 @@ def export_findings_ui(request: Request, eid: int, asset_id: int | None = None):
     try:
         with data_access.session() as s:
             services.get_engagement(s, eid, principal)
+            _require_export(eid, principal)
             if asset_id is not None:
                 asset = services.get_asset(s, asset_id, principal)
                 if asset.engagement_id != eid:
@@ -866,6 +947,7 @@ def export_engagement_ui(request: Request, eid: int, fmt: str, framework: str = 
     try:
         with data_access.session() as s:
             eng = services.get_engagement(s, eid, principal)
+            _require_export(eid, principal)
             if fmt == "xlsx":
                 data = export_engagement_xlsx(s, eid, actor=principal.actor)
                 return Response(
@@ -1426,6 +1508,42 @@ def queue_scan(
 def _auth_url(eid: int, aid: str | int = "") -> str:
     base = f"/engagements/{eid}"
     return f"{base}/targets/{aid}" if aid not in ("", None) else base
+
+
+@router.get("/engagements/{eid}/auth-coverage", response_class=HTMLResponse)
+def ui_auth_coverage(request: Request, eid: int):
+    """Route inventory, WSTG/ASVS checklist, and auth profiles for security testing coverage."""
+    from sqlalchemy import select
+
+    from attestra.auth_web import checklists, coverage
+    from attestra.auth_web import profiles as auth_profiles
+    from attestra.models import AuthRouteInventory
+
+    principal, redirect = _staff_page(request)
+    if redirect:
+        return redirect
+    if not config.AUTH_WEB_ENABLED:
+        raise HTTPException(404, "Authenticated website testing is not enabled on this server.")
+    if not has_permission(principal.role, "engagement.read"):
+        raise HTTPException(403, "permission denied: engagement.read")
+    with data_access.session() as s:
+        try:
+            eng = services.get_engagement(s, eid, principal)
+        except LookupError:
+            raise HTTPException(404, "engagement not found") from None
+        checklists.ensure_checklist(s, eng.id, eng.tenant_id)
+        checklist = checklists.list_checklist(s, eng.id)
+        summary = coverage.coverage_summary(s, eng.id)
+        profile_rows = auth_profiles.list_profiles(s, eng.id, principal)
+        routes = list(s.scalars(
+            select(AuthRouteInventory)
+            .where(AuthRouteInventory.engagement_id == eng.id, AuthRouteInventory.tenant_id == eng.tenant_id)
+            .order_by(AuthRouteInventory.id)
+        ).all())
+        return _render(request, "engagement_auth_coverage.html", {
+            "e": eng, "eng": eng, "coverage": summary, "checklist": checklist, "routes": routes,
+            "profiles": profile_rows, "auth_profile_action": f"/engagements/{eid}/auth-profiles",
+        })
 
 
 @router.post("/engagements/{eid}/auth-profiles")
@@ -2165,6 +2283,8 @@ def finding_page(request: Request, eid: int, fid: int):
             "gallery": gallery,
             "latest_replay": latest_replay,
             "text_previews": text_previews,
+            "assignee": _current_assignee(s, fid),
+            "assignable_users": _tenant_usernames(s, e.tenant_id),
         })
 
 
@@ -2264,6 +2384,42 @@ def recompute_cross_merge(request: Request, eid: int):
         msg=f"Cross-tool merge recomputed: {res['groups']} merged issue(s), {res['related']} related finding(s).",
         anchor="#findings",
     )
+
+
+def _current_assignee(s, fid: int) -> str | None:
+    from attestra.assignments import current_assignee
+
+    return current_assignee(s, fid)
+
+
+@router.post("/engagements/{eid}/findings/{fid}/assign")
+def ui_assign_finding(request: Request, eid: int, fid: int, assignee: str = Form("")):
+    """Assign or clear a finding assignee from the finding detail page."""
+    from attestra.assignments import assign_finding, unassign_finding
+    from attestra.models import Finding
+
+    detail = f"/engagements/{eid}/findings/{fid}"
+    principal, redirect = _require_login(request, detail)
+    if redirect:
+        return redirect
+    if not has_permission(principal.role, "finding.write"):
+        return _back(detail, error="Your role can't assign findings.")
+    try:
+        with data_access.session() as s:
+            services.get_engagement(s, eid, principal)
+            f = s.get(Finding, fid)
+            if not f or f.engagement_id != eid:
+                raise LookupError("finding not found")
+            name = (assignee or "").strip()
+            if not name:
+                unassign_finding(s, fid, actor=principal.actor)
+                msg = "Assignee cleared."
+            else:
+                assign_finding(s, fid, assignee=name, actor=principal.actor, user_id=principal.user_id)
+                msg = f"Assigned to {name}."
+    except (LookupError, services.ServiceError) as e:
+        return _back(detail, error=str(e))
+    return _back(detail, msg=msg)
 
 
 @router.post("/engagements/{eid}/findings/{fid}/status")

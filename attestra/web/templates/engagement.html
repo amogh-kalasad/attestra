@@ -69,6 +69,7 @@
   <a href="#p-scans">Scans &amp; Imports <span class="n">{{ scans|length }}</span></a>
   <a href="#p-compliance">Compliance</a>
   <a href="#p-reports">Reports <span class="n">{{ reports|length }}</span></a>
+  {% if auth_web_enabled %}<a href="/engagements/{{ e.id }}/auth-coverage">Test coverage</a>{% endif %}
 </nav>
 <div class="tab-panels">
 <section class="tp tp-default" id="p-findings">
@@ -77,7 +78,7 @@
   <h2>Findings (ranked by risk)</h2>
   <div class="row" style="margin-bottom:12px;gap:6px;flex-wrap:wrap">
     {% if can(prole, "finding.read") %}
-    <a class="btn secondary" href="/engagements/{{ e.id }}/findings/export">Findings CSV</a>
+    <a class="btn secondary" href="/engagements/{{ e.id }}/findings/export">Export findings CSV</a>
     <a class="btn secondary" href="/engagements/{{ e.id }}/export/xlsx" download>Excel</a>
     <a class="btn secondary" href="/engagements/{{ e.id }}/export/json" download>JSON export</a>
     <a class="btn secondary" href="/engagements/{{ e.id }}/export/markdown" download>Markdown</a>
@@ -91,17 +92,51 @@
     <form method="post" action="/engagements/{{ e.id }}/findings/cross-merge" style="display:inline;margin:0"><button type="submit" class="secondary" title="Link the same issue reported by different tools into one finding. Rows are linked, never deleted.">Recompute Cross-Tool Merge</button></form>
     {% endif %}
   </div>
+  {% set ff = findings_filter or {} %}
+  {% if findings %}
+  <div class="row ff-bar" role="search" aria-label="Filter findings" style="margin-bottom:12px;flex-wrap:wrap;gap:8px;align-items:flex-end">
+    <div><label for="ff-severity" class="meta" style="display:block;margin:0 0 2px">Severity</label>
+      <select id="ff-severity" data-native><option value="">All</option>
+        {% for s in ["critical","high","medium","low","info"] %}<option value="{{ s }}" {{ "selected" if ff.severity == s }}>{{ s|capitalize }}</option>{% endfor %}
+      </select></div>
+    <div><label for="ff-status" class="meta" style="display:block;margin:0 0 2px">Status</label>
+      <select id="ff-status" data-native><option value="">All</option>
+        {% for s in ["new","triaged","validated","fixed","false_positive","risk_accepted","retest_passed"] %}<option value="{{ s }}" {{ "selected" if ff.status == s }}>{{ s|label }}</option>{% endfor %}
+      </select></div>
+    <div><label for="ff-tool" class="meta" style="display:block;margin:0 0 2px">Tool</label>
+      <select id="ff-tool" data-native><option value="">All</option>
+        {% set ns_tools = namespace(seen=[]) %}
+        {% for f in findings %}{% for t in (f.tools or []) %}{% if t not in ns_tools.seen %}{% set _ = ns_tools.seen.append(t) %}<option value="{{ t }}" {{ "selected" if ff.tool == t }}>{{ t }}</option>{% endif %}{% endfor %}{% endfor %}
+      </select></div>
+    <div><label for="ff-asset" class="meta" style="display:block;margin:0 0 2px">Target</label>
+      <select id="ff-asset" data-native><option value="">All</option>
+        {% for a in e.assets %}<option value="{{ a.id }}" {{ "selected" if ff.asset == a.id|string }}>{{ a.name or a.identifier }}</option>{% endfor %}
+        <option value="none" {{ "selected" if ff.asset == "none" }}>Unmatched</option>
+      </select></div>
+    <div><label for="ff-assigned" class="meta" style="display:block;margin:0 0 2px">Assignee</label>
+      <select id="ff-assigned" data-native><option value="">All</option>
+        <option value="me" {{ "selected" if ff.assigned == "me" }}>Assigned to me</option>
+        <option value="none" {{ "selected" if ff.assigned == "none" }}>Unassigned</option>
+      </select></div>
+    <span class="meta" id="ff-count" style="align-self:center" aria-live="polite"></span>
+  </div>
+  <p class="meta" id="findings-empty-filter" hidden>No findings match these filters.</p>
+  {% endif %}
   {% if can(prole, "finding.write") %}<p class="meta">Change a finding's status here. To reuse a standard writeup, open the <a href="/library?tenant_id={{ e.tenant_id }}">findings library</a> and apply it to a finding.</p>{% endif %}
-  <table>
-    <tr><th>ID</th><th>Severity</th><th>Risk</th><th>Title</th><th>Target</th><th>CWE / CVE</th><th>Status</th></tr>
+  <table id="findings-table">
+    <tr><th>ID</th><th>Severity</th><th>Risk</th><th>Title</th><th>Target</th><th>CWE / CVE</th><th>Assignee</th><th>Status</th></tr>
     {% for f in findings %}
-    <tr id="f-{{ f.id }}">
+    {% set asg = (finding_assignees or {}).get(f.id, "") %}
+    <tr id="f-{{ f.id }}" class="finding-row" data-severity="{{ f.severity }}" data-status="{{ f.status }}"
+        data-tools="{{ (f.tools or [])|join(',') }}" data-asset="{{ f.asset_id or 'none' }}" data-assignee="{{ asg }}"
+        data-assigned-to-me="{{ '1' if asg and me_username and asg|lower == me_username else '0' }}">
       <td><a href="/engagements/{{ e.id }}/findings/{{ f.id }}">F-{{ f.id }}</a></td>
       <td><span class="pill {{ f.severity }}">{{ f.severity }}</span>{% if f.asset and (effective_exposure(f.asset) if effective_exposure is defined else f.asset.exposure) == "internet" %} <span class="pill" title="Target is internet-facing" style="background:#e0f2fe;color:#075985">Internet-facing</span>{% endif %}{% if f.cross_sources is defined and f.cross_sources|length > 1 %}<div class="meta cross-sev">{{ f.severity_label }}</div>{% endif %}</td>
       <td>{{ "%.1f"|format(f.risk_score) }}{% if f.kev %} <b title="CISA Known Exploited">KEV</b>{% endif %}</td>
       <td>{{ f.title }}<div class="mono meta">{{ f.location[:80] }}</div>{% if f.tools %}<div class="meta finding-tools">Detected by: {{ detected_by(f.tools) }}</div>{% endif %}{% if f.cross_sources is defined and f.cross_sources|length > 1 %}<div class="meta cross-sources">Sources: {% for src in f.cross_sources %}<a href="/engagements/{{ e.id }}/findings/{{ src.finding_id }}">F-{{ src.finding_id }}</a> ({{ src.tool_label }}: {{ src.severity_label }}){{ ", " if not loop.last }}{% endfor %}</div>{% endif %}</td>
       <td>{% if f.asset %}<span class="env env-{{ f.asset.environment or 'production' }}">{{ f.asset.environment or "production" }}</span><div class="meta">{{ f.asset.name or f.asset.identifier }}</div>{% else %}<span class="meta">Unmatched</span>{% endif %}</td>
       <td>{% if f.cwe %}CWE-{{ f.cwe }}{% endif %} {{ f.cves|join(" ") }}{% if f.owasp_top10 %}<div class="meta">{{ f.owasp_top10 }}</div>{% endif %}</td>
+      <td class="meta">{{ asg or "—" }}</td>
       <td>
         <div class="status-cell">
           <div class="status-head"><span class="st fs fs-{{ f.status }}">{{ f.status|label }}</span><span class="meta fix-by">Fix by {{ f.sla_due or "-" }}</span></div>
@@ -127,7 +162,7 @@
         </div>
       </td>
     </tr>
-    {% else %}<tr><td colspan="7">No findings yet. <a href="#import">Import results</a> or run a scan.</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="8">No findings yet. <a href="#import">Import results</a> or run a scan.</td></tr>{% endfor %}
   </table>
 </div>
 </section>
@@ -280,7 +315,7 @@
         {% endif %}
       </td>
       <td class="meta">{{ a.owner }}{% if a.owner and a.notes %} &middot; {% endif %}{{ a.notes }}</td>
-      <td><form method="post" action="/engagements/{{ e.id }}/targets/{{ a.id }}/remove" onsubmit="return confirm({{ ('Remove ' ~ a.identifier ~ ' from scope? It has ' ~ nf ~ ' finding(s) and ' ~ ns ~ ' schedule(s). Findings stay on the engagement but lose their target; schedules for it stop.')|tojson|forceescape }})"><button class="danger" type="submit">Remove</button></form></td>
+      <td><form method="post" action="/engagements/{{ e.id }}/targets/{{ a.id }}/remove" data-confirm="{{ ('Remove ' ~ a.identifier ~ ' from scope? It has ' ~ nf ~ ' finding(s) and ' ~ ns ~ ' schedule(s). Findings stay on the engagement but lose their target; schedules for it stop.')|e }}"><button class="danger" type="submit">Remove</button></form></td>
     </tr>
     {% else %}<tr><td colspan="8">No targets yet. Add the URLs, APIs or systems the client wants tested.</td></tr>{% endfor %}
   </table>
@@ -399,7 +434,7 @@
   <h2>Automated scans</h2>
   <p class="meta">Run a scanner against one target in scope. A scan needs the test window{% if auth_required %}, a valid signed authorization for the target's environment{% endif %}{% if ownership_verification_required %}, verified ownership for web/API/host targets{% endif %}, and, for the active profile, intrusive tests allowed on the target.{% if auth_bypass or ownership_bypass %} Local testing gates are bypassed (<span class="mono">{{ local_bypass_status }}</span>):{% if auth_bypass %} signed authorization{% endif %}{% if auth_bypass and ownership_bypass %} and{% endif %}{% if ownership_bypass %} ownership verification{% endif %}. Bypass is not cryptographic verification.{% elif not auth_required or not ownership_verification_required %} Optional gates are off in this deployment.{% endif %}</p>
   <div class="row" style="margin-bottom:10px">
-    {% if e.status != 'halted' %}<form method="post" action="/engagements/{{ e.id }}/halt" onsubmit="return confirm('Halt all jobs for this engagement? Running and queued scans stop until you resume.')"><button type="submit" class="danger">Halt engagement</button></form>{% endif %}
+    {% if e.status != 'halted' %}<form method="post" action="/engagements/{{ e.id }}/halt" data-confirm="Halt all jobs for this engagement? Running and queued scans stop until you resume."><button type="submit" class="danger">Halt engagement</button></form>{% endif %}
     {% if e.status == 'halted' %}<form method="post" action="/engagements/{{ e.id }}/resume"><button type="submit">Resume engagement</button></form>{% endif %}
     <span class="meta">Status: <b class="st st-{{ e.status }}">{{ e.status|label }}</b></span>
   </div>
@@ -437,7 +472,7 @@
       <td data-role="scan-actions">
         {% if r.status in ("queued", "running") and can(prole, "scan.start") %}
         <form method="post" action="/engagements/{{ e.id }}/scans/{{ r.id }}/cancel"
-              onsubmit="return confirm('Cancel scan #{{ r.id }}?')">
+              data-confirm="Cancel scan #{{ r.id }}?">
           <button type="submit" class="danger">Cancel</button>
         </form>
         {% endif %}
@@ -742,7 +777,7 @@
       <td>{{ sch.last_enqueued_at|dt if sch.last_enqueued_at else "-" }}</td>
       <td>{{ "Yes" if sch.quarter_clean else "No" }}</td>
       <td>
-        <form method="post" action="/engagements/{{ e.id }}/schedules/{{ sch.id }}/remove" onsubmit="return confirm('Remove this schedule? No more scans will be queued from it.')">
+        <form method="post" action="/engagements/{{ e.id }}/schedules/{{ sch.id }}/remove" data-confirm="Remove this schedule? No more scans will be queued from it.">
           <button type="submit" class="danger">Remove</button>
         </form>
       </td>
@@ -765,7 +800,7 @@
   <div class="warn">Add a target in <a href="#targets">Targets in scope</a> first, then schedule recurring scans for it.</div>
   {% endif %}
   {% if due_schedules %}
-  <form method="post" action="/engagements/{{ e.id }}/schedules/run-due" class="form-follow" onsubmit="return confirm('Queue {{ due_schedules }} due scan(s) now? Scanners start against the scheduled targets.')">
+  <form method="post" action="/engagements/{{ e.id }}/schedules/run-due" class="form-follow" data-confirm="Queue {{ due_schedules }} due scan(s) now? Scanners start against the scheduled targets.">
     <div class="form-actions"><button type="submit" class="secondary">Queue {{ due_schedules }} due scan(s) now</button></div>
   </form>
   {% endif %}

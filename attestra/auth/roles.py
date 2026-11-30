@@ -52,6 +52,12 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "certification.manage": frozenset({"admin"}),
     # Per-tenant ownership proof validity window (Super Admin only).
     "ownership.configure": frozenset({"admin"}),
+    # SaaS subscriptions. Viewing status is open to organization members; checkout, plan
+    # changes, cancellation and the billing portal are for the organization billing admin
+    # (lead). Plan catalogue, manual grants, suspension and billing events are platform-admin.
+    "subscription.read": frozenset({"admin", "lead", "tester", "reviewer", "client_viewer", "auditor"}),
+    "subscription.manage": frozenset({"admin", "lead"}),
+    "subscription.administer": frozenset({"admin"}),
 }
 
 

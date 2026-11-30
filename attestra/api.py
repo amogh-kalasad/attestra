@@ -100,6 +100,11 @@ def _run(fn, *args, **kwargs):
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     except services.ServiceError as e:
+        from attestra.subscriptions.entitlements import entitlement_http_exception
+
+        denied = entitlement_http_exception(e)
+        if denied is not None:
+            raise denied from e
         msg = str(e)
         code = (
             403
@@ -114,6 +119,15 @@ def _run(fn, *args, **kwargs):
         )
         raise HTTPException(code, msg) from e
 
+
+
+def _export_engagement(s, eid: int, principal: Principal):
+    """Tenant-checked engagement for data exports, plus the ``report.export`` entitlement."""
+    from attestra.subscriptions.entitlements import require_tenant_feature
+
+    eng = services.get_engagement(s, eid, principal)
+    require_tenant_feature(int(eng.tenant_id), "report.export", actor=principal.actor, context="export")
+    return eng
 
 # ---------------------------------------------------------------- schemas
 
@@ -727,7 +741,7 @@ def findings_export(
     from attestra.reports.findings_csv import export_findings_csv
 
     def fn(s):
-        services.get_engagement(s, eid, principal)
+        _export_engagement(s, eid, principal)
         if asset_id is not None:
             asset = services.get_asset(s, asset_id, principal)
             if asset.engagement_id != eid:
@@ -1051,6 +1065,10 @@ def confirm(eid: int, body: ConfirmIn, principal: Principal = Depends(get_princi
                 )
                 result = {"id": a.id, "status": a.status}
             except services.ServiceError as e:
+                from attestra.subscriptions.entitlements import entitlement_http_exception as _ent_http
+
+                if _ent_http(e) is not None:
+                    raise _ent_http(e) from e
                 msg = str(e)
                 if "not allowed" in msg:
                     refused = msg
@@ -1059,6 +1077,10 @@ def confirm(eid: int, body: ConfirmIn, principal: Principal = Depends(get_princi
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     except services.ServiceError as e:
+        from attestra.subscriptions.entitlements import entitlement_http_exception as _ent_http
+
+        if _ent_http(e) is not None:
+            raise _ent_http(e) from e
         raise HTTPException(409, str(e)) from e
     if refused:
         raise HTTPException(403, refused)
@@ -1248,7 +1270,7 @@ def export_oscal(eid: int, framework: str = "", principal: Principal = Depends(r
     from attestra.reports.oscal import assessment_results, poam
 
     def fn(s):
-        eng = services.get_engagement(s, eid, principal)
+        eng = _export_engagement(s, eid, principal)
         if not framework:
             return poam(s, eid)
         if framework not in (eng.frameworks or []):
@@ -1263,7 +1285,7 @@ def export_sarif(eid: int, principal: Principal = Depends(require("finding.read"
     from attestra.reports.sarif import findings_to_sarif
 
     def fn(s):
-        services.get_engagement(s, eid, principal)
+        _export_engagement(s, eid, principal)
         return findings_to_sarif(s, eid)
 
     return _run(fn)
@@ -1277,7 +1299,7 @@ def export_xlsx(eid: int, principal: Principal = Depends(require("finding.read")
     from attestra.reports.xlsx_export import export_engagement_xlsx
 
     def fn(s):
-        services.get_engagement(s, eid, principal)
+        _export_engagement(s, eid, principal)
         return export_engagement_xlsx(s, eid, actor=principal.actor)
 
     data = _run(fn)
@@ -1294,7 +1316,7 @@ def export_engagement_json_api(eid: int, principal: Principal = Depends(require(
     from attestra.reports.engagement_export import export_engagement_json
 
     def fn(s):
-        services.get_engagement(s, eid, principal)
+        _export_engagement(s, eid, principal)
         return export_engagement_json(s, eid, actor=principal.actor)
 
     return _run(fn)
@@ -1308,7 +1330,7 @@ def export_engagement_markdown_api(eid: int, principal: Principal = Depends(requ
     from attestra.reports.markdown_export import export_engagement_markdown
 
     def fn(s):
-        services.get_engagement(s, eid, principal)
+        _export_engagement(s, eid, principal)
         return export_engagement_markdown(s, eid, actor=principal.actor)
 
     body = _run(fn)
@@ -1471,6 +1493,10 @@ def download_report_export(rid: int, fmt: str, principal: Principal = Depends(re
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     except services.ServiceError as e:
+        from attestra.subscriptions.entitlements import entitlement_http_exception as _ent_http
+
+        if _ent_http(e) is not None:
+            raise _ent_http(e) from e
         raise HTTPException(409, str(e)) from e
     return FileResponse(out[key], media_type=media, filename=name, headers={"Cache-Control": "no-store"})
 
@@ -1627,6 +1653,10 @@ def start_scan(eid: int, body: ScanIn, principal: Principal = Depends(require("s
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     except services.ServiceError as e:
+        from attestra.subscriptions.entitlements import entitlement_http_exception as _ent_http
+
+        if _ent_http(e) is not None:
+            raise _ent_http(e) from e
         msg = str(e)
         code = 402 if "exhausted its available test-run credits" in msg else 409
         raise HTTPException(code, msg) from e
@@ -1671,6 +1701,10 @@ def allocate_credits_api(body: CreditAllocateIn, principal: Principal = Depends(
             view = balance_view(s, body.tenant_id, actor=principal.actor)
             return {"transaction_id": tx.id, "credits": view}
     except services.ServiceError as e:
+        from attestra.subscriptions.entitlements import entitlement_http_exception as _ent_http
+
+        if _ent_http(e) is not None:
+            raise _ent_http(e) from e
         raise HTTPException(400, str(e)) from e
 
 
@@ -1698,6 +1732,10 @@ def create_renewal_request(body: CreditRenewalIn, principal: Principal = Depends
                 "status": row.status,
             }
     except services.ServiceError as e:
+        from attestra.subscriptions.entitlements import entitlement_http_exception as _ent_http
+
+        if _ent_http(e) is not None:
+            raise _ent_http(e) from e
         raise HTTPException(400, str(e)) from e
 
 
@@ -1756,6 +1794,10 @@ def resolve_renewal_api(
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     except services.ServiceError as e:
+        from attestra.subscriptions.entitlements import entitlement_http_exception as _ent_http
+
+        if _ent_http(e) is not None:
+            raise _ent_http(e) from e
         raise HTTPException(400, str(e)) from e
 
 
@@ -1995,6 +2037,16 @@ def soc2_sample(
         )
     return result
 
+
+# SaaS subscriptions: pricing, customer billing, admin catalogue, verified provider webhooks.
+from attestra.subscriptions.entitlements import EntitlementDenied  # noqa: E402
+from attestra.subscriptions.routes import api_router as subscriptions_api_router  # noqa: E402
+from attestra.subscriptions.routes import entitlement_denied_handler  # noqa: E402
+from attestra.subscriptions.routes import ui_router as subscriptions_ui_router  # noqa: E402
+
+app.add_exception_handler(EntitlementDenied, entitlement_denied_handler)
+app.include_router(subscriptions_api_router)
+app.include_router(subscriptions_ui_router)
 
 from attestra.web.ui import router as ui_router  # noqa: E402
 

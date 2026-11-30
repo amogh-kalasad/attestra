@@ -156,7 +156,8 @@ def test_automated_t20_t21_semantics(engagement):
         assert "secondary" in items["WSTG-ATHZ-04"].notes
         assert items["WSTG-INPV-05"].status == "failed"
         assert "/api/a" in items["WSTG-INPV-05"].notes
-        assert items["WSTG-INPV-01"].status == "passed"
+        # A limited API reflection probe never auto-passes XSS (HTML forms/DOM not covered).
+        assert items["WSTG-INPV-01"].status == "blocked"
         assert "not covered" in items["WSTG-INPV-01"].notes
 
         finding = {"test_id": "T20", "status": "FINDING", "detail": "IDOR: 1 finding(s)"}
@@ -221,4 +222,4 @@ def test_nuclei_template_mapping_is_conservative():
     assert refs("xss-deprecated-header") == set()
     assert refs("http-missing-security-headers:cross-origin-opener-policy") == set()
     assert refs("generic-ssrf-detect") == {"WSTG-INPV-19"}  # INT: SSRF moved to INPV-19 (catalog)
-    assert refs("cookies-without-secure") == {"WSTG-SESS-02"}
+    assert refs("cookies-without-secure") == {"WSTG-SESS-02"}

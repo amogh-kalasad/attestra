@@ -910,3 +910,114 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
 })();
+
+/* data-confirm: destructive buttons/forms ask first, using the shared dialog in _layout.html
+   (falls back to window.confirm when the dialog markup is absent). */
+(function () {
+  var pending = null;
+  function el() {
+    return {
+      backdrop: document.getElementById("confirm-backdrop"),
+      message: document.getElementById("confirm-message"),
+      ok: document.getElementById("confirm-ok"),
+      cancel: document.getElementById("confirm-cancel")
+    };
+  }
+  function open(message, onOk) {
+    var d = el();
+    if (!d.backdrop || !d.message) { if (window.confirm(message)) onOk(); return; }
+    pending = onOk;
+    d.message.textContent = message;
+    d.backdrop.hidden = false;
+    (d.cancel || d.ok).focus();
+  }
+  function close() { var d = el(); pending = null; if (d.backdrop) d.backdrop.hidden = true; }
+  function bind() {
+    var d = el();
+    if (!d.backdrop) return;
+    if (d.cancel) d.cancel.addEventListener("click", close);
+    if (d.ok) d.ok.addEventListener("click", function () { var fn = pending; close(); if (fn) fn(); });
+    d.backdrop.addEventListener("click", function (e) { if (e.target === d.backdrop) close(); });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && d.backdrop && !d.backdrop.hidden) { e.preventDefault(); close(); }
+    });
+  }
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (!form || !form.getAttribute) return;
+    var msg = form.getAttribute("data-confirm");
+    if (!msg) return;
+    if (form.dataset.confirmProceed === "1") { delete form.dataset.confirmProceed; return; }
+    e.preventDefault();
+    open(msg, function () {
+      form.dataset.confirmProceed = "1";
+      if (typeof form.requestSubmit === "function") form.requestSubmit(); else form.submit();
+    });
+  }, true);
+  document.addEventListener("click", function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest("[data-confirm]") : null;
+    if (!btn || btn.tagName === "FORM") return;
+    if (btn.tagName !== "BUTTON" && btn.tagName !== "INPUT") return;
+    if (btn.form && btn.form.getAttribute("data-confirm")) return;
+    var msg = btn.getAttribute("data-confirm");
+    if (!msg) return;
+    if (btn.dataset.confirmProceed === "1") { delete btn.dataset.confirmProceed; return; }
+    e.preventDefault();
+    e.stopPropagation();
+    open(msg, function () { btn.dataset.confirmProceed = "1"; btn.click(); });
+  }, true);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bind); else bind();
+})();
+
+/* Engagement findings filter: data-* attributes on #findings-table rows; state kept in the URL. */
+(function () {
+  function run() {
+    var ids = ["ff-severity", "ff-status", "ff-tool", "ff-asset", "ff-assigned"];
+    var sel = ids.map(function (id) { return document.getElementById(id); });
+    if (sel.some(function (s) { return !s; })) return;
+    var sev = sel[0], st = sel[1], tool = sel[2], asset = sel[3], assigned = sel[4];
+    var count = document.getElementById("ff-count");
+    var empty = document.getElementById("findings-empty-filter");
+    function apply() {
+      var rows = document.querySelectorAll("#findings-table tr.finding-row");
+      var shown = 0;
+      Array.prototype.forEach.call(rows, function (row) {
+        var tools = (row.dataset.tools || "").split(",").filter(Boolean);
+        var ok = (!sev.value || row.dataset.severity === sev.value) &&
+          (!st.value || row.dataset.status === st.value) &&
+          (!tool.value || tools.indexOf(tool.value) >= 0) &&
+          (!asset.value || row.dataset.asset === asset.value);
+        if (assigned.value === "me") ok = ok && row.dataset.assignedToMe === "1";
+        else if (assigned.value === "none") ok = ok && !(row.dataset.assignee || "");
+        row.hidden = !ok;
+        if (ok) shown += 1;
+      });
+      if (count) count.textContent = rows.length ? shown + " shown" : "";
+      if (empty) empty.hidden = !(rows.length && shown === 0);
+      var params = new URLSearchParams(window.location.search);
+      [["severity", sev], ["status", st], ["tool", tool], ["asset", asset], ["assigned", assigned]].forEach(function (p) {
+        if (p[1].value) params.set(p[0], p[1].value); else params.delete(p[0]);
+      });
+      var qs = params.toString();
+      if (history.replaceState) history.replaceState(null, "", window.location.pathname + (qs ? "?" + qs : "") + window.location.hash);
+    }
+    sel.forEach(function (s) { s.addEventListener("change", apply); });
+    apply();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
+})();
+
+/* Pricing: show a loading state while the hosted checkout session is created (no double submit). */
+(function () {
+  function run() {
+    document.querySelectorAll("form.checkout-form").forEach(function (f) {
+      f.addEventListener("submit", function () {
+        var b = f.querySelector("button");
+        if (!b) return;
+        b.disabled = true;
+        b.textContent = b.getAttribute("data-loading-text") || "Please wait…";
+      });
+    });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
+})();

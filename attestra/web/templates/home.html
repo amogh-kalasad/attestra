@@ -1,6 +1,7 @@
 {% extends "_layout.html" %}
 {% block title %}Engagements &middot; Attestra{% endblock %}
 {% block main %}
+{% include "_subscription_banner.html" %}
 {% set sevs = ["critical","high","medium","low","info"] %}
 {% set ns = namespace(crit=0, high=0, med=0, low=0, info=0, targets=0, no_auth=0, total=0, maxopen=1) %}
 {% for r in rows %}
@@ -38,7 +39,7 @@
   {% else %}
   <div class="empty" style="padding:24px 18px">
     <div style="font-size:18px;font-weight:600;color:var(--ink);margin-bottom:8px">No engagements yet</div>
-    {% if principal and can(principal.role, "engagement.create") %}<a class="btn" href="/engagements/new">Create your first engagement</a><br><br>{% endif %}
+    {% if principal and can(principal.role, "engagement.create") %}{% if feature_allowed(ent, "engagement.create") %}<a class="btn" href="/engagements/new">Create your first engagement</a><br><br>{% else %}{% include "_locked_feature.html" %}<br>{% endif %}{% endif %}
     Or run <span class="mono">attestra demo</span> to load a sample.
   </div>
   {% endfor %}
@@ -96,7 +97,7 @@
         {% endfor %}
         {% if rows|length > 10 %}<p class="meta" style="margin:0">Showing the 10 most recent engagements.</p>{% endif %}
       </div>
-      {% if principal and can(principal.role, "engagement.create") %}<a class="btn block" href="/engagements/new" style="margin-top:auto">+ New engagement</a>{% endif %}
+      {% if principal and can(principal.role, "engagement.create") %}{% if feature_allowed(ent, "engagement.create") %}<a class="btn block" href="/engagements/new" style="margin-top:auto">+ New engagement</a>{% else %}<div style="margin-top:auto">{% include "_locked_feature.html" %}</div>{% endif %}{% endif %}
     </div>
   </div>
 </div>

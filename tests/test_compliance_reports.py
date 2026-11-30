@@ -216,6 +216,9 @@ def test_report_version_increments(loaded):
 
 def test_approve_report_four_eyes(loaded):
     """A different actor can approve and sign the report."""
+    from tests.conftest import mark_endpoint_tested
+
+    mark_endpoint_tested(loaded)  # QA refuses to sign a technical report with zero tested endpoints
     from attestra import db
     from attestra.reports import approve_report, generate_report
 
@@ -249,6 +252,9 @@ def test_same_actor_cannot_approve(loaded):
 
 
 def test_already_signed_cannot_approve_again(loaded):
+    from tests.conftest import mark_endpoint_tested
+
+    mark_endpoint_tested(loaded)  # QA refuses to sign a technical report with zero tested endpoints
     from attestra import db
     from attestra.reports import approve_report, generate_report
     from attestra.services import ServiceError
@@ -285,6 +291,9 @@ def test_verify_report_hash_matches(loaded):
 
 def test_verify_signed_report(loaded):
     """A signed report verifies both hash and HMAC signature."""
+    from tests.conftest import mark_endpoint_tested
+
+    mark_endpoint_tested(loaded)  # QA refuses to sign a technical report with zero tested endpoints
     from attestra import db
     from attestra.reports import approve_report, generate_report, verify_report
 
@@ -362,3 +371,25 @@ def test_cde_scoping_excludes_non_cde_findings(fresh_db):
         a = s.get(Asset, non_cde_id)
         f.asset = a
         assert in_framework_scope(f, "pci_dss_4") is False
+
+
+def test_technical_report_with_zero_tested_endpoints_cannot_be_signed(loaded):
+    """QA blocks approving a technical report whose coverage shows no tested endpoint (review
+    corrections): empty coverage must never be presented as completed security testing."""
+    import pytest
+
+    from attestra import db
+    from attestra.reports import approve_report, generate_report
+    from attestra.services import ServiceError
+
+    with db.session() as s:
+        rid = generate_report(s, loaded, kind="technical", actor="author@example.com").id
+    with pytest.raises(ServiceError, match="coverage_zero_endpoints"):
+        with db.session() as s:
+            approve_report(s, rid, actor="approver@example.com")
+    from tests.conftest import mark_endpoint_tested
+
+    mark_endpoint_tested(loaded)
+    with db.session() as s:
+        rid = generate_report(s, loaded, kind="technical", actor="author@example.com").id
+        assert approve_report(s, rid, actor="approver@example.com").status == "signed"

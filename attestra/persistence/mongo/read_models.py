@@ -145,7 +145,14 @@ def _resolve_relationship(view: DocView, rel) -> Any:
     return docs[0] if docs else None
 
 
+def _autoflush() -> None:
+    from attestra.db import autoflush_active
+
+    autoflush_active()
+
+
 def view_all(model: type, query: dict, *, sort: list | None = None, limit: int = 0) -> list[DocView]:
+    _autoflush()
     cur = _db()[model.__table__.name].find(query)
     if sort:
         cur = cur.sort(sort)
@@ -155,5 +162,6 @@ def view_all(model: type, query: dict, *, sort: list | None = None, limit: int =
 
 
 def view_one(model: type, doc_id: int) -> DocView | None:
+    _autoflush()
     doc = _db()[model.__table__.name].find_one({"_id": int(doc_id)})
     return DocView(model, doc) if doc else None

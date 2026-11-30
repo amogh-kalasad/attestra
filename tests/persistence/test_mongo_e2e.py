@@ -41,6 +41,11 @@ def test_e2e_enqueue_worker_scan_report_signed(mongo_mode, mdb, monkeypatch, tmp
     pool = WorkerPool(worker_id="e2e", concurrency=1, housekeeping=False, log=lambda m: None)
     assert pool.tick() == 1 and pool.wait_idle(20)
     assert mdb["jobs"].find_one({"_id": job_id})["status"] == "done"
+    # The fake scanner returns findings but no URL inventory (real ZAP runs record the URLs they
+    # scanned); record the tested endpoint so QA's zero-coverage gate reflects a tested engagement.
+    from tests.conftest import mark_endpoint_tested
+
+    mark_endpoint_tested(mongo_mode)
 
     with db.session() as s:
         assert s.get(ScanRun, run_id).status == "done"

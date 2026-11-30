@@ -195,6 +195,10 @@ def known_tenant_emails(s: Session, tenant_id: int) -> list[str]:
     # @lat: [[interfaces#Email alerts]]
     from attestra.persistence.mongo import collections as C
 
+    # Autoflush (SQLAlchemy semantics): pending invite changes in this session — e.g. one just
+    # marked used or revoked — must be visible to the direct Mongo read below.
+    if s is not None and hasattr(s, "flush"):
+        s.flush()
     q = {"tenant_id": int(tenant_id), "email": {"$nin": ["", None]}, "used_at": None, "revoked_at": None}
     rows = [d.get("email") or "" for d in _mdb()[C.USER_INVITES].find(q, {"email": 1})]
     return sorted({e.strip().lower() for e in rows if e and _EMAIL_RE.match(e.strip())})

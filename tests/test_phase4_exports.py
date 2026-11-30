@@ -40,6 +40,9 @@ def test_docx_pdf_export_stores_sha(loaded):
 
 
 def test_ed25519_sign_and_verify(loaded):
+    from tests.conftest import mark_endpoint_tested
+
+    mark_endpoint_tested(loaded)  # QA refuses to sign a technical report with zero tested endpoints
     from attestra import db
     from attestra.reports import approve_report, generate_report, signing, verify_report
 

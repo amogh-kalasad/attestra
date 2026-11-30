@@ -306,3 +306,28 @@ def client(fresh_db, auth_headers):
     with TestClient(app) as c:
         c.headers.update(auth_headers)
         yield c
+
+
+def mark_endpoint_tested(engagement_id: int, url: str | None = None) -> None:
+    """Record one visited endpoint so the engagement has real testing coverage.
+
+    Technical reports are blocked by QA (``coverage_zero_endpoints``) when no endpoint was
+    tested; tests that approve/sign technical reports model an engagement that was tested.
+    """
+    from sqlalchemy import select
+
+    from attestra import db
+    from attestra.models import Asset, AuthRouteInventory, Engagement, utcnow
+
+    with db.session() as s:
+        eng = s.get(Engagement, engagement_id)
+        asset = s.scalars(select(Asset).where(Asset.engagement_id == engagement_id)).first()
+        assert asset is not None, "engagement needs a target to record coverage"
+        s.add(AuthRouteInventory(
+            tenant_id=eng.tenant_id, engagement_id=engagement_id, asset_id=asset.id,
+            url=url or (asset.identifier if asset.identifier.startswith("http") else "https://shop.example.com/"),
+            http_method="GET", status="visited", visited_at=utcnow(), discovered_from="test",
+        ))
+
+
+mark_endpoint_tested.__test__ = False

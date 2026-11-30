@@ -59,6 +59,7 @@ def ensure_indexes(db: Database) -> None:
     db[C.JOBS].create_index([("status", ASCENDING), ("heartbeat_at", ASCENDING)])
     db[C.SCAN_RUNS].create_index("engagement_id")
     ensure_upgrade_indexes(db)
+    ensure_subscription_indexes(db)
     db[C.IMPORT_RUNS].create_index("engagement_id")
     db[C.AUDIT_EVENTS].create_index([("ts", ASCENDING)])
     db[C.AUDIT_EVENTS].create_index([("entity", ASCENDING), ("entity_id", ASCENDING)])
@@ -132,3 +133,49 @@ def ensure_upgrade_indexes(db: Database) -> None:
     )
     # FND-03: query executions by run validity
     db[C.AUTOMATED_TEST_EXECUTIONS].create_index([("tenant_id", ASCENDING), ("run_validity", ASCENDING)])
+
+
+def ensure_subscription_indexes(db: Database) -> None:
+    """Subscription / billing indexes. Idempotent; applied to existing databases by
+    migration ``0007_subscriptions`` (collections are new, so unique builds are safe)."""
+    plans = db[C.SUBSCRIPTION_PLANS]
+    plans.create_index([("plan_id", ASCENDING), ("version", ASCENDING)], unique=True, name="plan_version_unique")
+    # At most one published version per plan id; older published versions become "superseded".
+    plans.create_index(
+        "plan_id", unique=True, name="plan_published_unique", partialFilterExpression={"state": "published"}
+    )
+    plans.create_index([("state", ASCENDING), ("display_order", ASCENDING)])
+    subs = db[C.SUBSCRIPTIONS]
+    # One primary subscription document per organization.
+    subs.create_index("tenant_id", unique=True, name="tenant_primary_unique")
+    subs.create_index(
+        [("provider", ASCENDING), ("provider_subscription_id", ASCENDING)],
+        unique=True,
+        name="provider_subscription_unique",
+        partialFilterExpression={"provider_subscription_id": {"$type": "string"}},
+    )
+    subs.create_index([("status", ASCENDING), ("current_period_end", ASCENDING)])
+    db[C.SUBSCRIPTION_HISTORY].create_index([("tenant_id", ASCENDING), ("ts", DESCENDING)])
+    accounts = db[C.BILLING_ACCOUNTS]
+    accounts.create_index([("tenant_id", ASCENDING), ("provider", ASCENDING)], unique=True, name="tenant_provider_unique")
+    accounts.create_index(
+        [("provider", ASCENDING), ("provider_customer_id", ASCENDING)],
+        unique=True,
+        name="provider_customer_unique",
+        partialFilterExpression={"provider_customer_id": {"$type": "string"}},
+    )
+    events = db[C.BILLING_EVENTS]
+    events.create_index([("provider", ASCENDING), ("event_id", ASCENDING)], unique=True, name="provider_event_unique")
+    events.create_index([("status", ASCENDING), ("next_attempt_at", ASCENDING)])
+    events.create_index([("tenant_id", ASCENDING), ("received_at", DESCENDING)])
+    sessions = db[C.CHECKOUT_SESSIONS]
+    sessions.create_index(
+        [("provider", ASCENDING), ("session_id", ASCENDING)],
+        unique=True,
+        name="provider_session_unique",
+        partialFilterExpression={"session_id": {"$type": "string"}},
+    )
+    sessions.create_index([("tenant_id", ASCENDING), ("status", ASCENDING)])
+    outbox = db[C.NOTIFICATION_OUTBOX]
+    outbox.create_index("dedup_key", unique=True)
+    outbox.create_index([("status", ASCENDING), ("next_attempt_at", ASCENDING)])

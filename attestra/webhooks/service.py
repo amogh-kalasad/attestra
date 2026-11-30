@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import logging
-import secrets
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 from sqlalchemy.orm import Session
@@ -20,8 +19,9 @@ from attestra.models import (
     WorkflowRule,
     utcnow,
 )
+from attestra.persistence.mongo import collections as C
 from attestra.webhooks import formats
-from attestra.webhooks.guard import WebhookUrlError, check_url
+from attestra.webhooks.guard import check_url
 from attestra.webhooks.transport import pinned_request
 
 log = logging.getLogger(__name__)
@@ -51,33 +51,24 @@ def _aware(dt: datetime) -> datetime:
 def create_endpoint(
     s: Session, tenant_id: int, *, url: str, actor: str, name: str = "", fmt: str = "json",
     events: list[str] | None = None, resolver=None,
-) -> WebhookEndpoint:
-    if fmt not in formats.FORMATS:
-        raise WebhookError(f"format must be one of {', '.join(formats.FORMATS)}")
-    events = list(dict.fromkeys(events or []))
-    bad = [e for e in events if e not in formats.EVENTS]
-    if bad:
-        raise WebhookError(f"unknown events: {', '.join(bad)}")
-    try:
-        check_url(url, **({"resolver": resolver} if resolver else {}))
-    except WebhookUrlError as exc:
-        raise WebhookError(str(exc)) from exc
-    ep = WebhookEndpoint(
-        tenant_id=tenant_id, name=name, url=url.strip(), secret=secrets.token_hex(32), format=fmt, events=events, created_by=actor,
-    )
-    s.add(ep)
-    s.flush()
-    audit.record(s, actor, "webhook.create", "webhook_endpoint", ep.id, tenant_id=tenant_id, host=urlsplit(url).hostname, events=events)
-    return ep
+):
+    """Create an endpoint (Mongo-owned; secret encrypted at rest). Returns an attribute view
+    whose ``secret`` holds the plaintext signing secret exactly once, for display."""
+    from types import SimpleNamespace
+
+    from attestra.persistence.mongo.tenant import SYSTEM_SCOPE
+    from attestra.webhooks import mongo_service as mwh
+
+    ep, secret = mwh.create_endpoint(_mdb(), SYSTEM_SCOPE, tenant_id, url=url, actor=actor, name=name, fmt=fmt,
+                                     events=events, resolver=resolver)
+    return SimpleNamespace(**{k: v for k, v in ep.items() if k != "_id"}, secret=secret)
 
 
-def deactivate_endpoint(s: Session, endpoint_id: int, *, actor: str) -> WebhookEndpoint:
-    ep = s.get(WebhookEndpoint, endpoint_id)
-    if not ep:
-        raise LookupError(f"webhook {endpoint_id} not found")
-    ep.active = False
-    audit.record(s, actor, "webhook.deactivate", "webhook_endpoint", ep.id)
-    return ep
+def deactivate_endpoint(s: Session, endpoint_id: int, *, actor: str) -> dict:
+    from attestra.persistence.mongo.tenant import SYSTEM_SCOPE
+    from attestra.webhooks import mongo_service as mwh
+
+    return mwh.deactivate_endpoint(_mdb(), SYSTEM_SCOPE, int(endpoint_id), actor=actor)
 
 
 # ---------------------------------------------------------------- rules
@@ -236,34 +227,17 @@ def default_sender(ep: WebhookEndpoint, body: bytes, headers: dict[str, str]) ->
     return pinned_request(pin, "POST", path, headers=headers, body=body, timeout=10.0, max_body=10_000).status
 
 
-def deliver(s: Session, d: WebhookDelivery, *, sender: Sender | None = None, now: datetime | None = None) -> WebhookDelivery:
-    now = now or utcnow()
-    ep = s.get(WebhookEndpoint, d.endpoint_id)
-    if not ep or not ep.active:
-        d.status, d.last_error = "failed", "endpoint inactive"
-        return d
-    body = formats.encode(formats.render(ep.format, d.event, d.payload, d.id))
-    ts, sig = formats.sign(ep.secret, body)
-    headers = {
-        "Content-Type": "application/json", "User-Agent": "attestra-webhooks/1", formats.TS_HEADER: ts,
-        formats.SIG_HEADER: sig, "X-Attestra-Event": d.event, "X-Attestra-Delivery": str(d.id),
-    }
-    d.attempts += 1
-    try:
-        code = (sender or default_sender)(ep, body, headers)
-        d.last_status_code, d.last_error = code, ""
-        ok = 200 <= code < 300
-        if not ok:
-            d.last_error = f"HTTP {code}"
-    except (OSError, WebhookUrlError) as exc:
-        ok, d.last_error = False, str(exc)[:500]
-    if ok:
-        d.status, d.delivered_at = "delivered", now
-    elif d.attempts >= MAX_ATTEMPTS:
-        d.status = "failed"
-    else:
-        d.next_attempt_at = now + timedelta(seconds=BACKOFF_SECONDS[d.attempts - 1])
-    return d
+def deliver(s: Session, d, *, sender: Sender | None = None, now: datetime | None = None) -> dict:
+    """Send one delivery (dict or object with ``id``) via the Mongo implementation; returns the
+    persisted delivery document (same retry/backoff; secrets are decrypted only at send time)."""
+    from attestra.persistence.mongo.serialization import with_id
+    from attestra.webhooks import mongo_service as mwh
+
+    did = int(d["id"] if isinstance(d, dict) else d.id)
+    doc = _mdb()[C.WEBHOOK_DELIVERIES].find_one({"_id": did})
+    if doc is None:
+        raise LookupError(f"webhook delivery {did} not found")
+    return mwh.deliver(_mdb(), with_id(doc), sender=sender, now=now)
 
 
 def dispatch_due(s: Session, *, sender: Sender | None = None, now: datetime | None = None, limit: int = 50, tenant_ids=None) -> list[WebhookDelivery]:

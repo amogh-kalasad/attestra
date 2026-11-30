@@ -203,13 +203,18 @@ def test_dead_lock_holder_does_not_block_start(engagement, popen):
 
 
 def test_unrefreshed_lock_of_live_process_counts_as_running(engagement, popen):
-    _hold_lock()
-    os.utime(launcher.lock_path(), (1, 1))
+    """A live holder that stopped refreshing its lock is reported as a stale lock, not a
+    running worker: InstanceLock.acquire() takes such a lock over, so starting is allowed."""
+    _hold_lock(pid=os.getppid())  # a different, live process
     st = launcher.worker_status()
-    assert st.running and st.stale_lock
+    assert st.running and not st.stale_lock  # fresh lock of a live process: running
     with pytest.raises(launcher.WorkerControlError):
         launcher.start_worker(actor="t")
-    assert popen == []
+    os.utime(launcher.lock_path(), (1, 1))
+    st = launcher.worker_status()
+    assert not st.running and st.stale_lock and st.pid == os.getppid()
+    launcher.start_worker(actor="t")
+    assert len(popen) == 1
 
 
 # ------------------------------------------------------------------ stop
@@ -249,7 +254,8 @@ def test_pid_alive():
 
 
 def test_instance_lock_refuses_while_holder_alive_and_frees_dead(fresh_db):
-    _hold_lock()
+    # Another live process holds a fresh lock (our own pid would count as a leftover lock).
+    _hold_lock(pid=os.getppid())
     assert InstanceLock("worker").acquire(timeout=0.3) is False
     _hold_lock(pid=2_000_000_000)
     lk = InstanceLock("worker")

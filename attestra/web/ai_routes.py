@@ -68,6 +68,10 @@ def _create(
     mode: str = "per_finding",
 ) -> list[ai.Draft]:
     eng = _check_enabled(s, eid, principal)
+    from attestra.subscriptions.entitlements import require_tenant_feature
+
+    # AI-drafted narratives are advanced reporting (paid); denial is structured (402 / upgrade page).
+    require_tenant_feature(int(eng.tenant_id), "report.advanced", actor=principal.actor, context="ai.draft")
     provider = ai.get_provider(eng.tenant_id)
     if provider is None:
         raise HTTPException(404, "AI narratives are disabled")

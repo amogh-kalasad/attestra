@@ -127,6 +127,19 @@ def create_invite(db, principal, *, email: str, role: str, tenant_id: int | None
         raise UserAdminError("tenant not allowed for this user")
     if role == "client_viewer" and tenant_id is None:
         raise UserAdminError("client_viewer invites need a tenant or engagement")
+    if tenant_id is not None:
+        # Organization seats: team.invite entitlement + plan seat limit (pending invites count).
+        from attestra.subscriptions.entitlements import EntitlementDenied, require_tenant_feature
+        from attestra.subscriptions.usage import require_quota
+
+        pending = db[C.USER_INVITES].count_documents({"tenant_id": int(tenant_id), "purpose": "invite",
+                                                      "used_at": None, "revoked_at": None,
+                                                      "expires_at": {"$gt": utcnow()}})
+        try:
+            require_tenant_feature(int(tenant_id), "team.invite", actor=principal.actor, context="user.invite")
+            require_quota(int(tenant_id), "users", actor=principal.actor, adding=1 + pending, context="user.invite")
+        except EntitlementDenied as exc:
+            raise UserAdminError(str(exc)) from exc
     ttl = INVITE_TTL_HOURS if ttl_hours is None else int(ttl_hours)
     if ttl < 1 or ttl > 24 * 30:
         raise UserAdminError("ttl_hours must be between 1 and 720")

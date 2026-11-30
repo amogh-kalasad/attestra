@@ -136,10 +136,11 @@ def test_missing_hsts_merged_across_zap_webcheck_nuclei_after_import(engagement)
         top = hsts[0]
         tools = {src["tool"] for src in top.cross_sources}
         assert tools == {"zap", "webcheck", "nuclei"}
-        # Highest of Low (ZAP), Medium (webcheck), Info (nuclei).
-        assert top.severity == "medium" and top.effective_severity == "medium"
-        assert top.severity_label.startswith("Medium (")
-        for part in ("ZAP: Low", "Webcheck: Medium", "Nuclei: Info"):
+        # HSTS-missing without an SSL-strip PoC is capped at Low on import (review corrections),
+        # so the merged finding is the highest of Low (ZAP), Low (webcheck), Info (nuclei).
+        assert top.severity == "low" and top.effective_severity == "low"
+        assert top.severity_label.startswith("Low (")
+        for part in ("ZAP: Low", "Webcheck: Low", "Nuclei: Info"):
             assert part in top.severity_label
         # Evidence from each tool is kept on its own source entry.
         zap_src = next(src for src in top.cross_sources if src["tool"] == "zap")
@@ -200,7 +201,8 @@ def test_cwe_merge_needs_specific_cwe_and_shared_path(engagement):
         g2 = _row(s, engagement, tool="zap", title="Other thing", severity="low", location=SHOP + "/a",
                   fp="9" * 64, cwe=693)
         crossmerge.recompute(s, engagement, actor="tester")
-        assert b.merged_into_id == a.id and b.merge_rationale == "cwe:CWE-89+path"
+        # Merges carry the security-context bucket (Phase 6): cwe:CWE-N+path@{bucket}.
+        assert b.merged_into_id == a.id and b.merge_rationale == "cwe:CWE-89+path@app"
         assert g1.merged_into_id is None and g2.merged_into_id is None  # CWE-693 is too generic
 
 
@@ -223,7 +225,7 @@ def test_triage_history_preserved_and_recompute_idempotent(engagement):
         s.flush()
         first = crossmerge.recompute(s, engagement, actor="tester")
         assert first["linked"] == 1 and low.merged_into_id == high.id
-        assert low.merge_rationale == "map:tls:sslv3-offered"
+        assert low.merge_rationale == "map:tls:sslv3-offered@app"  # map:{concept}@{bucket}
         # Triage state on the related row is untouched.
         assert (low.status, low.validated_by, low.severity) == ("triaged", "alice", "medium")
         again = crossmerge.recompute(s, engagement, actor="tester")
@@ -254,9 +256,9 @@ def test_reports_show_severity_by_tool_and_sources(engagement):
         md = export_engagement_markdown(s, engagement, actor="tester")
     assert "<th>Severity by tool</th>" in body
     assert "<b>Sources.</b> (3)" in body
-    assert "- Severity by tool: Medium (" in md
+    assert "- Severity by tool: Low (" in md
     assert "### Sources (3)" in md
-    assert "Webcheck: Medium" in md and "ZAP: Low" in md and "Nuclei: Info" in md
+    assert "Webcheck: Low" in md and "ZAP: Low" in md and "Nuclei: Info" in md
 
 
 def test_concepts_table_examples():
@@ -268,7 +270,8 @@ def test_concepts_table_examples():
 
     assert concepts_for(F(["zap"], ["10020"], "Missing Anti-clickjacking Header"), []) == {"header:x-frame-options-missing"}
     assert concepts_for(F(["zap"], ["10020"], "Multiple X-Frame-Options Header Entries"), []) == frozenset()
-    assert concepts_for(F(["zap"], ["10055"], "CSP: script-src unsafe-inline"), []) == {"csp:script-src:unsafe-inline"}
-    assert concepts_for(F(["webcheck"], ["webcheck/csp:script-src:unsafe-inline"], "CSP: script-src unsafe-inline"), []) == {"csp:script-src:unsafe-inline"}
+    # Every CSP directive alert consolidates into one concept (review corrections).
+    assert concepts_for(F(["zap"], ["10055"], "CSP: script-src unsafe-inline"), []) == {"csp:weak-or-incomplete"}
+    assert concepts_for(F(["webcheck"], ["webcheck/csp:script-src:unsafe-inline"], "CSP: script-src unsafe-inline"), []) == {"csp:weak-or-incomplete"}
     assert concepts_for(F(["testssl"], ["TLS1_1"], "TLS: TLS 1.1 protocol offered"), []) == {"tls:tls1.1-offered"}
     assert concepts_for(F(["testssl"], ["cert_notAfter"], "Certificate expires soon (5 days)"), []) == frozenset()

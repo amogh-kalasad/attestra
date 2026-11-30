@@ -1,0 +1,20 @@
+{% extends "_layout.html" %}
+{% block title %}Checkout &middot; Attestra{% endblock %}
+{% block main %}
+<div class="card" style="max-width:760px">
+  {% if state.state == "active" %}
+    <h1>Subscription active</h1>
+    <p>The payment provider confirmed your subscription and your organization's paid features are now unlocked.</p>
+    <div class="form-actions"><a class="btn" href="/">Go to dashboard</a><a class="btn ghost" href="/account/subscription">View subscription</a></div>
+  {% elif state.state == "pending" %}
+    <h1>Payment is being confirmed</h1>
+    <p>Thanks — we are waiting for the payment provider to confirm the payment. Paid features unlock automatically as soon as confirmation arrives (usually within a minute; some payment methods take longer). You do not need to pay again.</p>
+    <div class="form-actions"><a class="btn" href="/account/subscription/return?session_id={{ request.query_params.get('session_id', '')|urlencode }}">Check again</a><a class="btn ghost" href="/account/subscription">Subscription status</a></div>
+  {% else %}
+    <h1>Checkout status unknown</h1>
+    <p>We could not match this checkout to your organization. If you completed a payment, your subscription will appear once the payment provider confirms it.</p>
+    <div class="form-actions"><a class="btn" href="/account/subscription">Subscription status</a></div>
+  {% endif %}
+  <p class="meta">A browser redirect is never treated as proof of payment; access changes only after the provider's verified confirmation.</p>
+</div>
+{% endblock %}

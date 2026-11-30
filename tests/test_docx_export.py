@@ -81,8 +81,11 @@ def test_badges_tiles_and_tables():
     assert 'w:fill="1F3A5F"' in body  # shaded header row
     assert "w:tblHeader" in body  # repeats on each page
     assert "w:tblCellSpacing" in body  # spaced tiles
-    assert 'w:fill="64748B"' in body  # not-assessed badge cell
-    assert 'w:fill="A1161B"' in body  # critical badge
+    from attestra.reports.docx_export import SEV_COLOURS, ST_COLOURS
+
+    # Badge colours come from the shared presentation tokens (single source of truth).
+    assert f'w:fill="{ST_COLOURS["not_assessed"]}"' in body  # not-assessed badge cell
+    assert f'w:fill="{SEV_COLOURS["critical"].lstrip("#").upper()}"' in body  # critical badge
     text = docx_text(data)
     for label in ("No Exceptions", "Not Assessed", "Proposed", "Met", "Controls", "Critical", "New", "Draft"):
         assert label in text, label

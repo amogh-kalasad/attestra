@@ -131,7 +131,12 @@ def worker_status(s=None) -> WorkerStatus:
     st.stop_requested = stop_path().exists()
     for path in iter_worker_locks():
         pid, age = read_lock(path)
-        if pid is not None and pid_alive(pid) and not (age is not None and age > LOCK_REFRESH_STALE_S):
+        if pid is not None and pid_alive(pid):
+            if age is not None and age > LOCK_REFRESH_STALE_S:
+                # Heartbeat stopped (hung or kill -9 across PID namespaces). InstanceLock.acquire()
+                # takes such a lock over, so report it as stale instead of running.
+                st.stale_lock, st.pid = True, pid
+                continue
             st.running, st.pid, st.via = True, pid, "lock"
             st.stale_lock = False
             return st

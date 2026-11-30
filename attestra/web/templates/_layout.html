@@ -75,6 +75,8 @@
   }
   .sidebar-brand .name { font-weight: 600; font-size: 15px; letter-spacing: .01em; display: block; line-height: 1.2; }
   .sidebar-brand .sub { font-size: 12px; color: var(--quiet); font-weight: 400; display: block; line-height: 1.2; }
+  .rail-locked { opacity: .85; }
+  .menu-hint { font-size: 11px; color: var(--quiet); margin-left: 6px; }
   .sidebar-nav { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 20px; }
   .nav-group { display: flex; flex-direction: column; gap: 2px; }
   .nav-label {
@@ -440,6 +442,18 @@
     min-height: 36px; height: 36px; padding: 0 12px; font-size: 13px;
   }
   button.danger:hover { background: var(--err-bg); }
+  /* Shared confirm dialog for data-confirm buttons/forms (attestra.js). */
+  .confirm-backdrop { position: fixed; inset: 0; z-index: 200; background: rgba(11, 18, 32, .45); display: grid; place-items: center; padding: 16px; }
+  .confirm-backdrop[hidden] { display: none !important; }
+  .confirm-dialog { background: var(--card); border-radius: var(--radius); box-shadow: 0 20px 50px rgba(15, 40, 60, .25); max-width: 440px; width: 100%; padding: 24px; }
+  .confirm-dialog h2 { margin: 0 0 8px; font-size: 18px; font-weight: 650; }
+  .confirm-dialog p { margin: 0 0 20px; color: var(--ink-2); line-height: 1.5; }
+  .confirm-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+  /* Subscription pages: ghost (secondary) buttons, danger links, screen-reader-only text. */
+  button.ghost, .btn.ghost { background: var(--card); color: var(--ink-2); border: 1px solid var(--rule-3); }
+  button.ghost:hover, .btn.ghost:hover { background: var(--field); color: var(--ink); }
+  .btn.ghost.danger, button.ghost.danger { color: var(--danger); border-color: #FDA29B; }
+  .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .actions-split { display: flex; gap: 8px; align-items: center; }
   .actions-split .danger { margin-left: auto; }
 
@@ -640,7 +654,7 @@
   }
 </style>
 <link rel="stylesheet" href="/static/attestra.css?v=15">
-<script src="/static/attestra.js?v=15" defer></script>
+<script src="/static/attestra.js?v=16" defer></script>
 </head>
 <body class="{% if (not actor) or path.startswith('/login') or path.startswith('/invite') %}is-auth{% else %}is-app{% endif %}">
 {% set role = principal.role if principal else None %}
@@ -675,6 +689,7 @@
           <a href="/library/templates" {{ 'aria-current=page' if path.startswith('/library/templates') }}>Report templates</a>
           {% endif %}
           <div class="menu-label">Ops</div>
+          <a href="/dashboard" {{ 'aria-current=page' if path == '/dashboard' }}>Metrics dashboard</a>
           <a href="/tuning/false-positives" {{ 'aria-current=page' if path == '/tuning/false-positives' }}>False-positive rates</a>
           {% if role in ("admin", "lead") %}
           <a href="/users" {{ 'aria-current=page' if path == '/users' or path.startswith('/users/') }}>Users</a>
@@ -691,11 +706,21 @@
           {% if can(role, "credits.read") %}
           <a href="/credits" {{ 'aria-current=page' if path.startswith('/credits') }}>Organization credits</a>
           {% endif %}
+          {% if ent %}
+          <a href="/account/subscription" {{ 'aria-current=page' if path.startswith('/account/subscription') }}>Subscription &amp; billing</a>
+          {% endif %}
+          {% if can(role, "subscription.administer") %}
+          <div class="menu-label">Billing administration</div>
+          <a href="/admin/plans" {{ 'aria-current=page' if path.startswith('/admin/plans') }}>Plans</a>
+          <a href="/admin/subscriptions" {{ 'aria-current=page' if path.startswith('/admin/subscriptions') or path.startswith('/admin/tenants') }}>Subscriptions</a>
+          <a href="/admin/billing/events" {{ 'aria-current=page' if path.startswith('/admin/billing') }}>Billing events</a>
+          {% endif %}
           <a href="/docs">API docs</a>
         </div>
       </details>
       {% elif role %}
       <a href="/portal" title="{{ "Auditor view" if role == "auditor" else "Client portal" }}" {{ 'aria-current=page' if path == '/portal' or path.startswith('/portal/') }}><svg class="ri-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><span class="rail-label">{{ "Auditor view" if role == "auditor" else "Client portal" }}</span></a>
+      {% if ent %}<a href="/account/subscription" title="Subscription" {{ 'aria-current=page' if path.startswith('/account/subscription') }}><svg class="ri-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/></svg><span class="rail-label">Subscription</span></a>{% endif %}
       {% endif %}
     </nav>
     <div class="rail-foot">
@@ -705,12 +730,18 @@
       </a>
       {% endif %}
       {% if staff and can(role, "engagement.create") and path != "/engagements/new" %}
+      {% if feature_allowed(ent, "engagement.create") %}
       <a class="rail-new" href="/engagements/new" title="New engagement"><svg class="ri-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="rail-label">+ New engagement</span></a>
+      {% else %}
+      <a class="rail-new rail-locked" href="/pricing" title="Creating engagements needs a paid subscription — view plans" aria-label="New engagement (locked: subscription required). View plans"><svg class="ri-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span class="rail-label">New engagement — view plans</span></a>
+      {% endif %}
       {% endif %}
       <details class="topnav-more rail-menu user-menu">
         <summary aria-label="Account menu" title="{{ actor }}"><span class="avatar" aria-hidden="true">{{ initials }}</span></summary>
         <div class="menu-pop up">
           <div class="menu-user"><strong>{{ actor }}</strong><span>{% if role %}{{ role_labels.get(role, role) }}{% endif %}</span></div>
+          {% if ent %}<a href="/account/subscription">Subscription &amp; billing <span class="menu-hint">{{ ent.plan_name }}</span></a>{% endif %}
+          <a href="/pricing">Plans &amp; pricing</a>
           {% if can(role, "credits.read") %}<a href="/credits">Organization credits</a>{% endif %}
           <form method="post" action="/logout">
             <input type="hidden" name="next" value="/login">
@@ -738,5 +769,15 @@
   </div>
 </div>
 {% endif %}
+<div id="confirm-backdrop" class="confirm-backdrop" hidden>
+  <div class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+    <h2 id="confirm-title">Please confirm</h2>
+    <p id="confirm-message"></p>
+    <div class="confirm-actions">
+      <button type="button" class="secondary" id="confirm-cancel">Cancel</button>
+      <button type="button" class="danger" id="confirm-ok">Confirm</button>
+    </div>
+  </div>
+</div>
 </body>
 </html>

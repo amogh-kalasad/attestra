@@ -1121,7 +1121,7 @@ Vanta, Drata, and Sprinto factories share [[attestra/integrations/grc.py#Webhook
 
 ### Successful signed delivery
 
-[[attestra/webhooks/service.py#deliver]] marks status `delivered`, sends `X-Attestra-Signature` / `X-Attestra-Timestamp`, and [[attestra/webhooks/formats.py#verify]] accepts the body.
+[[attestra/webhooks/service.py#deliver]] (delegating to [[attestra/webhooks/mongo_service.py#deliver]], secret encrypted at rest and decrypted only at send time; tests use an ephemeral key) marks status `delivered`, sends `X-Attestra-Signature` / `X-Attestra-Timestamp`, and [[attestra/webhooks/formats.py#verify]] accepts the body.
 
 ### Retry backoff then failed
 
@@ -4623,3 +4623,104 @@ Report consolidate does not fold the same header title across app vs cdn-cgi sec
 ### Technical HTML section headings
 
 Technical and executive templates include CDN / Cloudflare Infrastructure Observations and Security Headers and Browser Security Controls when applicable.
+
+## Subscriptions and entitlements
+
+SaaS subscription suite in `tests/subscriptions/` (real Stripe adapter against an in-memory test-mode double; signed webhooks; no network or real charges).
+
+### Status rules table
+
+Non-paying states never grant paid features; active/cancel-at-period-end/cancelled grant only until the paid-through end ([[attestra/subscriptions/lifecycle.py#paid_access]]).
+
+### Past-due grace policy
+
+Past-due grants nothing by default; a configured grace keeps access until failure time plus the grace days, then restricts.
+
+### Basic and paid features
+
+A new customer organization holds only Basic features; a published paid plan unlocks its feature set; features outside the plan report `feature_not_in_plan`.
+
+### Unknown feature denied
+
+Unknown or empty feature ids are denied (`unknown_feature`).
+
+### Plan version consistency
+
+Publishing a new plan version does not change the features of subscriptions bound to the previous version.
+
+### Entitlement cache invalidation
+
+Transitions invalidate the UI cache, and a cached entry never outlives the entitlement's own expiry.
+
+### Basic customer cannot create engagements
+
+Acceptance scenario 1: register, log in, see the Basic dashboard and pricing; the form page, a forged POST, and a direct API POST are refused and audited, creating no tenant, engagement, membership, or credit transaction.
+
+### Customer cannot attach to another tenant
+
+Forged tenant names (another organization or a new one) are refused with 403 and audited; no membership is granted and no tenant is created.
+
+### RBAC and subscription are independent
+
+Role-allowed but unsubscribed returns 402; subscribed but role-denied returns 403; tenant mismatch and unauthenticated principals are denied.
+
+### Paid operations blocked on every path
+
+Direct service calls (targets, scans, schedules, compliance, imports, authorizations, reports), API routes, UI exports, VAPT, AASI, and invites are refused after a subscription lapses while existing data stays readable.
+
+### Organization members share entitlements
+
+Acceptance scenario 3: members share the organization's entitlements, keep different RBAC, cannot elevate their own role, and cannot manage billing without `subscription.manage`.
+
+### Cross-tenant subscription attacks denied
+
+Acceptance scenario 6: tenant, customer, and price fields in bodies are rejected; another organization's subscription, invoices, engagements, and admin endpoints are unreachable.
+
+### Billing and webhooks
+
+Hosted checkout, signature verification, idempotency, lifecycle synchronization, and reconciliation (`tests/subscriptions/test_billing.py`).
+
+#### Paid features unlock only after verified webhook
+
+Acceptance scenario 2: the browser return shows "being confirmed"; only the signed `checkout.session.completed` event (re-fetched from the provider) activates the plan; duplicates are no-ops; included credits are granted once.
+
+#### Invalid signatures rejected
+
+Wrong secret, stale timestamp (replay), tampered body, and missing header return 400 and store nothing.
+
+#### Payment failure and grace
+
+Acceptance scenario 4: failed renewal → past_due, paid work blocked (or kept within configured grace), data readable, payment-action messaging and one notification; recovery restores access.
+
+#### Cancellation and expiry
+
+Acceptance scenario 5: cancel at period end keeps access until the end; provider deletion returns the organization to Basic with data preserved and API/UI creation blocked.
+
+#### Provider outage and reconciliation
+
+Provider outages never downgrade; failed events are retried by reconciliation, which re-syncs renewed periods and grants exactly one credit allotment per period.
+
+### Credits and quotas
+
+Usage stays separate from entitlements (`tests/subscriptions/test_usage_credits.py`).
+
+#### Credits never unlock features
+
+With credits available but no entitlement, scan admission is denied before any debit; with the entitlement but no credits, the existing exhausted-credit error applies; queued scans refused after revocation are refunded.
+
+#### Period grants are idempotent
+
+Included credits are granted once per subscription period; concurrent debits never overspend.
+
+### Portal and administration UI
+
+Pricing, subscription dashboard, locked states, billing-role restrictions, cross-site POST refusal, client-viewer read access, and admin plan versioning (`tests/subscriptions/test_portal_ui.py`).
+
+### Migration
+
+Migration 0007 behavior (`tests/subscriptions/test_migration.py`).
+
+#### Existing organizations classified explicitly
+
+Self-registered tenants become `customer`; others become `managed` flagged for review; plan strings, credits, ledger rows, and engagements are untouched; the migration is repeatable, survives interruption, and is additive for rollback.
+

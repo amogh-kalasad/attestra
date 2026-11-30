@@ -239,6 +239,22 @@
     </div>
   </div>
 {% if can(prole, "finding.write") %}
+  <div class="card" id="assign">
+    <h2>Assign</h2>
+    <p class="meta">Assign this finding to a teammate in the organization. Every change is audited.</p>
+    <form method="post" action="/engagements/{{ e.id }}/findings/{{ f.id }}/assign">
+      <div class="fields">
+        <div style="grid-column:span 2">
+          <label for="assignee">Assignee</label>
+          <select id="assignee" name="assignee" data-native>
+            <option value="">— Unassigned —</option>
+            {% for u in assignable_users or [] %}<option value="{{ u }}" {{ "selected" if assignee == u }}>{{ u }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="form-actions"><button type="submit">Save assignee</button></div>
+    </form>
+  </div>
   <div class="card" id="status">
     <h2>Change status</h2>
     {% set nexts = transitions.get(f.status, []) %}

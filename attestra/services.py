@@ -51,7 +51,6 @@ from attestra.models import (
     ScopeRule,
     SegmentationTest,
     Tenant,
-    TenantMembership,
     allowed_test_types_for,
     default_tests_for,
     engagement_type_label,
@@ -62,6 +61,21 @@ from attestra.models import (
 
 class ServiceError(Exception):
     """A request that breaks a business rule. Maps to HTTP 400/409."""
+
+
+def _entitle_engagement(engagement_id: int, feature: str, actor: str, context: str) -> None:
+    """Layer-3 guard for engagement-scoped paid operations (every entry point reaches here)."""
+    from attestra.subscriptions.entitlements import require_engagement_feature
+
+    require_engagement_feature(int(engagement_id), feature, actor=actor or "system", context=context)
+
+
+def _entitle_row(s: Session, model, row_id: int, feature: str, actor: str, context: str) -> None:
+    """Guard for operations addressed by a child row id (asset, finding, scope rule)."""
+    row = s.get(model, int(row_id))
+    if row is None:
+        raise LookupError(f"{model.__name__.lower()} {row_id} not found")
+    _entitle_engagement(int(row.engagement_id), feature, actor, context)
 
 
 def _sha256(data: bytes) -> str:
@@ -210,20 +224,58 @@ def tenant_ids_for(s: Session, principal) -> set[int] | None:
 
 
 def ensure_tenant_membership(s: Session, principal, tenant_id: int) -> None:
-    """Grant membership so a scoped staff user can access a tenant they create."""
+    """Refuse (never grant) access to a tenant outside the principal's scope.
+
+    Historically this *added* a membership so a scoped user could reach a tenant they named,
+    which let any tenant-scoped customer attach themselves to another organization by name.
+    Membership is now only created by registration, invites, or administrator provisioning.
+    Unrestricted operators (admin / unassigned staff) and internal callers are unaffected.
+    """
     if principal is None or getattr(principal, "role", None) == "admin":
         return
     allowed = tenant_ids_for(s, principal)
     if allowed is None or tenant_id in allowed:
         return
-    if s.scalar(
-        select(TenantMembership).where(
-            TenantMembership.user_id == principal.user_id, TenantMembership.tenant_id == tenant_id
+    raise LookupError(f"tenant {tenant_id} not found")
+
+
+class TenantScopeError(ServiceError):
+    """A customer tried to act on an organization other than their own (maps to 403)."""
+
+
+def customer_tenant_for(s: Session, principal, requested_name: str = "") -> Tenant | None:
+    """Organization for a customer-originated operation, derived from authenticated identity.
+
+    Returns ``None`` for unrestricted operators/internal callers (legacy tenant-by-name path).
+    For tenant-scoped principals the home tenant (or sole membership) is used; a supplied
+    name is never an authorization source — a name that does not match is refused and audited.
+    """
+    if principal is None:
+        return None
+    allowed = tenant_ids_for(s, principal)
+    if allowed is None:
+        return None
+    home = getattr(principal, "tenant_id", None)
+    candidates = sorted(allowed)
+    rows = [s.get(Tenant, int(tid)) for tid in candidates]
+    rows = [r for r in rows if r is not None]
+    wanted = (requested_name or "").strip().casefold()
+    chosen = None
+    if wanted:
+        chosen = next((r for r in rows if (r.name or "").strip().casefold() == wanted), None)
+    elif home is not None:
+        chosen = next((r for r in rows if r.id == int(home)), None)
+    elif len(rows) == 1:
+        chosen = rows[0]
+    if chosen is None:
+        audit.record(
+            s, getattr(principal, "actor", "unknown"), "engagement.create_denied", "tenant", home,
+            reason="tenant_mismatch", requested=(requested_name or "")[:200],
         )
-    ):
-        return
-    s.add(TenantMembership(user_id=principal.user_id, tenant_id=tenant_id, role=principal.role))
-    s.flush()
+        raise TenantScopeError(
+            "engagements are not allowed outside your own organization; leave the client field as your organization"
+        )
+    return chosen
 
 
 def scoped(s: Session, model, principal):
@@ -445,6 +497,22 @@ def create_engagement(
         raise ServiceError(f"unknown frameworks {bad}; choose from {known}")
     if window_start and window_end and window_end < window_start:
         raise ServiceError("window_end is before window_start")
+    from attestra.subscriptions.entitlements import require_tenant_feature
+    from attestra.subscriptions.usage import require_quota
+
+    # Tenant ownership comes from authenticated identity for customer principals (never from
+    # the submitted name); operators keep the legacy tenant-by-name provisioning path.
+    own = customer_tenant_for(s, principal, tenant)
+    if own is not None:
+        tenant = own.name
+        existing_tid = own.id
+    else:
+        existing = s.scalar(select(Tenant).where(Tenant.name == (tenant or "").strip()))
+        existing_tid = existing.id if existing is not None else None
+    # Layer 3/4 before any write: no tenant, membership, profile change, or engagement on denial.
+    if existing_tid is not None:
+        require_tenant_feature(existing_tid, "engagement.create", actor=actor, context="engagement.create")
+        require_quota(existing_tid, "engagements", actor=actor, context="engagement.create")
     t = get_or_create_tenant(
         s,
         tenant,
@@ -456,6 +524,9 @@ def create_engagement(
         contact_name=contact_name,
         contact_email=contact_email,
     )
+    if existing_tid is None:
+        # Newly provisioned (operator-created, managed) organization: still checked centrally.
+        require_tenant_feature(t.id, "engagement.create", actor=actor, context="engagement.create")
     ensure_tenant_membership(s, principal, t.id)
     e = Engagement(
         tenant_id=t.id, name=name.strip(), type=type, frameworks=frameworks, window_start=window_start, window_end=window_end
@@ -481,6 +552,7 @@ def update_engagement(
 
     Delete is intentionally omitted: engagements hold signed evidence.
     """
+    _entitle_engagement(engagement_id, "engagement.update", actor, "engagement.update")
     e = get_engagement(s, engagement_id)
     if not name.strip():
         raise ServiceError("engagement name is required")
@@ -569,6 +641,7 @@ def add_authorization(
     actor: str,
     environments: list[str] | None = None,
 ) -> Authorization:
+    _entitle_engagement(engagement_id, "authorization.manage", actor, "authorization.add")
     eng = get_engagement(s, engagement_id)
     if not data:
         raise ServiceError("authorization document is empty")
@@ -691,6 +764,7 @@ def add_asset(
     intrusive_allowed: bool = False,
     notes: str = "",
 ) -> Asset:
+    _entitle_engagement(engagement_id, "asset.create", actor, "asset.add")
     eng = get_engagement(s, engagement_id)
     kind = {"url": "web_app"}.get(kind, kind)  # pre-0.1.1 name
     identifier = identifier.strip()
@@ -1005,6 +1079,7 @@ def set_ownership_token(
     Validates token format, clears ``ownership_verified_at`` when the value changes
     (must re-verify), and audits ``asset.ownership_token_set`` with a suffix only.
     """
+    _entitle_engagement(engagement_id, "asset.update", actor, "asset.ownership_token")
     from attestra.runner import ownership
     from attestra.runner.policy import OWNERSHIP_KINDS
 
@@ -1061,6 +1136,7 @@ def verify_asset_ownership(s: Session, engagement_id: int, asset_id: int, *, act
 
     Returns an ``OwnershipCheck``; never scans. Success and failure are both audited.
     """
+    _entitle_engagement(engagement_id, "asset.update", actor, "asset.verify_ownership")
     from attestra.runner import ownership
     from attestra.runner.authorization import AuthorizationError, authorize_target, scope_for_engagement
     from attestra.runner.policy import OWNERSHIP_KINDS
@@ -1117,6 +1193,7 @@ def confirm_private_ownership(
     ``localhost`` qualify (never public IPs, domain names or blocked ranges), and the target's
     environment must be in a valid signed authorization. Audited as ``asset.ownership_confirmed``.
     """
+    _entitle_engagement(engagement_id, "asset.update", actor, "asset.confirm_ownership")
     from attestra.runner import authorization, ownership
     from attestra.runner.policy import OWNERSHIP_KINDS
 
@@ -1164,6 +1241,7 @@ def confirm_private_ownership(
 
 
 def remove_asset(s: Session, asset_id: int, *, actor: str) -> None:
+    _entitle_row(s, Asset, asset_id, "asset.delete", actor, "asset.remove")
     a = s.get(Asset, asset_id)
     if not a:
         raise LookupError(f"target {asset_id} not found")
@@ -1217,6 +1295,7 @@ def import_results(
     """
     # @lat: [[authorization#Import gate]]
     # @lat: [[import-pipeline#Import run]]
+    _entitle_engagement(engagement_id, "finding.import", actor, "import.create")
     eng = get_engagement(s, engagement_id)
     auth_required = config.signed_authorization_required()
     if auth_required and not any(a.is_valid() for a in eng.authorizations):
@@ -2048,6 +2127,8 @@ def transition(
     note: str = "",
     _from_accept_risk: bool = False,
 ) -> Finding:
+    if not _from_accept_risk:
+        _entitle_row(s, Finding, finding_id, "finding.update", actor, "finding.transition")
     f = s.get(Finding, finding_id)
     if not f:
         raise LookupError(f"finding {finding_id} not found")
@@ -2312,6 +2393,7 @@ def confirm_control(
     allow_open_findings_override: bool = False,
 ) -> ControlAssessment:
     """Confirm a control status. P0-1/P0-2: auditor/admin only; block 'met' with open findings."""
+    _entitle_engagement(engagement_id, "advanced.compliance", assessor, "compliance.confirm")
     from attestra.auth.roles import has_permission
 
     if role is not None and not has_permission(role, "compliance.confirm"):
@@ -2394,6 +2476,7 @@ def accept_risk(
     actor: str,
     owner_user_id: int | None = None,
 ) -> RiskAcceptance:
+    _entitle_row(s, Finding, finding_id, "finding.update", actor, "finding.accept_risk")
     f = s.get(Finding, finding_id)
     if not f:
         raise LookupError(f"finding {finding_id} not found")
@@ -2457,6 +2540,7 @@ def add_asv_scan(
     data: bytes,
     actor: str,
 ) -> AsvScan:
+    _entitle_engagement(engagement_id, "advanced.compliance", actor, "asv.add")
     eng = get_engagement(s, engagement_id)
     sha = _sha256(data)
     path = _store(eng.tenant_id, "evidence", sha, filename, data)
@@ -2489,6 +2573,7 @@ def add_segmentation_test(
     tester: str = "",
     notes: str = "",
 ) -> SegmentationTest:
+    _entitle_engagement(engagement_id, "advanced.compliance", actor, "segmentation.add")
     get_engagement(s, engagement_id)
     result = result.strip().lower()
     if result not in ("pass", "fail", "inconclusive"):
@@ -2521,6 +2606,7 @@ def add_scan_schedule(
     next_due: date,
     actor: str,
 ) -> ScanSchedule:
+    _entitle_engagement(engagement_id, "schedule.manage", actor, "schedule.add")
     get_engagement(s, engagement_id)
     if cadence not in ("quarterly", "monthly"):
         raise ServiceError("cadence must be quarterly or monthly")
@@ -2587,6 +2673,7 @@ def add_nonconformity(
     description: str = "",
     grade: str = "minor",
 ) -> Nonconformity:
+    _entitle_engagement(engagement_id, "advanced.compliance", actor, "iso.nc_add")
     get_engagement(s, engagement_id)
     if grade not in ("major", "minor", "observation"):
         raise ServiceError("grade must be major, minor or observation")
@@ -2651,6 +2738,7 @@ def add_scope_rule(
     actor: str,
     note: str = "",
 ) -> ScopeRule:
+    _entitle_engagement(engagement_id, "asset.update", actor, "scope_rule.add")
     get_engagement(s, engagement_id)
     if action not in ("allow", "deny"):
         raise ServiceError("action must be allow or deny")
@@ -2676,6 +2764,7 @@ def add_scope_rule(
 
 
 def remove_scope_rule(s: Session, rule_id: int, *, actor: str) -> None:
+    _entitle_row(s, ScopeRule, rule_id, "asset.update", actor, "scope_rule.remove")
     rule = s.get(ScopeRule, rule_id)
     if not rule:
         raise LookupError(f"scope rule {rule_id} not found")
@@ -2704,6 +2793,7 @@ def request_scan(
     admission when ``SUBSCRIPTION_SERVICE=ON``. Schedules, API, UI, and CLI
     all call this function so charging is not duplicated in workers.
     """
+    _entitle_engagement(engagement_id, "scan.run", actor, "scan.request")
     from attestra.credits import attach_scan_run, balance_view, consume_for_scan_admit, refund_for_scan
     from attestra.jobs.durable import enqueue
     from attestra.runner.gate import GateError, check
@@ -3081,6 +3171,7 @@ def update_scan_schedule(
     cadence: str | None = None,
     next_due: date | None = None,
 ) -> ScanSchedule:
+    _entitle_engagement(engagement_id, "schedule.manage", actor, "schedule.update")
     row = _schedule_on(s, engagement_id, schedule_id)
     if cadence is not None:
         if cadence not in ("quarterly", "monthly"):
@@ -3226,6 +3317,7 @@ def import_asv_results(
     s: Session, engagement_id: int, *, filename: str, data: bytes, actor: str
 ) -> AsvScan:
     """Import scan-vendor results in the generic CSV/JSON layout (importers/asv.py)."""
+    _entitle_engagement(engagement_id, "advanced.compliance", actor, "asv.import")
     from attestra.importers import asv as asv_importer
     from attestra.models import AsvScanItem
 
@@ -3295,6 +3387,7 @@ def list_soa(s: Session, engagement_id: int):
 
 def generate_soa(s: Session, engagement_id: int, *, actor: str) -> int:
     """Seed SoA rows from the ISO library and current control results. Keeps existing rows."""
+    _entitle_engagement(engagement_id, "advanced.compliance", actor, "iso.soa_generate")
     from attestra.models import SoaEntry
 
     existing = {e.control_ref for e in list_soa(s, engagement_id)}
@@ -3320,6 +3413,7 @@ def update_soa_entry(
     s: Session, engagement_id: int, entry_id: int, *, applicable: bool, justification: str,
     implementation: str, actor: str,
 ):
+    _entitle_engagement(engagement_id, "advanced.compliance", actor, "iso.soa_update")
     from attestra.models import SoaEntry
 
     get_engagement(s, engagement_id)
@@ -3349,6 +3443,7 @@ def update_nonconformity(
     root_cause: str | None = None, corrective_action: str | None = None, verified_by: str = "",
 ) -> Nonconformity:
     """Move an NC through open -> in_progress -> closed. Closing needs a corrective action and a verifier."""
+    _entitle_engagement(engagement_id, "advanced.compliance", actor, "iso.nc_update")
     get_engagement(s, engagement_id)
     row = s.get(Nonconformity, nc_id)
     if not row or row.engagement_id != engagement_id:
@@ -3386,6 +3481,7 @@ def draw_audit_sample(
     sample_size: int | None = None, seed: str = "",
 ):
     """ISO 27001 9.2 internal audit sample, reproducible from the stored seed."""
+    _entitle_engagement(engagement_id, "advanced.compliance", actor, "iso.sample")
     import random
     import secrets
 

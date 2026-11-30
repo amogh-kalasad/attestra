@@ -5,10 +5,9 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select
 
 from attestra import db
-from attestra.models import Engagement, WebhookDelivery, utcnow
+from attestra.models import Engagement, utcnow
 from attestra.webhooks import formats
 from attestra.webhooks import service as wh
 from attestra.webhooks.guard import WebhookUrlError, check_url
@@ -18,6 +17,22 @@ PUBLIC = lambda host: ["93.184.216.34"]  # noqa: E731
 
 def _tenant(s, eid: int) -> int:
     return s.get(Engagement, eid).tenant_id
+
+
+@pytest.fixture(autouse=True)
+def _ephemeral_secret_key(monkeypatch, tmp_path):
+    """Webhook signing secrets are encrypted at rest; tests use a throwaway process-local key
+    so they never depend on a key configured on the developer machine."""
+    monkeypatch.setenv("ATTESTRA_CREDENTIAL_ALLOW_EPHEMERAL", "1")
+    monkeypatch.setenv("ATTESTRA_AUTH_SECRET_DIR", str(tmp_path / "secrets"))
+
+
+def _delivery(did: int) -> dict:
+    from attestra.persistence.mongo import collections as C
+    from attestra.persistence.mongo.client import get_db
+    from attestra.persistence.mongo.serialization import with_id
+
+    return with_id(get_db()[C.WEBHOOK_DELIVERIES].find_one({"_id": int(did)}))
 
 
 # @lat: [[tests#Phase 5 workflow#Successful signed delivery]]
@@ -39,12 +54,13 @@ def test_successful_delivery_marks_delivered_and_verifies(engagement):
         d = deliveries[0]
         now = utcnow()
         out = wh.dispatch_due(s, sender=sender, now=now)
-        assert out == [d]
-        assert d.status == "delivered"
-        assert d.delivered_at is not None
-        assert d.attempts == 1
-        assert d.last_status_code == 200
-        assert d.last_error == ""
+        assert [o["id"] for o in out] == [d["id"]]
+        d = _delivery(d["id"])
+        assert d["status"] == "delivered"
+        assert d["delivered_at"] is not None
+        assert d["attempts"] == 1
+        assert d["last_status_code"] == 200
+        assert d["last_error"] == ""
 
     assert len(captured) == 1
     body, headers = captured[0]
@@ -59,28 +75,30 @@ def test_non_2xx_schedules_retry_then_marks_failed(engagement):
     with db.session() as s:
         tid = _tenant(s, engagement)
         wh.create_endpoint(s, tid, url="https://hooks.example.com/in", actor="lead", resolver=PUBLIC)
-        wh.emit(s, "report.signed", tenant_id=tid, data={"report_id": 1})
-        d = s.scalars(select(WebhookDelivery)).one()
-        now = utcnow()
+        (d,) = wh.emit(s, "report.signed", tenant_id=tid, data={"report_id": 1})
+        did = d["id"]
+        now = utcnow().replace(microsecond=0) + timedelta(seconds=1)  # BSON dates keep ms only
 
-        assert wh.dispatch_due(s, sender=lambda *a: 503, now=now) == [d]
-        assert d.status == "pending"
-        assert d.attempts == 1
-        assert d.last_error == "HTTP 503"
-        assert d.last_status_code == 503
+        assert [o["id"] for o in wh.dispatch_due(s, sender=lambda *a: 503, now=now)] == [did]
+        d = _delivery(did)
+        assert d["status"] == "pending"
+        assert d["attempts"] == 1
+        assert d["last_error"] == "HTTP 503"
+        assert d["last_status_code"] == 503
         expected = now + timedelta(seconds=wh.BACKOFF_SECONDS[0])
-        assert d.next_attempt_at == expected
+        assert d["next_attempt_at"] == expected
 
         for attempt in range(2, wh.MAX_ATTEMPTS + 1):
-            now = d.next_attempt_at
-            assert wh.dispatch_due(s, sender=lambda *a: 503, now=now) == [d]
-            assert d.attempts == attempt
+            now = d["next_attempt_at"]
+            assert [o["id"] for o in wh.dispatch_due(s, sender=lambda *a: 503, now=now)] == [did]
+            d = _delivery(did)
+            assert d["attempts"] == attempt
             if attempt < wh.MAX_ATTEMPTS:
-                assert d.status == "pending"
-                assert d.next_attempt_at == now + timedelta(seconds=wh.BACKOFF_SECONDS[attempt - 1])
+                assert d["status"] == "pending"
+                assert d["next_attempt_at"] == now + timedelta(seconds=wh.BACKOFF_SECONDS[attempt - 1])
             else:
-                assert d.status == "failed"
-                assert d.last_error == "HTTP 503"
+                assert d["status"] == "failed"
+                assert d["last_error"] == "HTTP 503"
 
 
 # @lat: [[tests#Phase 5 workflow#Inactive endpoint fails cleanly]]
@@ -109,10 +127,11 @@ def test_bad_and_inactive_endpoint_fail_cleanly(engagement):
             called.append(1)
             return 200
 
-        wh.deliver(s, d, sender=sender)
-        assert d.status == "failed"
-        assert d.last_error == "endpoint inactive"
-        assert d.attempts == 0
+        out = wh.deliver(s, d, sender=sender)
+        d = _delivery(d["id"])
+        assert out["status"] == d["status"] == "failed"
+        assert d["last_error"] == "endpoint inactive"
+        assert d["attempts"] == 0
         assert called == []
 
 

@@ -202,7 +202,12 @@ class Tenant(Base):
     contact_name: Mapped[str] = mapped_column(String(200), default="")
     contact_email: Mapped[str] = mapped_column(String(200), default="")
     data_region: Mapped[str] = mapped_column(String(50), default="default")
+    # Legacy free-text label; NOT a subscription. Entitlements come from attestra.subscriptions.
     plan: Mapped[str] = mapped_column(String(50), default="standard")
+    # "customer" (self-service, subscription-governed) or "managed" (operator-run organization).
+    # Operator code paths (CLI / staff engagement creation) create managed tenants; public
+    # registration creates customer tenants. Missing values resolve to "customer" (fail closed).
+    account_type: Mapped[str] = mapped_column(String(20), default="managed")
     # How long a successful ownership proof (DNS / file / confirm) stays valid before re-check.
     ownership_validity_days: Mapped[int] = mapped_column(Integer, default=30)
 

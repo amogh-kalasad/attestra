@@ -118,6 +118,9 @@ def register_customer(
             contact_name=contact,
             contact_email=email,
             plan="standard",
+            # Self-service organizations are subscription-governed: Basic access until a
+            # verified paid subscription (or an audited administrator grant) exists.
+            account_type="customer",
         )
     except DuplicateKeyError as exc:
         raise UserAdminError("organization name is already registered") from exc
@@ -169,6 +172,17 @@ def register_customer(
         name=org_name,
         via="self_service",
     )
+
+    # Basic access is the default entitlement set (no subscription record is fabricated).
+    try:
+        from attestra.persistence.mongo.tenant import SYSTEM_SCOPE as _SYS
+        from attestra.subscriptions.repository import HistoryRepository
+
+        HistoryRepository(db, tenant_ids=_SYS).append(
+            int(tenant["id"]), "basic_access_assigned", actor=username, via="self_service"
+        )
+    except Exception:  # noqa: BLE001 — Basic is the resolved default even without the history row
+        log.warning("could not record basic access history for tenant %s", tenant.get("id"))
 
     emailed = False
     try:

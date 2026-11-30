@@ -1,0 +1,104 @@
+{% extends "_layout.html" %}
+{% block title %}{{ plan.name if plan else "New plan" }} &middot; Plans &middot; Attestra{% endblock %}
+{% block main %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="/admin/plans">Plans</a><span aria-hidden="true">/</span><span class="current">{{ plan.name if plan else "New plan" }}</span>
+</nav>
+{% set editable = (not plan) or plan.state in ("draft", "published", "superseded") %}
+<div class="page-head">
+  <div>
+    <h1>{{ plan.name if plan else "New plan" }}{% if plan %} <span class="pill">v{{ plan.version }} · {{ plan.state|label }}</span>{% endif %}</h1>
+    {% if plan and plan.state == "published" %}<p class="meta">Saving creates draft version {{ plan.version + 1 }}. Customers keep seeing v{{ plan.version }} until you publish the draft; existing subscriptions keep their version.</p>{% endif %}
+  </div>
+  {% if plan %}
+  <div class="actions">
+    {% if plan.state == "draft" %}
+    <form method="post" action="/admin/plans/{{ plan.plan_id }}/publish"><button type="submit" class="btn" {{ "disabled" if problems }}>Publish v{{ plan.version }}</button></form>
+    {% endif %}
+    {% if not plan.system and plan.state != "archived" %}
+    <form method="post" action="/admin/plans/{{ plan.plan_id }}/archive" data-confirm="Archive this plan? It stops being offered; existing subscriptions keep their terms."><button type="submit" class="btn ghost danger">Archive</button></form>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% if problems %}<div class="warn" role="status"><strong>Before publishing:</strong><ul style="margin:4px 0 0">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul></div>{% endif %}
+
+{% if editable %}
+<form method="post" action="{{ '/admin/plans/' ~ plan.plan_id if plan else '/admin/plans' }}" class="stack">
+  <div class="card">
+    <h2>Definition</h2>
+    <div class="fields">
+      {% if not plan %}<div><label for="plan_id">Plan id *</label><input id="plan_id" name="plan_id" required pattern="[a-z][a-z0-9_-]{1,39}" placeholder="team"><p class="meta">Stable identifier; cannot change later.</p></div>{% endif %}
+      <div><label for="name">Name *</label><input id="name" name="name" required minlength="2" maxlength="80" value="{{ plan.name if plan else '' }}"></div>
+      <div><label for="visibility">Visibility</label><select id="visibility" name="visibility">{% for v in ("public", "private") %}<option value="{{ v }}" {{ "selected" if plan and plan.visibility == v }}>{{ v|label }}</option>{% endfor %}</select></div>
+      <div style="grid-column: 1 / -1"><label for="description">Description</label><textarea id="description" name="description" rows="2" maxlength="1000">{{ plan.description if plan else '' }}</textarea></div>
+      <div><label for="display_order">Display order</label><input id="display_order" name="display_order" type="number" min="0" value="{{ plan.display_order if plan else 50 }}"></div>
+      <div><label for="rank">Tier rank (higher = upgrade)</label><input id="rank" name="rank" type="number" min="0" value="{{ plan.rank if plan else 50 }}"></div>
+      <div><label for="downgrade_timing">Downgrade takes effect</label><select id="downgrade_timing" name="downgrade_timing">{% for v in ("period_end", "immediate") %}<option value="{{ v }}" {{ "selected" if plan and plan.downgrade_timing == v }}>{{ v|label }}</option>{% endfor %}</select></div>
+    </div>
+    <label><input type="checkbox" name="purchasable" {{ "checked" if (plan.purchasable if plan else True) }}> Purchasable via hosted checkout</label><br>
+    <label><input type="checkbox" name="contact_sales" {{ "checked" if plan and plan.contact_sales }}> Contact sales (no self-service checkout)</label><br>
+    <label><input type="checkbox" name="trial_grants_features" {{ "checked" if plan and plan.trial_grants_features }}> Provider trial periods unlock this plan's features (no free trials are created by Attestra)</label>
+  </div>
+
+  {% if not plan or plan.role == "paid" %}
+  <div class="card">
+    <h2>Pricing and provider mapping</h2>
+    <p class="meta">Amounts here are shown to customers; the charge itself always uses the mapped provider Price. Keep them identical to the Stripe Price. Leave an interval empty to not offer it — unconfigured prices are never shown as free.</p>
+    <div class="fields">
+      <div><label for="currency">Currency (ISO 4217)</label><input id="currency" name="currency" maxlength="3" pattern="[A-Za-z]{3}" value="{{ plan.currency if plan and plan.currency else default_currency }}" placeholder="USD"></div>
+      <div><label for="stripe_product">Stripe product id</label><input id="stripe_product" name="stripe_product" value="{{ plan.provider_product_ids.stripe if plan else '' }}" placeholder="prod_..."></div>
+      <div></div>
+      <div><label for="price_month">Monthly amount</label><input id="price_month" name="price_month" inputmode="decimal" value="{{ '%.2f'|format(plan.prices.month.amount_minor / 100) if plan and plan.prices.month.amount_minor else '' }}"></div>
+      <div><label for="stripe_price_month">Monthly Stripe price id</label><input id="stripe_price_month" name="stripe_price_month" value="{{ plan.prices.month.stripe_price_id if plan else '' }}" placeholder="price_..."></div>
+      <div></div>
+      <div><label for="price_year">Annual amount</label><input id="price_year" name="price_year" inputmode="decimal" value="{{ '%.2f'|format(plan.prices.year.amount_minor / 100) if plan and plan.prices.year.amount_minor else '' }}"></div>
+      <div><label for="stripe_price_year">Annual Stripe price id</label><input id="stripe_price_year" name="stripe_price_year" value="{{ plan.prices.year.stripe_price_id if plan else '' }}" placeholder="price_..."></div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <h2>Limits and included usage</h2>
+    <p class="meta">Empty means the plan does not impose that limit (credits are still enforced by the organization ledger).</p>
+    <div class="fields">
+      {% for k in limit_keys %}<div><label for="limit_{{ k }}">{{ k|label }} limit</label><input id="limit_{{ k }}" name="limit_{{ k }}" type="number" min="1" value="{{ plan.limits[k] if plan and plan.limits[k] else '' }}"></div>{% endfor %}
+      <div><label for="included_credits_per_period">Included scan credits per billing period</label><input id="included_credits_per_period" name="included_credits_per_period" type="number" min="0" value="{{ plan.included_credits_per_period if plan and plan.included_credits_per_period else '' }}"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Feature entitlements</h2>
+    <div class="feature-cols">
+    {% for group, feats in groups %}
+      <fieldset><legend>{{ group }}</legend>
+      {% for f in feats %}
+        <label><input type="checkbox" name="features" value="{{ f.id }}" {{ "checked" if (plan and plan.features.get(f.id)) or (not plan and f.basic) }}> {{ f.label }} <span class="mono meta">{{ f.id }}</span>{% if f.basic %} <span class="pill">Basic</span>{% endif %}</label><br>
+      {% endfor %}
+      </fieldset>
+    {% endfor %}
+    </div>
+  </div>
+  <div class="card">
+    <h2>Internal notes</h2>
+    <textarea name="notes" rows="2" maxlength="2000" aria-label="Internal notes">{{ plan.notes if plan else '' }}</textarea>
+    <div class="form-actions"><button type="submit" class="btn">{{ "Save draft" if plan else "Create draft plan" }}</button></div>
+  </div>
+</form>
+{% endif %}
+
+{% if history %}
+<div class="card">
+  <h2>Version history</h2>
+  <table>
+    <thead><tr><th>Version</th><th>State</th><th>Created</th><th>Published</th><th>By</th></tr></thead>
+    {% for h in history %}<tr><td>v{{ h.version }}</td><td>{{ h.state|label }}</td><td>{{ h.created_at|dt }}</td><td>{{ h.published_at|dt }}</td><td>{{ h.published_by or h.updated_by }}</td></tr>{% endfor %}
+  </table>
+</div>
+{% endif %}
+<style>
+  .feature-cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:var(--space-4); }
+  .feature-cols fieldset { border:1px solid var(--rule); border-radius:var(--radius-xs); padding:10px 12px; }
+  .feature-cols legend { font-weight:600; font-size:13px; }
+</style>
+{% endblock %}
