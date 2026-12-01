@@ -50,7 +50,10 @@ def dispatch_scan(s: Session, scan_run_id: int, job_id: int) -> None:
         except Exception as exc:  # noqa: BLE001 - logged; worker sweep retries
             log.warning("temporal dispatch for scan_run %s failed: %s", scan_run_id, exc)
 
-    event.listen(s, "after_commit", _after_commit, once=True)
+    if hasattr(s, "add_after_commit"):  # MongoSession (the production session type)
+        s.add_after_commit(_after_commit)
+    else:  # a SQLAlchemy Session
+        event.listen(s, "after_commit", _after_commit, once=True)
 
 
 def run_coro(coro):

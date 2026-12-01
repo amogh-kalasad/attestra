@@ -239,3 +239,22 @@ def test_sample_authorization_link_hidden_when_pdf_missing():
     from attestra.web import ui
 
     assert ui.templates.env.globals["sample_authorization_available"]() is False
+
+
+def test_after_commit_hook_runs_once_and_is_dropped_on_rollback(fresh_db):
+    from attestra import db
+
+    calls = []
+    with db.session() as s:
+        s.add_after_commit(lambda sess: calls.append("ok"))
+        assert calls == []  # not before commit
+    assert calls == ["ok"]
+    with db.session() as s:
+        s.commit()
+    assert calls == ["ok"]  # one-shot
+
+    with pytest.raises(RuntimeError):
+        with db.session() as s:
+            s.add_after_commit(lambda sess: calls.append("must-not-run"))
+            raise RuntimeError("boom")
+    assert calls == ["ok"]

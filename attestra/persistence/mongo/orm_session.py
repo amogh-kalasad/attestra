@@ -395,6 +395,7 @@ class MongoSession:
         self._originals: dict[tuple[str, int], dict | None] = {}
         self.no_autoflush = _NoAutoflush(self)
         self._autoflush = True
+        self._after_commit_hooks: list = []
         self.bind = None
 
     # -- context manager / lifecycle
@@ -708,12 +709,20 @@ class MongoSession:
             db[table].replace_one({"_id": key[1]}, doc, upsert=True)
             obj.__dict__["_mongo_snap"] = doc
 
+    def add_after_commit(self, fn) -> None:
+        """Run ``fn(session)`` once, after the next successful commit (dropped on rollback)."""
+        self._after_commit_hooks.append(fn)
+
     def commit(self):
         self.flush()
         self._inserted = []
         self._originals = {}
+        hooks, self._after_commit_hooks = self._after_commit_hooks, []
+        for fn in hooks:
+            fn(self)
 
     def rollback(self):
+        self._after_commit_hooks = []
         db = _db()
         self._new = []
         self._deleted = []

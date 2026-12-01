@@ -84,7 +84,7 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
-      - name: Helm upgrade (atomic: failed rollout rolls back automatically)
+      - name: "Helm upgrade (atomic: a failed rollout rolls back automatically)"
         env:
           DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
