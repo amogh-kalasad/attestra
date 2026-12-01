@@ -27,10 +27,10 @@ from attestra.automated_vapt.testing._reflection import (
     classify_reflection_context,
     context_breakout_possible,
     detect_unencoded_reflection,
-    url_attribute_starts_with,
     is_html_body,
     new_canary,
     reflected_unencoded_in_html,
+    url_attribute_starts_with,
     xss_canary_payload,
 )
 from attestra.automated_vapt.testing._session import (

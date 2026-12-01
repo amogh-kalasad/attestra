@@ -1,11 +1,25 @@
 image:
+  # Production: the ECR repository, e.g. <account-id>.dkr.ecr.<region>.amazonaws.com/attestra
   repository: attestra
-  tag: dev
+  # Immutable release tag (git commit SHA from CI). "dev"/"latest" are refused when appEnv is
+  # staging/production unless a digest is set. Empty = Chart appVersion.
+  tag: ""
+  # Optional sha256 digest; when set the image is referenced as repository@digest.
+  digest: ""
   pullPolicy: IfNotPresent
 
 api:
   replicas: 1
   port: 8000
+  # Proxies whose X-Forwarded-For/-Proto uvicorn trusts (the ALB subnets / VPC CIDR), e.g. "10.0.0.0/16".
+  forwardedAllowIps: ""
+  # Resources for the `migrate` init container (DEPLOY-004).
+  migrateResources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { cpu: "1", memory: 1Gi }
@@ -15,6 +29,8 @@ worker:
   enabled: true
   replicas: 1
   pollSeconds: 2
+  # Seconds the worker gets after SIGTERM to cancel scans and re-queue jobs.
+  terminationGracePeriodSeconds: 90
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { cpu: "1", memory: 1Gi }
@@ -22,6 +38,29 @@ worker:
 service:
   type: ClusterIP
   port: 80
+
+# AWS-001: public entry through the AWS Load Balancer Controller (ALB). TLS terminates at the ALB
+# with an ACM certificate; the ALB health check uses /api/ready.
+ingress:
+  enabled: false
+  className: alb
+  host: ""                 # attestra.example.com
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+    alb.ingress.kubernetes.io/healthcheck-path: /api/ready
+    alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=120
+    # alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:<region>:<account-id>:certificate/<id>
+    # alb.ingress.kubernetes.io/wafv2-acl-arn: arn:aws:wafv2:<region>:<account-id>:regional/webacl/<name>/<id>
+
+# IAM Roles for Service Accounts (EKS). Annotate with the role ARNs created by deploy/terraform.
+serviceAccount:
+  api:
+    annotations: {}        # eks.amazonaws.com/role-arn: arn:aws:iam::<account-id>:role/attestra-api
+  worker:
+    annotations: {}
 
 # Legacy SQL URL (only when persistence=sql). Prefer Mongo for normal operations.
 databaseUrl: ""
@@ -48,6 +87,10 @@ existingSecret: ""
 secrets:
   apiKeyPepper: ""     # REQUIRED in production; install fails if empty and no existingSecret
   sessionSecret: ""
+  # Fernet key for stored scan credentials. Generate with:
+  #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+  # Optional: features that store target credentials refuse to work without it.
+  credentialFernetKey: ""
   # Ed25519 private key (PKCS#8 PEM or base64 seed) used to sign reports. REQUIRED when appEnv is
   # staging/production. Create with `attestra signing-key generate`; when migrating an existing
   # install use `attestra signing-key export-file-key` so old reports keep verifying.
@@ -89,7 +132,14 @@ networkPolicy:
   # Default-deny for the app namespace pods; API ingress only on its port.
   enabled: true
   # CIDRs the API/worker may reach (MongoDB, SMTP, Keycloak, Vault, ...). DNS is always allowed.
+  # With the policy enabled, at least one of appEgressCIDRs / appEgressPodSelectors is required
+  # (otherwise MongoDB is unreachable): the chart refuses to render (DEPLOY-002).
   appEgressCIDRs: []
+  # In-cluster destinations, e.g. a MongoDB StatefulSet:
+  #   - podSelector: { app.kubernetes.io/name: mongodb }
+  #     namespaceSelector: { kubernetes.io/metadata.name: databases }   # optional
+  #     ports: [27017]
+  appEgressPodSelectors: []
   # Kubernetes API server endpoint CIDRs (EKS: the cluster endpoint ENIs / private endpoint
   # subnets). The worker needs them to launch scanner Jobs when scanner.runtime=kubernetes.
   kubeApiCIDRs: []

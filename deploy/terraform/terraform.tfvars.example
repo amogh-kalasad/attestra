@@ -1,0 +1,11 @@
+# Copy to <env>.tfvars (do not commit real account values) and review with:
+#   terraform init && terraform plan -var-file=<env>.tfvars
+region                = "<region>"
+environment           = "production"
+eks_oidc_provider_arn = "arn:aws:iam::<account-id>:oidc-provider/oidc.eks.<region>.amazonaws.com/id/<cluster-oidc-id>"
+eks_cluster_name      = "<cluster-name>"
+eks_oidc_issuer       = "oidc.eks.<region>.amazonaws.com/id/<cluster-oidc-id>"
+k8s_namespace         = "attestra"
+helm_release          = "attestra"
+github_repository     = "<owner>/<repo>"
+github_environment    = "production"

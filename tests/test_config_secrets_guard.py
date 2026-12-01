@@ -32,7 +32,16 @@ def test_custom_secrets_accepted_in_production(clean_env):
     clean_env.setenv("APP_ENV", "production")
     clean_env.setenv("ATTESTRA_API_KEY_PEPPER", "x" * 40)
     clean_env.setenv("ATTESTRA_SESSION_SECRET", "y" * 40)
+    clean_env.setenv("ATTESTRA_MONGODB_URI", "mongodb://db.internal:27017/?replicaSet=rs0")
     config.validate_runtime_config()
+
+
+def test_production_requires_explicit_mongodb_uri(clean_env):
+    clean_env.setenv("APP_ENV", "production")
+    clean_env.delenv("ATTESTRA_MONGODB_URI", raising=False)
+    with pytest.raises(config.ConfigurationError, match="ATTESTRA_MONGODB_URI"):
+        config.validate_production_endpoints("production")
+    config.validate_production_endpoints("local")  # local keeps the 127.0.0.1 default
 
 
 @pytest.mark.parametrize("env", [None, "local", "test", "development"])

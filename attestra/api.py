@@ -13,11 +13,16 @@ from datetime import date
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from attestra import __version__, audit, config, observability, services
-from attestra.api_security import RateLimitMiddleware, SecurityHeadersMiddleware
+from attestra.api_security import (
+    BodySizeLimitMiddleware,
+    RateLimitMiddleware,
+    RequestIdMiddleware,
+    SecurityHeadersMiddleware,
+)
 from attestra.auth.keys import Principal
 from attestra.auth.roles import has_permission
 from attestra.auth.session import COOKIE_NAME, read_session
@@ -56,6 +61,8 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Attestra", version=__version__, description="From findings to signed attestation.", lifespan=lifespan)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RateLimitMiddleware)
+app.add_middleware(BodySizeLimitMiddleware)  # SEC-004
+app.add_middleware(RequestIdMiddleware)  # OBS-002: outermost, so every response carries X-Request-ID
 if observability.METRICS_ENABLED:
     app.add_middleware(observability.MetricsMiddleware)
 observability.configure_json_logging()
@@ -283,8 +290,8 @@ def _intel_meta() -> dict:
 
 
 def _finding_dict(f, fix: dict | None = None) -> dict:
-    from attestra.library.fix_snippets import empty_fix_fields
     from attestra import scoring
+    from attestra.library.fix_snippets import empty_fix_fields
 
     a = getattr(f, "asset", None)
     validation = getattr(f, "validation_status", None) or "unvalidated"
@@ -405,6 +412,20 @@ def health():
         body["mongo"] = {"ok": False, "error": type(exc).__name__}
         body["status"] = "degraded"
     return body
+
+
+@app.get("/api/ready", include_in_schema=False)
+def ready():
+    """OBS-001: readiness for load balancers / probes. 503 until MongoDB answers as a writable primary."""
+    try:
+        from attestra.persistence.mongo.health import ping as mongo_ping
+
+        info = mongo_ping()
+    except Exception as exc:  # noqa: BLE001 - report, never raise
+        return JSONResponse({"status": "unavailable", "mongo": {"ok": False, "error": type(exc).__name__}}, status_code=503)
+    if not info.get("is_writable_primary"):
+        return JSONResponse({"status": "unavailable", "mongo": {"ok": False, "error": "no writable primary"}}, status_code=503)
+    return {"status": "ready", "version": __version__}
 
 
 @app.get("/api/catalog")

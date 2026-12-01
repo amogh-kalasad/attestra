@@ -87,9 +87,10 @@ def test_capture_fn_attaches_screenshot(loaded):
 
 # @lat: [[tests#Phase 7 testing depth#Auto screenshot skip existing]]
 def test_second_capture_does_not_overwrite(loaded):
+    from sqlalchemy import func, select
+
     from attestra import db
     from attestra.models import Evidence
-    from sqlalchemy import select, func
 
     with db.session() as s:
         f = _http_finding(s, loaded)
@@ -103,9 +104,10 @@ def test_second_capture_does_not_overwrite(loaded):
 
 # @lat: [[tests#Automatic screenshots#Capture failure recorded]]
 def test_capture_failure_recorded_no_fake_png(loaded):
+    from sqlalchemy import select
+
     from attestra import db
     from attestra.models import Evidence
-    from sqlalchemy import select
 
     with db.session() as s:
         f = _http_finding(s, loaded)
@@ -156,10 +158,11 @@ def test_import_without_registry_stays_network_free(loaded):
 
 # @lat: [[tests#Phase 7 testing depth#Auto screenshot via import registry]]
 def test_import_with_registry_captures_for_any_tool(loaded):
-    from attestra import db
-    from attestra.proof.capture import capture_from_import
-    from attestra.models import Evidence
     from sqlalchemy import select
+
+    from attestra import db
+    from attestra.models import Evidence
+    from attestra.proof.capture import capture_from_import
 
     shot.register_screenshot_capture(lambda _u: _PNG)
     with db.session() as s:
@@ -224,8 +227,9 @@ def test_gallery_marks_visually_verified(loaded):
         shot.capture_finding_screenshot(s, f, page_png_bytes=_PNG, actor="tester")
         rows = services.list_evidence(s, f.id) if hasattr(services, "list_evidence") else list(f.evidence or [])
         if not rows:
-            from attestra.models import Evidence
             from sqlalchemy import select
+
+            from attestra.models import Evidence
 
             rows = list(s.scalars(select(Evidence).where(Evidence.finding_id == f.id)))
         gal = build_gallery(rows)

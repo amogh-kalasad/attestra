@@ -1,55 +1,68 @@
 # Attestra image: one image, two roles.
-#   API:    docker run attestra:dev                      (default CMD = serve)
-#   Worker: docker run attestra:dev attestra worker
-# Build:   docker build -t attestra:dev .
-# Scanners are NOT bundled (web or AASI AI tools); they run as separate
-# digest-pinned Kubernetes Jobs (or host `docker run` from the worker).
-# AI Narratives (optional report drafts) ship in this image; enable via
-# Settings → AI provider or ATTESTRA_AI_* — see docs/AI_NARRATIVES.md.
-# AASI deploy notes: docs/ai_security/AASI_DOCKER_DEPLOYMENT.md
-# MongoDB (replica set) is required; Mongo schema init lives in the attestra
-# package (no Alembic/SQL migrations).
+#   API:    docker run attestra:<sha>                      (default CMD = serve)
+#   Worker: docker run attestra:<sha> attestra worker
+# Build targets:
+#   app (default, last stage) - production image for Kubernetes/EKS. No Docker CLI: scanners run
+#                               as Kubernetes Jobs (ATTESTRA_SCANNER_RUNTIME=kubernetes).
+#   app-docker-cli            - adds the Docker CLI for the Compose/local worker that launches
+#                               scanners through a mounted Docker socket (dev / single host only).
+#   docker build -t attestra:dev .                         # production image
+#   docker build --target app-docker-cli -t attestra:dev-cli .
+# Scanners are NOT bundled; they are separate digest-pinned images.
+# MongoDB (replica set) is required; schema init/migrations live in the package (`attestra init`).
+# Supported CPU architectures: linux/amd64 and linux/arm64 (Graviton). requirements.lock is
+# resolved for both (scripts/lock_requirements.py).
 
-FROM python:3.12-slim AS build
+# Base images are pinned by multi-arch index digest (DOCKER-001). Bump tag + digest together.
+ARG PYTHON_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+ARG DOCKER_CLI_IMAGE=docker:27.5.1-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c
+
+FROM ${DOCKER_CLI_IMAGE} AS docker-cli
+
+FROM ${PYTHON_IMAGE} AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /src
-COPY pyproject.toml README.md ./
+# Dependencies first (cache layer keyed on the lock), then the package itself.
+COPY pyproject.toml README.md requirements.lock ./
 COPY attestra ./attestra
-RUN pip wheel --wheel-dir /wheels "."
+# DOCKER-003: every transitive dependency is constrained to the reviewed lock.
+# OBS-003: the observability extra (OpenTelemetry) is installed so tracing can be switched on.
+RUN pip wheel --wheel-dir /wheels -c requirements.lock ".[observability]"
 
-FROM python:3.12-slim
-ARG TARGETARCH
+FROM ${PYTHON_IMAGE} AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    APP_ENV=production \
     ATTESTRA_DATA_DIR=/data \
     ATTESTRA_PERSISTENCE=mongo \
     ATTESTRA_STORAGE=mongo \
-    ATTESTRA_MONGODB_URI=mongodb://mongo:27017/?replicaSet=rs0 \
-    ATTESTRA_MONGODB_DB=attestra
-# ATTESTRA_MONGODB_URI above is compose-friendly (hostname `mongo`, no auth).
-# Production MUST override with credentials (and usually TLS), e.g. via Secret —
-# do not bake passwords into the image.
-# Docker CLI (client only) for compose/dev worker docker-out-of-Docker against a
-# mounted host socket. Scanners are still separate digest-pinned images, not baked in.
+    ATTESTRA_MONGODB_DB=attestra \
+    ATTESTRA_LOG_JSON=1
+# SEC-001: APP_ENV=production refuses the built-in development secrets and requires a report
+# signing key; Compose sets APP_ENV=local for development. ATTESTRA_MONGODB_URI is NOT baked in:
+# it must come from the deployment (Secret), never a default host.
+# DOCKER-005: Pango/HarfBuzz for WeasyPrint PDF export (falls back to xhtml2pdf if absent).
 RUN groupadd --system --gid 10001 attestra \
  && useradd --system --uid 10001 --gid attestra --home-dir /app --shell /usr/sbin/nologin attestra \
  && apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl \
- && arch="$(case "${TARGETARCH:-amd64}" in amd64) echo x86_64;; arm64) echo aarch64;; *) echo x86_64;; esac)" \
- && curl -fsSL "https://download.docker.com/linux/static/stable/${arch}/docker-27.5.1.tgz" -o /tmp/docker.tgz \
- && tar -xzf /tmp/docker.tgz -C /tmp \
- && mv /tmp/docker/docker /usr/local/bin/docker \
- && chmod 755 /usr/local/bin/docker \
- && rm -rf /tmp/docker /tmp/docker.tgz \
- && apt-get purge -y curl \
- && apt-get autoremove -y \
+ && apt-get install -y --no-install-recommends ca-certificates libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /wheels /wheels
-RUN pip install --no-cache-dir /wheels/*.whl && rm -rf /wheels
-RUN mkdir -p /data && chown attestra:attestra /data
+RUN pip install --no-cache-dir --no-index --find-links /wheels "attestra[observability]" && rm -rf /wheels \
+ && mkdir -p /data && chown attestra:attestra /data
 USER 10001:10001
 VOLUME ["/data"]
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD python -c "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4); sys.exit(0)" || exit 1
+# DOCKER-009: role-aware. API -> GET /api/health; worker -> job-loop heartbeat age.
+HEALTHCHECK --interval=30s --timeout=6s --start-period=30s --retries=3 CMD ["attestra", "healthcheck"]
+STOPSIGNAL SIGTERM
 CMD ["attestra", "serve", "--host", "0.0.0.0", "--port", "8000"]
+
+# Compose / single-host worker that launches scanners through a mounted Docker socket.
+# DOCKER-002: the CLI binary comes from a digest-pinned official image (content-addressed),
+# not an unverified download, and is absent from the default production image.
+FROM base AS app-docker-cli
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+
+# Default target: production image without the Docker CLI.
+FROM base AS app

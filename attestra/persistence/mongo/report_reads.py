@@ -14,7 +14,8 @@ MongoDB is the only backend: there is no SQL fallback. Report writes go through
 """
 from __future__ import annotations
 
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 from attestra.persistence.mongo.read_models import DocView, view_all
 

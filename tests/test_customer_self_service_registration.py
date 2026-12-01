@@ -9,7 +9,7 @@ import pytest
 
 from attestra.users import mailer
 from attestra.users import registration as reg
-from attestra.users.service import UserAdminError, MIN_PASSWORD_LENGTH
+from attestra.users.service import MIN_PASSWORD_LENGTH, UserAdminError
 
 
 @pytest.fixture

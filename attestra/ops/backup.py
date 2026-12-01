@@ -77,7 +77,7 @@ def restore(backup_dir: Path | str, *, target_data: Path | None = None) -> dict:
             out = restore_mongo(backup_dir)
             if isinstance(out, dict) and "restored_files" not in out:
                 docs = out.get("documents", out.get("restored_documents"))
-                out["restored_files"] = len((json.loads(man_path.read_text(encoding="utf-8")).get("files") or {})) if docs is None else max(int(docs), 1)
+                out["restored_files"] = len(json.loads(man_path.read_text(encoding="utf-8")).get("files") or {}) if docs is None else max(int(docs), 1)
             return out
 
     ok, errors = verify_manifest(backup_dir)

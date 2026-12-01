@@ -8,6 +8,8 @@ import pytest
 
 from attestra.automated_vapt.core.response_classifier import (
     ResponseClass as RC,
+)
+from attestra.automated_vapt.core.response_classifier import (
     classify_response,
     is_blocking,
     is_security_control_evidence,

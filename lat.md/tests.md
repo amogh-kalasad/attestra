@@ -4747,3 +4747,31 @@ Scanners run as Kubernetes Jobs against a fake API server (`tests/test_k8s_scann
 ### Real adapter scan runs as a Job
 
 The testssl adapter scans with no Docker CLI: the Job is hardened, pinned to the target IP by hostAliases and a NetworkPolicy, mounts the data PVC subPath, its report is imported, and Job and policy are deleted.
+
+## Production hardening
+
+Regression tests for the Stage 2 audit fixes in application code (`tests/test_production_hardening.py`).
+
+### Login throttles failed attempts
+
+Five failed sign-ins for one username block further attempts, even with the right password, until the window passes; successful sign-ins never count.
+
+### Logout revokes the session server-side
+
+Cookies are `Secure`, `HttpOnly` and time-limited over HTTPS, HSTS is sent, and after logout a copied session cookie is rejected.
+
+### Oversized bodies are rejected early
+
+Requests above `ATTESTRA_MAX_REQUEST_BYTES` get 413 before any endpoint buffers them, including chunked bodies with no Content-Length.
+
+### Readiness reflects MongoDB
+
+`/api/ready` returns 200 only when MongoDB has a writable primary, else 503; responses echo a valid `X-Request-ID` or mint one.
+
+### Worker stops gracefully on SIGTERM
+
+SIGTERM sets the pool stop event, so the worker cancels running scans and re-queues unfinished jobs instead of being killed.
+
+### Migrations run under a lease lock
+
+Only one process at a time may apply MongoDB migrations; a crashed holder's lease expires and can be taken over.

@@ -1,6 +1,6 @@
-from pathlib import Path
 import shutil
 from datetime import datetime
+from pathlib import Path
 
 root = Path(r"D:\VAPT attestra\attestra")
 orch = root / "attestra" / "automated_vapt" / "core" / "orchestrator.py"
@@ -184,6 +184,7 @@ old_t01 = '''def _run_t01_http_capture(ctx: TestContext, category: str) -> dict[
 
 # Allow either em-dash or ASCII dash in comment
 import re as _re
+
 pat_t01 = _re.compile(
     r'def _run_t01_http_capture\(ctx: TestContext, category: str\) -> dict\[str, Any\]:.*?(?=\ndef _run_t02_browser_capture)',
     _re.S,

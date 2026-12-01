@@ -1,0 +1,134 @@
+# Release: publish the tested image to ECR and deploy with Helm to EKS.
+#
+# Never runs automatically. Started by hand (Actions > Release > Run workflow) and every job that
+# touches AWS is bound to a protected GitHub environment whose required reviewers approve it.
+# AWS access is short-lived OIDC federation (no access keys in GitHub secrets).
+#
+# Repository/environment variables (not secrets): AWS_REGION, AWS_PUBLISH_ROLE_ARN,
+# AWS_DEPLOY_ROLE_ARN, ECR_REPOSITORY_URL, EKS_CLUSTER, K8S_NAMESPACE, PUBLIC_URL.
+# Helm values for the environment live in the cluster-admin-managed values file referenced
+# by HELM_VALUES_FILE (no secrets in it: the chart uses existingSecret synced from Secrets Manager).
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        type: choice
+        options: [staging, production]
+        required: true
+      rollback_to:
+        description: "Optional: Helm revision to roll back to instead of deploying"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.environment }}
+  cancel-in-progress: false
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.76.0@sha256:2416d1f74045b57274df1a340eee6b510cacd73c66a6ccb8da092b117eb7d222
+
+jobs:
+  publish:
+    if: inputs.rollback_to == ''
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }} # approval gate
+    permissions:
+      contents: read
+      id-token: write # OIDC to AWS
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ vars.AWS_PUBLISH_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2
+      - name: Build, scan and push (immutable commit-SHA tag)
+        id: push
+        env:
+          REPO: ${{ vars.ECR_REPOSITORY_URL }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_SHA::12}"
+          docker build --target app --label org.opencontainers.image.revision="$GITHUB_SHA" -t "$REPO:$TAG" .
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image \
+            --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 "$REPO:$TAG"
+          docker push "$REPO:$TAG"
+          DIGEST="$(docker inspect --format '{{index .RepoDigests 0}}' "$REPO:$TAG" | cut -d@ -f2)"
+          echo "image=$REPO:$TAG" >> "$GITHUB_OUTPUT"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "Published $REPO:$TAG ($DIGEST)" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: publish
+    if: inputs.rollback_to == ''
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+        with:
+          version: v3.16.4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Helm upgrade (atomic: failed rollout rolls back automatically)
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          aws eks update-kubeconfig --name "${{ vars.EKS_CLUSTER }}"
+          helm upgrade --install attestra deploy/helm/attestra \
+            --namespace "${{ vars.K8S_NAMESPACE }}" \
+            -f "${{ vars.HELM_VALUES_FILE }}" \
+            --set image.repository="${{ vars.ECR_REPOSITORY_URL }}" \
+            --set image.digest="$DIGEST" \
+            --atomic --wait --timeout 10m --history-max 20
+      - name: Post-deployment health verification
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 30); do
+            if curl -fsS "${{ vars.PUBLIC_URL }}/api/ready"; then echo; break; fi
+            sleep 10
+            if [ "$i" -eq 30 ]; then
+              echo "readiness failed; rolling back" >&2
+              helm rollback attestra --namespace "${{ vars.K8S_NAMESPACE }}" --wait
+              exit 1
+            fi
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' "${{ vars.PUBLIC_URL }}/api/engagements")" = "401"
+          helm history attestra --namespace "${{ vars.K8S_NAMESPACE }}" --max 5 >> "$GITHUB_STEP_SUMMARY"
+
+  rollback:
+    if: inputs.rollback_to != ''
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+        with:
+          version: v3.16.4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Helm rollback
+        run: |
+          set -euo pipefail
+          aws eks update-kubeconfig --name "${{ vars.EKS_CLUSTER }}"
+          helm rollback attestra "${{ inputs.rollback_to }}" --namespace "${{ vars.K8S_NAMESPACE }}" --wait --timeout 10m
+          curl -fsS "${{ vars.PUBLIC_URL }}/api/ready"

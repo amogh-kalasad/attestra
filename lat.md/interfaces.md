@@ -221,6 +221,22 @@ Environment variables and on-disk data layout.
 
 Template: `.env.example`. Recommended local auth-web + automated VAPT `.env` block: `README.md` (section Local testing: auth-web + automated VAPT). Operator checklist of where the ownership and signed-authorization bypasses reflect: `docs/OWNERSHIP_AND_AUTHORIZATION_FLAGS.md`.
 
+### Production hardening controls
+
+HTTP and process controls added for container deployments behind a load balancer; see [[tests#Production hardening]].
+
+- Login throttle: [[attestra/web/ui.py#login]] counts failed sign-ins per IP and per username (`ATTESTRA_LOGIN_FAILS_PER_IP`, `ATTESTRA_LOGIN_FAILS_PER_USER`, `ATTESTRA_LOGIN_FAIL_WINDOW_S`).
+- Sessions: tokens carry a `sid`; [[attestra/auth/session.py#revoke_session]] records it in `revoked_sessions` (TTL) on logout. [[attestra/auth/session.py#cookie_secure]] marks cookies `Secure` and enables HSTS in staging/production, with an https public URL, or with `ATTESTRA_COOKIE_SECURE`.
+- [[attestra/api_security.py#BodySizeLimitMiddleware]] caps request bodies (`ATTESTRA_MAX_REQUEST_BYTES`, default 64 MiB). [[attestra/api_security.py#RequestIdMiddleware]] propagates `X-Request-ID` into JSON logs.
+- `/api/ready` is the readiness probe (503 without a writable MongoDB primary); `/api/health` stays a liveness/info endpoint.
+- [[attestra/cli.py#serve_proxy_options]]: uvicorn trusts `X-Forwarded-*` only from `ATTESTRA_FORWARDED_ALLOW_IPS`.
+- The worker handles SIGTERM via [[attestra/jobs/pool.py#WorkerPool#install_signal_handlers]]; migrations take a MongoDB lease lock in [[attestra/persistence/mongo/migrations/__init__.py#apply_pending]].
+- `ATTESTRA_CREDENTIAL_FERNET_KEY_FILE` or the secret store key `credential_fernet_key` can supply the credential key.
+- Docker-runtime scanners are confined by [[attestra/runner/scanners/base.py#harden_docker_run]] (`--cap-drop ALL`, pids/memory/CPU limits via `ATTESTRA_DOCKER_SCANNER_*`).
+- `attestra healthcheck` ([[attestra/cli.py#cmd_healthcheck]]) is the role-aware container health check; the worker touches [[attestra/jobs/pool.py#heartbeat_path]] every loop pass.
+- Staging/production refuse to start without an explicit `ATTESTRA_MONGODB_URI` ([[attestra/config.py#validate_production_endpoints]]).
+- Deployment guides: `docs/AWS_DEPLOYMENT_ARCHITECTURE.md`, `docs/ENVIRONMENT_CONFIGURATION.md`, `docs/DOCKER_PRODUCTION_GUIDE.md`.
+
 ### Credential Fernet install bootstrap
 
 Install scripts seed `ATTESTRA_CREDENTIAL_FERNET_KEY` into the host `.env` for local and Compose installs.

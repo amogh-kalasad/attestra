@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 
 # @lat: [[tests#AASI Phase 4 evidence gate]]
-
 from attestra.aasi.evidence_gate import (
     EvidenceGateError,
     assert_citations_valid,

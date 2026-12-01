@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -54,7 +54,7 @@ def run_report_qa(s: Session, report_id: int) -> QaResult:
     critical = [i for i in issues if i.severity == "critical"]
     warning = [i for i in issues if i.severity == "warning"]
     info = [i for i in issues if i.severity == "info"]
-    checked_at = datetime.now(timezone.utc)
+    checked_at = datetime.now(UTC)
     result = QaResult(
         report_id=int(r.id),
         engagement_id=int(r.engagement_id),

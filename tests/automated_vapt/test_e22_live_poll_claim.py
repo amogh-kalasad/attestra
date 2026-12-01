@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 
 from attestra import config, db, services
 from attestra.api import app
-from attestra.automated_vapt.core import orchestrator as orch
 from attestra.auth.keys import create_api_key, create_user
+from attestra.automated_vapt.core import orchestrator as orch
 
 
 @pytest.fixture

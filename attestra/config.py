@@ -431,6 +431,17 @@ def validate_runtime_config() -> None:
     from attestra.reports import signing as report_signing
 
     report_signing.validate_configured()
+    validate_production_endpoints(APP_ENV)
+
+
+def validate_production_endpoints(app_env: str | None) -> None:
+    """Staging/production must name their MongoDB explicitly: no silent localhost fallback."""
+    if app_env not in _APP_ENV_PROHIBITED_BYPASS:
+        return
+    if not os.environ.get("ATTESTRA_MONGODB_URI", "").strip():
+        raise ConfigurationError(
+            f"ATTESTRA_MONGODB_URI must be set when APP_ENV={app_env!r} (no localhost default in production)."
+        )
 
 
 _DEFAULT_API_KEY_PEPPER = "attestra-dev-pepper-change-me"
@@ -461,6 +472,17 @@ def validate_default_secrets(app_env: str | None = None) -> None:
     """
     env = app_env if app_env is not None else parse_app_env()
     if env not in _APP_ENV_PROHIBITED_BYPASS:
+        if env is None and (
+            os.environ.get("ATTESTRA_API_KEY_PEPPER", _DEFAULT_API_KEY_PEPPER) == _DEFAULT_API_KEY_PEPPER
+            or os.environ.get("ATTESTRA_SESSION_SECRET", _DEFAULT_SESSION_SECRET) == _DEFAULT_SESSION_SECRET
+        ):
+            # SEC-001: the image sets APP_ENV=production; an unset APP_ENV is a local run. Say so loudly.
+            import logging
+
+            logging.getLogger("attestra.config").warning(
+                "APP_ENV is not set and the built-in development pepper/session secret are in use; "
+                "set APP_ENV=production with real secrets for any shared or internet-facing deployment"
+            )
         return
     bad: list[str] = []
     if os.environ.get("ATTESTRA_API_KEY_PEPPER", _DEFAULT_API_KEY_PEPPER) == _DEFAULT_API_KEY_PEPPER:

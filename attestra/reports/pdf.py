@@ -1016,7 +1016,6 @@ def _split_mashed_cover_client(html: str) -> str:
 
 def prepare_html(html: str, *, kind: str, draft: bool, for_engine: str = "xhtml2pdf") -> str:
     """Return a print-ready copy of the sealed report HTML (the input is not modified)."""
-    title = title_case(_title_of(html))
     out = _human_times(_framework_names(html))
     # Drop the screen-only watermark and hint; the PDF adds its own.
     out = re.sub(r'(?is)<div class="draft-mark"[^>]*>.*?</div>', "", out)

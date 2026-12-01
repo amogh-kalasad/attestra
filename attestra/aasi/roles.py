@@ -8,8 +8,9 @@ used; otherwise deterministic stub heuristics keep tests offline.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
-from typing import Any, Mapping, Protocol, Sequence
+from typing import Any, Protocol
 
 # Prefer shared contracts when the parent module lands; keep local shapes compatible.
 try:

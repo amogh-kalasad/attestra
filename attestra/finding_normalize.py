@@ -15,12 +15,12 @@ from __future__ import annotations
 import re
 from urllib.parse import urlsplit
 
-from attestra.fingerprint import caa_host, normalize_location, url_origin
 from attestra.finding_validation.infrastructure import (
     is_cache_related_finding,
     is_cdn_challenge_url,
     is_static_asset_url,
 )
+from attestra.fingerprint import caa_host, normalize_location, url_origin
 
 # Optional sibling expansions (CORS / Permissions-Policy / SameSite / weak-cipher).
 # crossmerge merges these with try/getattr so either side can land first.

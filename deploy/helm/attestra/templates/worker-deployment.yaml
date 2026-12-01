@@ -21,8 +21,11 @@ spec:
       serviceAccountName: {{ include "attestra.fullname" . }}-worker
       automountServiceAccountToken: true
       {{- else }}
+      serviceAccountName: {{ include "attestra.fullname" . }}-worker
       automountServiceAccountToken: false
       {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.worker.terminationGracePeriodSeconds }}
+      {{- include "attestra.dataAffinity" . | nindent 6 }}
       securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
         - name: worker
@@ -56,6 +59,13 @@ spec:
             - { name: {{ printf "ATTESTRA_IMAGE_%s" (upper $tool) }}, value: {{ $image | quote }} }
             {{- end }}
             {{- end }}
+          # DOCKER-009: the job loop touches a heartbeat file every pass; a stuck loop restarts.
+          livenessProbe:
+            exec: { command: ["attestra", "healthcheck", "--role", "worker", "--max-age", "180"] }
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
           resources: {{- toYaml .Values.worker.resources | nindent 12 }}
           securityContext: {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           volumeMounts:

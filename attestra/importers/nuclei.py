@@ -6,7 +6,6 @@ import json
 
 from attestra.importers.base import NormalizedFinding, norm_severity, parse_cwe
 
-
 # Templates whose matchers/extractors are separate issues (one per missing header or
 # per deprecated protocol). The sub-check name becomes the variant so they do not
 # collapse into one finding, and "template:sub" is kept as the observation id.

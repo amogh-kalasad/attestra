@@ -1,4 +1,10 @@
 {{- if .Values.networkPolicy.enabled }}
+{{- if not (or .Values.networkPolicy.appEgressCIDRs .Values.networkPolicy.appEgressPodSelectors) }}
+{{- fail "networkPolicy.enabled needs networkPolicy.appEgressCIDRs or appEgressPodSelectors (at least MongoDB); otherwise API and worker egress is DNS-only" }}
+{{- end }}
+{{- if and .Values.worker.enabled (eq .Values.scanner.runtime "kubernetes") (not .Values.networkPolicy.kubeApiCIDRs) }}
+{{- fail "scanner.runtime=kubernetes with networkPolicy.enabled needs networkPolicy.kubeApiCIDRs (the EKS API endpoint) so the worker can launch scanner Jobs" }}
+{{- end }}
 # API: ingress only on its HTTP port. API + worker: egress only to DNS and configured CIDRs.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -24,6 +30,19 @@ spec:
     {{- range .Values.networkPolicy.appEgressCIDRs }}
     - to:
         - ipBlock: { cidr: {{ . }} }
+    {{- end }}
+    {{- range .Values.networkPolicy.appEgressPodSelectors }}
+    - to:
+        - podSelector: { matchLabels: {{- toYaml .podSelector | nindent 14 }} }
+          {{- with .namespaceSelector }}
+          namespaceSelector: { matchLabels: {{- toYaml . | nindent 14 }} }
+          {{- end }}
+      {{- with .ports }}
+      ports:
+        {{- range . }}
+        - { protocol: TCP, port: {{ . }} }
+        {{- end }}
+      {{- end }}
     {{- end }}
     {{- if and (eq .Values.scanner.runtime "kubernetes") .Values.networkPolicy.kubeApiCIDRs }}
     # Worker -> Kubernetes API (scanner Job launcher).

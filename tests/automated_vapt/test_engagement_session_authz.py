@@ -12,8 +12,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
-from attestra.automated_vapt.core.session_auth import SessionAuth
 from attestra.automated_vapt.core import test_context as _test_context
+from attestra.automated_vapt.core.session_auth import SessionAuth
 from attestra.automated_vapt.testing import (
     api_security_tests,
     authentication_tests,
@@ -30,7 +30,6 @@ from attestra.automated_vapt.testing._session import (
     is_lab_client,
     resolve_mode,
 )
-
 
 BASE = "http://app.test/"
 TOKEN_A = "test-session-a"

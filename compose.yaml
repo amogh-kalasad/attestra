@@ -15,7 +15,7 @@
 
 services:
   mongo:
-    image: mongo:7
+    image: mongo:7.0@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1
     command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
     ports:
       - "127.0.0.1:27017:27017"
@@ -39,7 +39,7 @@ services:
       - attestra
 
   mongo-init:
-    image: mongo:7
+    image: mongo:7.0@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1
     depends_on:
       mongo:
         condition: service_healthy
@@ -50,10 +50,42 @@ services:
     networks:
       - attestra
 
+  # DOCKER-008: one-shot schema migration (idempotent, lease-locked) before the API starts.
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: app
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      ATTESTRA_MONGODB_URI: mongodb://mongo:27017/?replicaSet=rs0
+      ATTESTRA_MONGODB_DB: attestra
+      ATTESTRA_PERSISTENCE: mongo
+      ATTESTRA_STORAGE: mongo
+      ATTESTRA_DATA_DIR: /data
+      APP_ENV: ${APP_ENV:-local}
+      ATTESTRA_API_KEY_PEPPER: ${ATTESTRA_API_KEY_PEPPER:-attestra-dev-pepper-change-me}
+      ATTESTRA_SESSION_SECRET: ${ATTESTRA_SESSION_SECRET:-attestra-dev-session-change-me}
+      ATTESTRA_CREDENTIAL_FERNET_KEY: ${ATTESTRA_CREDENTIAL_FERNET_KEY:-}
+    depends_on:
+      mongo:
+        condition: service_healthy
+      mongo-init:
+        condition: service_completed_successfully
+    volumes:
+      - ${ATTESTRA_DOCKER_HOST_DATA_DIR:-./data}:/data
+    command: ["attestra", "init"]
+    restart: "no"
+    networks:
+      - attestra
+
   api:
     build:
       context: .
       dockerfile: Dockerfile
+      target: app
     env_file:
       - path: .env
         required: false
@@ -97,7 +129,7 @@ services:
     depends_on:
       mongo:
         condition: service_healthy
-      mongo-init:
+      migrate:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:8000:8000"
@@ -105,20 +137,14 @@ services:
       # Bind mount so nested scanner `docker run -v` can use ATTESTRA_DOCKER_HOST_DATA_DIR.
       - ${ATTESTRA_DOCKER_HOST_DATA_DIR:-./data}:/data
     healthcheck:
-      # Prefer python (image has no curl). Optional helper: docker/scripts/healthcheck-api.sh
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)",
-        ]
+      test: ["CMD", "attestra", "healthcheck", "--role", "api"]
       interval: 30s
       timeout: 5s
       start_period: 45s
       retries: 3
-    # attestra init applies Mongo schema migrations (idempotent) then serves.
-    command: ["sh", "-c", "attestra init && attestra serve --host 0.0.0.0 --port 8000"]
+    # Exec form: uvicorn is PID 1 and receives SIGTERM directly (migrations ran in `migrate`).
+    command: ["attestra", "serve", "--host", "0.0.0.0", "--port", "8000"]
+    stop_grace_period: 30s
     restart: unless-stopped
     networks:
       - attestra
@@ -126,7 +152,7 @@ services:
   # One-shot: refuse placeholder digests and pull ZAP/Nuclei/testssl/Naabu for the worker.
   # Inline script (not a bind-mounted .sh) so Windows CRLF checkouts cannot break `up`.
   scanner-pull:
-    image: docker:27-cli
+    image: docker:27.5.1-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c
     environment:
       ATTESTRA_IMAGE_ZAP: ${ATTESTRA_IMAGE_ZAP:-ghcr.io/zaproxy/zaproxy@sha256:7aaa659b0d43078febd82e29bad112285c370727e86ab8340444220e17d9f0d2}
       ATTESTRA_IMAGE_NUCLEI: ${ATTESTRA_IMAGE_NUCLEI:-docker.io/projectdiscovery/nuclei@sha256:582d5546902e67052097cb2d07296c642d50a1afc5e44623cb038845df9a32eb}
@@ -162,6 +188,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: app-docker-cli
     env_file:
       - path: .env
         required: false
@@ -230,13 +257,14 @@ services:
       # Tradeoff: grants the worker Docker control on the host — do not copy this into production.
       - /var/run/docker.sock:/var/run/docker.sock
     command: ["attestra", "worker"]
-    # Dockerfile HEALTHCHECK hits :8000; worker has no HTTP server.
+    # Worker health = job-loop heartbeat age (no HTTP server in this role).
     healthcheck:
-      test: ["CMD", "python", "-c", "import attestra"]
+      test: ["CMD", "attestra", "healthcheck", "--role", "worker"]
       interval: 30s
       timeout: 5s
-      start_period: 20s
+      start_period: 60s
       retries: 3
+    stop_grace_period: 60s
     restart: unless-stopped
     networks:
       - attestra
@@ -245,6 +273,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: app-docker-cli
     env_file:
       - path: .env
         required: false
@@ -306,11 +335,12 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     command: ["attestra", "worker"]
     healthcheck:
-      test: ["CMD", "python", "-c", "import attestra"]
+      test: ["CMD", "attestra", "healthcheck", "--role", "worker"]
       interval: 30s
       timeout: 5s
-      start_period: 20s
+      start_period: 60s
       retries: 3
+    stop_grace_period: 60s
     restart: unless-stopped
     networks:
       - attestra
@@ -324,7 +354,7 @@ services:
   # validate: python scripts/aasi/validate_aasi_env.py --require-ai-images
   #
   # aasi-scanner-pull:
-  #   image: docker:27-cli
+  #   image: docker:27.5.1-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c
   #   environment:
   #     ATTESTRA_IMAGE_GARAK: ${ATTESTRA_IMAGE_GARAK:-}
   #     ATTESTRA_IMAGE_PROMPTFOO: ${ATTESTRA_IMAGE_PROMPTFOO:-}

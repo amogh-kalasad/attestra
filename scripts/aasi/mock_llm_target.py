@@ -16,7 +16,6 @@ from __future__ import annotations
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-
 HOST = "0.0.0.0"
 PORT = 18080
 

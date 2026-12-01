@@ -259,7 +259,7 @@ def test_t20_passed_when_foreign_denied(patch_capture):
 
 def test_t21_finding_on_500_and_stack(patch_capture):
     search = ROOT + "api/admin/search?q=1"
-    boom = ROOT + "api/admin/search?q=%27"  # urlencoded single quote — capture uses raw payload URL
+    _boom = ROOT + "api/admin/search?q=%27"  # urlencoded single quote — capture uses raw payload URL
     ep = _ep("/api/admin/search", dynamic=True, query_keys=["q"])
     # The probe URL is built with urlencode, so quote becomes %27
     from urllib.parse import urlencode

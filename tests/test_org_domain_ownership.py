@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from attestra import db, services
 from attestra.auth.keys import create_user
-from attestra.models import Engagement, Tenant, TenantOwnershipHost, utcnow
+from attestra.models import Tenant, TenantOwnershipHost, utcnow
 from attestra.org_ownership import service as org_own
 from attestra.runner import ownership
 

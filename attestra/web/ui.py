@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Red
 from fastapi.templating import Jinja2Templates
 
 from attestra import __version__, ai_narratives, audit, config, services
+from attestra.api_security import RateLimiter
 from attestra.auth.roles import has_permission
 from attestra.auth.session import COOKIE_NAME as COOKIE
 from attestra.compliance import load_library
@@ -161,6 +162,8 @@ templates.env.filters["fw_name"] = fw_name
 templates.env.filters["type_label"] = engagement_type_label
 from attestra.reports.labels import (  # noqa: E402 - exposure honesty helpers for scope UI
     effective_exposure_for_asset as _effective_exposure,
+)
+from attestra.reports.labels import (  # noqa: E402
     effective_exposure_label as _effective_exposure_label,
 )
 
@@ -331,25 +334,45 @@ def login_form(request: Request, next: str = "/"):
     )
 
 
+# SEC-003: brute-force throttle on the password form. Only FAILED attempts count, per client IP
+# and per username, in a sliding window (default 20/IP and 5/user per 5 minutes).
+_LOGIN_WINDOW_S = float(os.environ.get("ATTESTRA_LOGIN_FAIL_WINDOW_S", "300"))
+LOGIN_IP_LIMITER = RateLimiter(limit=int(os.environ.get("ATTESTRA_LOGIN_FAILS_PER_IP", "20")), window_s=_LOGIN_WINDOW_S)
+LOGIN_USER_LIMITER = RateLimiter(limit=int(os.environ.get("ATTESTRA_LOGIN_FAILS_PER_USER", "5")), window_s=_LOGIN_WINDOW_S)
+
+
 @router.post("/login")
 def login(request: Request, username: str = Form(...), password: str = Form(...), next: str = Form("/")):
-    from attestra.auth.session import issue_session
+    from attestra.auth.session import SESSION_MAX_AGE_S, cookie_secure, issue_session
 
     target = _safe_next(next)
+    ip_key = f"login:ip:{request.client.host if request.client else 'unknown'}"
+    user_key = f"login:user:{username.strip().lower()[:128]}"
+    if LOGIN_IP_LIMITER.exceeded(ip_key) or LOGIN_USER_LIMITER.exceeded(user_key):
+        resp = _login_redirect(target, "Too many failed sign-in attempts. Wait a few minutes and try again.")
+        resp.headers["Retry-After"] = str(int(_LOGIN_WINDOW_S))
+        return resp
     with data_access.identity_session() as s:
         principal = data_access.authenticate_password(s, username, password)
     if not principal:
+        LOGIN_IP_LIMITER.record(ip_key)
+        LOGIN_USER_LIMITER.record(user_key)
         return _login_redirect(target, "Invalid username or password.")
+    LOGIN_USER_LIMITER.reset(user_key)
     resp = RedirectResponse(target, status_code=303)
-    resp.set_cookie(COOKIE, issue_session(principal.user_id, principal.username), httponly=True, samesite="lax")
+    resp.set_cookie(COOKIE, issue_session(principal.user_id, principal.username), httponly=True, samesite="lax",
+                    secure=cookie_secure(), max_age=SESSION_MAX_AGE_S)
     return resp
 
 
 @router.post("/logout")
-def logout(next: str = Form("/")):
+def logout(request: Request, next: str = Form("/")):
+    from attestra.auth.session import cookie_secure, revoke_session
+
     target = next if next.startswith("/") and not next.startswith("//") else "/"
+    revoke_session(request.cookies.get(COOKIE))  # SEC-008: the token stops working server-side too
     resp = RedirectResponse(target, status_code=303)
-    resp.delete_cookie(COOKIE)
+    resp.delete_cookie(COOKIE, secure=cookie_secure(), httponly=True, samesite="lax")
     return resp
 
 
@@ -371,6 +394,10 @@ _STATIC_FILES = {
     "fonts/JetBrainsMono.woff2": _STATIC_DIR / "fonts" / "JetBrainsMono.woff2",
     "samples/anthive-signed-authorization.pdf": _STATIC_DIR / "samples" / "anthive-signed-authorization.pdf",
 }
+# APP-004: only advertise the demo authorization PDF when it is actually shipped.
+templates.env.globals["sample_authorization_available"] = lambda: _STATIC_FILES[
+    "samples/anthive-signed-authorization.pdf"
+].is_file()
 
 
 @router.get("/static/{name:path}", include_in_schema=False)

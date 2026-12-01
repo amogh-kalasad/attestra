@@ -233,7 +233,7 @@ class _DefaultOrch:
             test_types = ["ai_llm", "ai_agent"]
 
         mem = MemoryStore()
-        orch = AasiOrchestrator(provider=None, store=mem, require_enabled=True)
+        orch = AasiOrchestrator(provider=_provider_for(int(eng.tenant_id)), store=mem, require_enabled=True)
         result = orch.run(
             {
                 "tenant_id": int(eng.tenant_id),
@@ -457,3 +457,13 @@ def cancel_run(engagement_id: int, run_id: str, principal=Depends(_require(PERM_
             return out if isinstance(out, dict) else dict(out)
     except Exception as e:
         raise _err(e) from e
+
+
+def _provider_for(tenant_id: int):
+    """APP-002: use the tenant's configured AI provider; offline heuristics only when AI is off."""
+    from attestra.aasi.provider import AasiProviderDisabled, build_provider
+
+    try:
+        return build_provider(tenant_id=tenant_id)
+    except AasiProviderDisabled:
+        return None

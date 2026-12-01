@@ -25,10 +25,8 @@ dependencies = [
   "openpyxl>=3.1.5",
   # MongoDB persistence; SQLAlchemy remains as the MongoSession schema/query builder only.
   "pymongo>=4.19.0",
-  "pytest>=9.2.0", 
-  "httpx>=0.28.1", 
-  "httpx2>=2.16.0", 
-  "ruff>=0.17.4",
+  # Kubernetes scanner runtime talks to the API server over HTTPS (attestra/runner/k8s_jobs.py).
+  "httpx>=0.28.1",
   "authlib>=1.9.5",
   "docxtpl>=0.20.2", 
   "weasyprint>=70.0",
@@ -38,7 +36,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2.0", "httpx>=0.28.1", "httpx2>=2.16.0", "ruff>=0.17.4"]
+dev = ["pytest>=9.2.0", "pytest-xdist>=3.8.0", "httpx>=0.28.1", "httpx2>=2.16.0", "ruff>=0.17.4"]
 oidc = ["authlib>=1.9.5"]
 docs = ["docxtpl>=0.20.2", "weasyprint>=70.0"]
 s3 = ["boto3>=1.43.127"]
@@ -83,5 +81,16 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]
-# Pre-existing long lines in v0.1 sources; keep CI green without a broad reformat.
-ignore = ["E501"]
+# E501: pre-existing long lines; no broad reformat.
+# UP031: printf-style formatting is a style preference, not a defect (23 legacy sites).
+# UP042: StrEnum changes str()/format() output of existing enums - behaviour change, not lint.
+# E741: `l` loop names in the Mongo query compiler are clear in context.
+ignore = ["E501", "UP031", "UP042", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+# pytest fixtures imported from conftest helpers are "redefined" as test parameters by design;
+# some tests set environment variables before importing the module under test.
+"tests/**" = ["F811", "E402"]
+# Stand-alone demo scripts adjust sys.path before importing attestra.
+"scripts/**" = ["E402"]
+"_patch_multiurl.py" = ["E402"]

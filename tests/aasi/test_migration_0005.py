@@ -6,8 +6,8 @@ from __future__ import annotations
 
 
 def test_migration_0005_registered():
-    from attestra.persistence.mongo.migrations import MIGRATIONS
     from attestra.persistence.mongo import collections as C
+    from attestra.persistence.mongo.migrations import MIGRATIONS
 
     ids = [rev for rev, _desc, _fn in MIGRATIONS]
     assert "0005_aasi_collections" in ids
@@ -21,8 +21,7 @@ def test_aasi_feature_flag_default_off(monkeypatch):
     monkeypatch.delenv("ATTESTRA_AASI", raising=False)
     # Re-read via enabled() which uses config.AASI_ENABLED loaded at import —
     # assert the module helper and config constant semantics.
-    from attestra import config
-    from attestra import aasi
+    from attestra import aasi, config
 
     assert hasattr(config, "AASI_ENABLED")
     assert aasi.enabled() is bool(config.AASI_ENABLED)

@@ -331,3 +331,15 @@ def mark_endpoint_tested(engagement_id: int, url: str | None = None) -> None:
 
 
 mark_endpoint_tested.__test__ = False
+
+
+@pytest.fixture(autouse=True)
+def _reset_login_throttle():
+    """SEC-003: the login throttle is process-wide; keep one test's failed logins out of the next."""
+    import sys
+
+    yield
+    ui = sys.modules.get("attestra.web.ui")
+    if ui is not None:
+        ui.LOGIN_IP_LIMITER.reset()
+        ui.LOGIN_USER_LIMITER.reset()

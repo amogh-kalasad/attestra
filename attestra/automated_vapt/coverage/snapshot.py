@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
@@ -14,12 +15,12 @@ from sqlalchemy.orm import Session
 
 from attestra.automated_vapt.coverage.models import CoverageSnapshot
 from attestra.models import (
+    ELEMENT_TEST_STATUSES,
     AuthChecklistItem,
     AuthCredentialProfile,
     AuthElementInventory,
     AuthRouteInventory,
     AutomatedTestExecution,
-    ELEMENT_TEST_STATUSES,
 )
 
 # Case outcomes that count as a successful automated execution of a test case.
@@ -149,7 +150,7 @@ _SKIP_SCAN_STATUSES = frozenset({
 })
 
 
-def _scan_artifact_dir(run) -> "Path | None":
+def _scan_artifact_dir(run) -> Path | None:
     from pathlib import Path
 
     raw = Path((getattr(run, "raw_artifact_uri", None) or "").strip())
@@ -194,7 +195,6 @@ def _collect_scan_inventory(session: Session, engagement_id: int) -> tuple[set[s
 
     Returns (zap_urls, js_paths, zap_authenticated). Failures return empty sets.
     """
-    from pathlib import Path
 
     zap: set[str] = set()
     js: set[str] = set()

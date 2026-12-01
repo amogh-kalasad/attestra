@@ -11,6 +11,7 @@ import re
 from collections import Counter
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sqlalchemy.orm import Session
@@ -265,9 +266,9 @@ def _reproduction_steps_for_finding(f) -> str:
     return f"{step1} 2. Reproduce with {tool_phrase} evidence attached."
 
 
-from attestra.reports import signing
-from attestra.reports.labels import register_jinja_filters
-from attestra.reports.template_config import (
+from attestra.reports import signing  # noqa: E402 - after helpers to avoid an import cycle
+from attestra.reports.labels import register_jinja_filters  # noqa: E402
+from attestra.reports.template_config import (  # noqa: E402
     cvss_legend,
     disclaimer_text,
     kind_config,

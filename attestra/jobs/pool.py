@@ -61,6 +61,20 @@ class _Active:
     execution_id: int | None = None
 
 
+def heartbeat_path() -> Path:
+    """DOCKER-009: file the worker touches every loop pass; ``attestra healthcheck`` reads its age."""
+    import tempfile
+
+    return Path(os.environ.get("ATTESTRA_WORKER_HEARTBEAT_FILE") or Path(tempfile.gettempdir()) / "attestra-worker.heartbeat")
+
+
+def touch_heartbeat() -> None:
+    try:
+        heartbeat_path().touch()
+    except OSError:
+        pass
+
+
 @dataclass
 class WorkerPool:
     worker_id: str
@@ -96,8 +110,27 @@ class WorkerPool:
             return
         self.shutdown()
 
+    def install_signal_handlers(self) -> bool:
+        """DOCKER-007: SIGTERM (ECS/Kubernetes/Compose stop) -> graceful stop, same path as Stop Worker.
+
+        The main loop sees ``stop_event`` and runs :meth:`shutdown`, which cancels running scans,
+        waits up to ``SHUTDOWN_JOIN_S`` and puts unfinished jobs back in the queue.
+        """
+        import signal
+
+        if threading.current_thread() is not threading.main_thread():
+            return False
+
+        def _on_term(signum, _frame):
+            self.log(f"worker stopping: received signal {signum}")
+            self.stop_event.set()
+
+        signal.signal(signal.SIGTERM, _on_term)
+        return True
+
     def tick(self) -> int:
         """One pass: reap, housekeeping, heartbeats, claim up to free slots. Returns jobs started."""
+        touch_heartbeat()
         self._reap()
         if self.housekeeping:
             self._safe("housekeeping", self._housekeeping)

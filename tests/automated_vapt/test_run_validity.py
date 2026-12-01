@@ -5,7 +5,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from attestra.automated_vapt.core import run_validity as rv
-from attestra.automated_vapt.core.response_classifier import Classification, ResponseClass as RC
+from attestra.automated_vapt.core.response_classifier import Classification
+from attestra.automated_vapt.core.response_classifier import ResponseClass as RC
 
 
 def _c(cls: RC) -> Classification:

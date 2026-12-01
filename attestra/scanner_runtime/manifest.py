@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +41,7 @@ def write_manifest(
     path = _manifest_path(name, shared)
     payload = dict(data)
     if stamp:
-        payload.setdefault("written_at", datetime.now(timezone.utc).isoformat())
+        payload.setdefault("written_at", datetime.now(UTC).isoformat())
         payload.setdefault("shared_env_root", str(shared.root))
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return path

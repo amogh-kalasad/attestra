@@ -19,8 +19,8 @@ from attestra.finding_validation.statuses import (
     NOT_REPRODUCIBLE,
     POTENTIAL,
     UNVALIDATED,
-    VALIDATION_STATUSES,
     VALIDATION_STATUS_LABELS,
+    VALIDATION_STATUSES,
 )
 
 __all__ = [

@@ -8,7 +8,6 @@ from types import SimpleNamespace
 import pytest
 
 from attestra.automated_vapt.core import body_mutation as bm
-from attestra.automated_vapt.core import js_api_discovery as jsd
 from attestra.automated_vapt.core.session_auth import SessionAuth
 from attestra.automated_vapt.core.test_registry import get_test_case
 from attestra.proof.pair import HttpPair

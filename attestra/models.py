@@ -437,7 +437,7 @@ class ScanRun(Base):
 
     engagement: Mapped[Engagement] = relationship()
     asset: Mapped[Asset] = relationship()
-    auth_profile: Mapped["AuthCredentialProfile | None"] = relationship()
+    auth_profile: Mapped[AuthCredentialProfile | None] = relationship()
 
 
 class Job(Base):

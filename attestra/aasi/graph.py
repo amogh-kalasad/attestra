@@ -12,8 +12,8 @@ from __future__ import annotations
 from typing import Any
 
 from attestra.persistence.mongo import collections as C
-from attestra.persistence.mongo.serialization import utcnow, with_id
 from attestra.persistence.mongo.sequences import next_id
+from attestra.persistence.mongo.serialization import utcnow, with_id
 from attestra.persistence.mongo.tenant import TenantAccessDenied, require_tenant_access
 
 SCHEMA_VERSION = 1

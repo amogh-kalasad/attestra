@@ -21,7 +21,7 @@ import os
 import re
 import threading
 import urllib.request  # noqa: F401 - tests patch ai.urllib.request; keep attribute
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -29,10 +29,10 @@ from typing import Any, Protocol
 
 from attestra.ai_providers import (
     AIProviderError,
-    AnthropicProvider,
+    AnthropicProvider,  # noqa: F401 - re-exported public API (ai_narratives.<Provider>)
     HttpPost,
-    OllamaProvider,
-    OpenAICompatProvider,
+    OllamaProvider,  # noqa: F401 - re-exported public API
+    OpenAICompatProvider,  # noqa: F401 - re-exported public API
     build_provider,
 )
 

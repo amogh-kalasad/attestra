@@ -62,6 +62,17 @@ def resolve_fernet_key(env: dict[str, str] | None = None) -> bytes:
     global _ephemeral_key
     env = os.environ if env is None else env
     raw = (env.get("ATTESTRA_CREDENTIAL_FERNET_KEY") or "").strip()
+    key_file = (env.get("ATTESTRA_CREDENTIAL_FERNET_KEY_FILE") or "").strip()
+    if not raw and key_file:  # DEPLOY-003: mounted secret file (Kubernetes / ECS secrets)
+        try:
+            with open(key_file, encoding="ascii") as fh:
+                raw = fh.read().strip()
+        except OSError:
+            raise SecretsError("ATTESTRA_CREDENTIAL_FERNET_KEY_FILE is not readable") from None
+    if not raw:
+        from attestra.secret_store import get_secret
+
+        raw = (get_secret("credential_fernet_key", "") or "").strip()
     if raw:
         try:
             key = raw.encode("ascii")

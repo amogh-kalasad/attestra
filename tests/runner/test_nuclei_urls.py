@@ -7,7 +7,6 @@ from types import SimpleNamespace
 from attestra.runner import crawl, nuclei_urls
 from attestra.runner.authorization import AuthorizedScope
 from attestra.runner.dns_pin import PinnedTarget
-from attestra.runner.scanners import nuclei as nuclei_mod
 from attestra.runner.scanners.base import ScannerAdapter, ScannerResult
 from attestra.runner.scanners.nuclei import NucleiAdapter
 

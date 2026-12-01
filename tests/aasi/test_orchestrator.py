@@ -6,8 +6,9 @@ import threading
 
 import pytest
 
-# @lat: [[tests#AASI Phase 3 orchestrator]]
+from attestra.aasi import roles as aasi_roles
 
+# @lat: [[tests#AASI Phase 3 orchestrator]]
 from attestra.aasi.orchestrator import (
     AasiDisabledError,
     AasiOrchestrator,
@@ -17,7 +18,6 @@ from attestra.aasi.orchestrator import (
     is_registered_test_id,
     registered_test_ids,
 )
-from attestra.aasi import roles as aasi_roles
 
 TestRecommendation = aasi_roles.TestRecommendation
 

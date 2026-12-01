@@ -5,12 +5,19 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
+import secrets
 import time
 from base64 import urlsafe_b64decode, urlsafe_b64encode
+from datetime import UTC, datetime, timedelta
 
 from attestra import config
 
 COOKIE_NAME = "attestra_session"
+SESSION_MAX_AGE_S = 86400 * 7
+REVOKED_COLLECTION = "revoked_sessions"
+
+log = logging.getLogger("attestra.auth.session")
 
 
 def _secret() -> bytes:
@@ -24,7 +31,7 @@ def _sign(payload: bytes) -> str:
     return urlsafe_b64encode(payload + b"." + sig).decode("ascii")
 
 
-def _unsign(token: str, *, max_age_s: int = 86400 * 7) -> dict | None:
+def _unsign(token: str, *, max_age_s: int = SESSION_MAX_AGE_S) -> dict | None:
     try:
         raw = urlsafe_b64decode(token.encode("ascii"))
         # The HMAC digest is raw bytes and may itself contain b".", so split at its fixed length.
@@ -43,11 +50,58 @@ def _unsign(token: str, *, max_age_s: int = 86400 * 7) -> dict | None:
 
 
 def issue_session(user_id: int, username: str) -> str:
-    payload = json.dumps({"uid": user_id, "u": username, "ts": time.time()}, separators=(",", ":")).encode()
+    sid = secrets.token_urlsafe(16)  # SEC-008: lets logout revoke this token server-side
+    payload = json.dumps({"uid": user_id, "u": username, "ts": time.time(), "sid": sid}, separators=(",", ":")).encode()
     return _sign(payload)
+
+
+def _revoked_col():
+    from attestra.persistence.mongo.client import get_db
+
+    return get_db()[REVOKED_COLLECTION]
+
+
+def _is_revoked(sid: str) -> bool:
+    try:
+        return _revoked_col().find_one({"_id": sid}, {"_id": 1}) is not None
+    except Exception:  # Mongo not initialised (CLI/unit use): signature + expiry still apply
+        return False
 
 
 def read_session(token: str | None) -> dict | None:
     if not token:
         return None
-    return _unsign(token)
+    data = _unsign(token)
+    if data and data.get("sid") and _is_revoked(str(data["sid"])):
+        return None
+    return data
+
+
+def revoke_session(token: str | None) -> bool:
+    """SEC-008: server-side logout. The revocation record expires with the token (TTL index)."""
+    data = _unsign(token) if token else None
+    if not data or not data.get("sid"):
+        return False
+    expires = datetime.fromtimestamp(float(data.get("ts", 0)), UTC) + timedelta(seconds=SESSION_MAX_AGE_S)
+    try:
+        col = _revoked_col()
+        col.create_index("expires_at", expireAfterSeconds=0)
+        col.update_one({"_id": str(data["sid"])}, {"$set": {"expires_at": expires}}, upsert=True)
+        return True
+    except Exception:
+        log.warning("session_revoke_failed", exc_info=True)
+        return False
+
+
+def cookie_secure() -> bool:
+    """SEC-002: mark cookies Secure when served over HTTPS (staging/production or an https public URL)."""
+    import os
+
+    flag = os.environ.get("ATTESTRA_COOKIE_SECURE", "").strip().lower()
+    if flag in ("1", "true", "yes", "on"):
+        return True
+    if flag in ("0", "false", "no", "off"):
+        return False
+    if config.get_app_env() in ("staging", "production"):
+        return True
+    return os.environ.get("ATTESTRA_PUBLIC_URL", "").lower().startswith("https://")

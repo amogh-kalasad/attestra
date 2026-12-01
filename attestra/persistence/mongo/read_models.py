@@ -18,7 +18,7 @@ Switch: ``mongo_reads(area)`` is always true (MongoDB-only runtime); the
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import inspect as sa_inspect
@@ -52,7 +52,7 @@ def _coerce(col_type: Any, value: Any) -> Any:
     except (NotImplementedError, AttributeError):
         py = None
     if py is datetime and isinstance(value, datetime):
-        return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+        return value.astimezone(UTC).replace(tzinfo=None) if value.tzinfo else value
     if py is date and isinstance(value, datetime):
         return value.date()
     if py in (date, datetime) and isinstance(value, str):  # ISO text (bulk imports / older writers)
@@ -61,7 +61,7 @@ def _coerce(col_type: Any, value: Any) -> Any:
         except ValueError:
             return value
         if parsed.tzinfo:
-            parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+            parsed = parsed.astimezone(UTC).replace(tzinfo=None)
         return parsed.date() if py is date else parsed
     if py is str and isinstance(value, (dict, list)):
         return json.dumps(value)

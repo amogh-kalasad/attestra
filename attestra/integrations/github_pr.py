@@ -111,7 +111,7 @@ class RemediationPRProposal:
 def proposal_body_for_finding(f: Finding, *, extra: str = "") -> str:
     """Build a remediation PR body that cites the Attestra finding."""
     lines = [
-        f"## Attestra remediation proposal",
+        "## Attestra remediation proposal",
         "",
         f"Finding **#{f.id}** (engagement {f.engagement_id})",
         f"Severity: `{f.severity}`  Risk score: `{f.risk_score}`",

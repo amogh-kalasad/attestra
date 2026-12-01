@@ -1,0 +1,13 @@
+{{- if and .Values.api.podDisruptionBudget.enabled (gt (int .Values.api.replicas) 1) }}
+# Keeps the API serving during voluntary disruptions (node drains, cluster upgrades).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "attestra.fullname" . }}-api
+  labels: {{- include "attestra.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.api.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels: {{- include "attestra.selector" . | nindent 6 }}
+      app.kubernetes.io/component: api
+{{- end }}

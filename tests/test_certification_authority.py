@@ -124,11 +124,11 @@ def test_partial_update_preserves_fields(fresh_db):
 
 # @lat: [[tests#Certification Authority#API enforces Super Admin]]
 def test_api_enforces_super_admin(fresh_db):
-    from attestra import db
-    from attestra.auth.keys import create_api_key, create_user
     from fastapi.testclient import TestClient
 
+    from attestra import db
     from attestra.api import app
+    from attestra.auth.keys import create_api_key, create_user
 
     with db.session() as s:
         lead = create_user(s, username="ca-api-lead", role="lead", password="pw-1234567890")
@@ -162,12 +162,12 @@ def test_api_enforces_super_admin(fresh_db):
 
 # @lat: [[tests#Certification Authority#UI page Super Admin only]]
 def test_ui_page_super_admin_only(fresh_db):
-    from attestra import db
-    from attestra.auth.keys import create_user
-    from attestra.auth.session import issue_session
     from fastapi.testclient import TestClient
 
+    from attestra import db
     from attestra.api import app
+    from attestra.auth.keys import create_user
+    from attestra.auth.session import issue_session
 
     with db.session() as s:
         lead = create_user(s, username="ca-ui-lead", role="lead", password="pw-1234567890")

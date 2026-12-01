@@ -216,7 +216,9 @@
   {% if auth_bypass %}
   <p class="hint" role="status"><b>Signature verification bypassed (local testing)</b>. Signed authorization gate bypassed (local testing) — <span class="mono">{{ local_bypass_status }}</span>. This does not mean a signature was cryptographically verified. You can still record authorizations for the engagement record.</p>
   {% endif %}
+  {% if sample_authorization_available() %}
   <p class="hint">Need a sample for demos? <a href="/static/samples/anthive-signed-authorization.pdf" download="anthive-signed-authorization.pdf">Download AntHive sample signed authorization (PDF)</a> — upload it below; suggested signer <span class="mono">Priya Sharma, CISO</span>, environments <span class="mono">staging</span> and <span class="mono">uat</span>.</p>
+  {% endif %}
   <table>
     <tr><th>Document</th><th>Signed by</th><th>Valid</th><th>Environments approved</th><th>Rules of engagement</th><th>SHA-256</th><th></th></tr>
     {% for a in e.authorizations %}

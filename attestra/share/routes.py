@@ -43,9 +43,8 @@ def _err(e: Exception) -> HTTPException:
 
 
 def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for") or ""
-    if forwarded:
-        return forwarded.split(",")[0].strip()[:64]
+    # SEC-007: never trust a raw X-Forwarded-For header. uvicorn rewrites request.client from it
+    # only for proxies listed in ATTESTRA_FORWARDED_ALLOW_IPS (see `attestra serve`).
     if request.client:
         return (request.client.host or "")[:64]
     return ""

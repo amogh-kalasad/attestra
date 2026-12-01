@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import os
 import threading
-import uuid
 from types import SimpleNamespace
 
 import pytest
@@ -204,7 +203,6 @@ def test_tenant_scope_on_base_and_apikey_revoke(mdb):
         TenantRepository,
         UserRepository,
     )
-
     from attestra.persistence.mongo.tenant import TenantAccessDenied
 
     a = TenantRepository(mdb).create("ta")

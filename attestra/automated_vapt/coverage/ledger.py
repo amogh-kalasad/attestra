@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -84,9 +84,9 @@ def _iso_now(executed_at: datetime | str | None = None) -> str:
     if isinstance(executed_at, str) and executed_at.strip():
         return executed_at.strip()
     if isinstance(executed_at, datetime):
-        dt = executed_at if executed_at.tzinfo else executed_at.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc).isoformat()
-    return datetime.now(timezone.utc).isoformat()
+        dt = executed_at if executed_at.tzinfo else executed_at.replace(tzinfo=UTC)
+        return dt.astimezone(UTC).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _map_status(raw: Any) -> str:

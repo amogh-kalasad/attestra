@@ -17,8 +17,8 @@ from typing import Any
 from pymongo.errors import DuplicateKeyError
 
 from attestra.persistence.mongo import collections as C
-from attestra.persistence.mongo.serialization import utcnow, with_id
 from attestra.persistence.mongo.sequences import next_id
+from attestra.persistence.mongo.serialization import utcnow, with_id
 from attestra.persistence.mongo.tenant import TenantAccessDenied, require_tenant_access
 
 SCHEMA_VERSION = 1

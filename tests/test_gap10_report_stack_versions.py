@@ -69,8 +69,8 @@ def _pkg_status(name: str, installed: str | None):
 
 # @lat: [[tests#Gap 10 report stack versions#Garak version probe mocked]]
 def test_garak_version_probe_mocked(monkeypatch):
-    from attestra.runner.scanners.garak import GarakAdapter
     import attestra.runner.scanners.garak as mod
+    from attestra.runner.scanners.garak import GarakAdapter
 
     monkeypatch.setattr(
         "attestra.scanner_runtime.check_python_package",
@@ -93,8 +93,8 @@ def test_promptfoo_version_probe_mocked(monkeypatch):
 
 # @lat: [[tests#Gap 10 report stack versions#Safelabs version probe mocked]]
 def test_safelabs_version_probe_mocked(monkeypatch):
-    from attestra.runner.scanners.safelabs import SafeLabsAdapter
     import attestra.runner.scanners.safelabs as mod
+    from attestra.runner.scanners.safelabs import SafeLabsAdapter
 
     monkeypatch.setattr(
         "attestra.scanner_runtime.check_python_package",
@@ -106,11 +106,11 @@ def test_safelabs_version_probe_mocked(monkeypatch):
 
 # @lat: [[tests#Gap 10 report stack versions#Unknown version never invented]]
 def test_adapter_version_unknown_not_invented(monkeypatch):
+    import attestra.runner.scanners.garak as garak_mod
+    import attestra.runner.scanners.safelabs as safelabs_mod
     from attestra.runner.scanners.garak import GarakAdapter
     from attestra.runner.scanners.promptfoo import PromptfooAdapter
     from attestra.runner.scanners.safelabs import SafeLabsAdapter
-    import attestra.runner.scanners.garak as garak_mod
-    import attestra.runner.scanners.safelabs as safelabs_mod
 
     monkeypatch.setattr(
         "attestra.scanner_runtime.check_python_package",

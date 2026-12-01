@@ -32,9 +32,10 @@ import json
 import os
 import re
 import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
 from urllib.parse import urlsplit
 
 DEFAULT_MAX_JS_FILES = 40
@@ -136,7 +137,7 @@ class ApiEndpoint:
         }
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> "ApiEndpoint":
+    def from_dict(cls, d: dict[str, Any]) -> ApiEndpoint:
         return cls(
             path=str(d.get("path") or ""),
             methods={str(m).upper() for m in d.get("methods") or []},
@@ -468,7 +469,10 @@ def discover_from_js(
     budget = budget_s or budget_seconds()
     deadline = clock() + budget
 
-    close: Callable[[], None] = lambda: None
+    def _no_close() -> None:
+        return None
+
+    close: Callable[[], None] = _no_close
     if fetch is None:
         fetch, close = default_fetch()
     groups: list[list[ApiEndpoint]] = []

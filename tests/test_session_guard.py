@@ -16,9 +16,8 @@ from fastapi.testclient import TestClient
 from attestra.auth_web import otp as otp_mod
 from attestra.auth_web import scan_auth
 from attestra.auth_web import session_guard as sg
-from tests.automated_vapt.fixtures import create_session_expiry_app
-
 from attestra.runner.dns_pin import PinnedTarget
+from tests.automated_vapt.fixtures import create_session_expiry_app
 
 BASE = "http://lab.example.test"
 _PIN = PinnedTarget(host="h.example", ip="93.184.216.34", port=443, scheme="https")

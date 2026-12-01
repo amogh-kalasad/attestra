@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 from attestra.reports.render import (
     _automated_coverage_limitations_context,
     _redact_auth_note,

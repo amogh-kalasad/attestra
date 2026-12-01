@@ -307,6 +307,11 @@ class JsonLogFormatter(logging.Formatter):
             "msg": record.getMessage(),
             "service": OTEL_SERVICE_NAME,
         }
+        from attestra.api_security import current_request_id
+
+        rid = current_request_id()
+        if rid:
+            data["request_id"] = rid  # OBS-002: correlate ALB/API/worker log lines
         if OTEL_ENABLED:
             try:
                 from opentelemetry import trace

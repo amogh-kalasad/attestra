@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from urllib.parse import urlsplit, unquote
+from urllib.parse import unquote, urlsplit
 
 _CDN_CHALLENGE_MARKERS = (
     "/cdn-cgi/",

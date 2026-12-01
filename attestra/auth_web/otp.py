@@ -46,8 +46,9 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 DEFAULT_OTP_REGEX = r"\b(\d{4,8})\b"
 _DEFAULT_IMAP_PORT = 993
@@ -149,7 +150,6 @@ def _imap_search_live(cfg: dict[str, Any], app_password: str) -> list[Message]: 
 
 
 def _message_body(msg) -> str:  # pragma: no cover - exercised via live path
-    import email
 
     if msg.is_multipart():
         parts = []

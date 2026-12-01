@@ -30,14 +30,15 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from attestra.fingerprint import caa_host, normalize_location
 from attestra.finding_normalize import path_context_bucket, security_context_key
+from attestra.fingerprint import caa_host, normalize_location
 
 SEV_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
 FALSE_POSITIVE = "false_positive"

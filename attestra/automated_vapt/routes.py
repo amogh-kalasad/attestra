@@ -378,7 +378,7 @@ def _optional_form_id(raw, *, field: str) -> int | None:
 
 
 def _ui_principal(request: Request):
-    from attestra.web.ui import _principal, _require_login
+    from attestra.web.ui import _require_login
 
     principal, redirect = _require_login(request)
     if redirect is not None:

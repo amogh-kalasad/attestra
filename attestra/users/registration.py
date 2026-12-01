@@ -18,7 +18,7 @@ from attestra.auth.roles import ROLES
 from attestra.persistence.mongo import collections as C
 from attestra.persistence.mongo.repositories.core import MembershipRepository, TenantRepository
 from attestra.persistence.mongo.repositories.identity import UserAdminRepository
-from attestra.users.service import MIN_PASSWORD_LENGTH, UserAdminError, validate_password
+from attestra.users.service import UserAdminError, validate_password
 
 log = logging.getLogger(__name__)
 

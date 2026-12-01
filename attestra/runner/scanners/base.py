@@ -87,6 +87,31 @@ def _kill_process_tree(proc: subprocess.Popen) -> None:
             pass
 
 
+def harden_docker_run(argv: list[str]) -> list[str]:
+    """SEC-006: confine scanner containers started through the local Docker engine.
+
+    Drops every Linux capability, blocks privilege escalation, and bounds memory, CPU and
+    process count (``ATTESTRA_DOCKER_SCANNER_MEMORY`` / ``_CPUS`` / ``_PIDS``). Flags the adapter
+    already set are kept. The Kubernetes runtime applies the equivalent pod securityContext.
+    """
+    import os
+
+    head, rest = argv[:2], argv[2:]
+    present = set(rest)
+    extra: list[str] = []
+    if "--cap-drop" not in present:
+        extra += ["--cap-drop", "ALL"]
+    if "--pids-limit" not in present:
+        extra += ["--pids-limit", os.environ.get("ATTESTRA_DOCKER_SCANNER_PIDS", "1024")]
+    if "--memory" not in present:
+        extra += ["--memory", os.environ.get("ATTESTRA_DOCKER_SCANNER_MEMORY", "2g")]
+    if "--cpus" not in present:
+        extra += ["--cpus", os.environ.get("ATTESTRA_DOCKER_SCANNER_CPUS", "2")]
+    if "no-new-privileges" not in present:
+        extra += ["--security-opt", "no-new-privileges"]
+    return head + extra + rest
+
+
 def run_process(
     argv: list[str],
     *,
@@ -104,6 +129,8 @@ def run_process(
     if argv[:2] == ["docker", "run"] and k8s_jobs.enabled():
         # Container platforms: the same scanner invocation runs as a Kubernetes Job (no Docker socket).
         return k8s_jobs.run_docker_argv(argv, timeout=timeout, cancel=cancel)
+    if argv[:2] == ["docker", "run"]:
+        argv = harden_docker_run(argv)
     # Output goes to temporary files, not pipes: a scanner that prints more than the pipe
     # buffer (about 4 KB on Windows) would otherwise block forever while we only poll.
     out_fh = tempfile.TemporaryFile()

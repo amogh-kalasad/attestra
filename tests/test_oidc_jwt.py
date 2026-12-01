@@ -154,7 +154,7 @@ def test_disabled_by_default_returns_none(fresh_db, jwks, rsa_key, monkeypatch):
 def test_principal_provisioning_role_and_tenant(oidc_on, fresh_db, jwks, rsa_key):
     from attestra import db
     from attestra.auth.oidc import authenticate_bearer_jwt
-    from attestra.models import Tenant, User
+    from attestra.models import Tenant
 
     with db.session() as s:
         t = Tenant(name="Acme")

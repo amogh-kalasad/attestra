@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # @lat: [[tests#AASI Phase 4 prioritize]]
-
 from attestra.aasi.prioritize import (
     SCORE_CONFIRMED_ADJACENCY,
     SCORE_COVERAGE_GAP,

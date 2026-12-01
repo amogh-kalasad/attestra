@@ -676,7 +676,20 @@ def cmd_serve(args) -> None:
     config.validate_runtime_config()
     import uvicorn
 
-    uvicorn.run("attestra.api:app", host=args.host, port=args.port, reload=False)
+    uvicorn.run("attestra.api:app", host=args.host, port=args.port, reload=False, **serve_proxy_options())
+
+
+def serve_proxy_options() -> dict:
+    """SEC-005: trust X-Forwarded-For/-Proto only from configured proxies (e.g. the ALB subnets).
+
+    ``ATTESTRA_FORWARDED_ALLOW_IPS`` is a comma list of IPs/CIDRs (uvicorn ``forwarded_allow_ips``);
+    unset -> uvicorn default (127.0.0.1 only), so a client cannot spoof its address.
+    """
+    allow = os.environ.get("ATTESTRA_FORWARDED_ALLOW_IPS", "").strip()
+    opts: dict = {"proxy_headers": True, "timeout_graceful_shutdown": 25}
+    if allow:
+        opts["forwarded_allow_ips"] = allow
+    return opts
 
 
 def cmd_worker(args) -> None:
@@ -687,9 +700,14 @@ def cmd_worker(args) -> None:
     config.validate_runtime_config()
     if orchestrator() == "temporal":
         import asyncio
+        import signal
 
         from attestra.orchestration.temporal_worker import run_worker
 
+        def _term(_signum, _frame):  # DOCKER-007: let asyncio unwind like Ctrl+C
+            raise KeyboardInterrupt
+
+        signal.signal(signal.SIGTERM, _term)
         db.init(use_migrations=True)
         try:
             asyncio.run(run_worker(poll=max(args.poll, 5.0)))
@@ -747,18 +765,55 @@ def cmd_worker(args) -> None:
         print(f"warning: auto-screenshot not registered ({type(exc).__name__})", file=sys.stderr)
     print(f"worker {worker_id} started (runs up to {concurrency} scan(s) at the same time)")
     try:
-        WorkerPool(
+        pool = WorkerPool(
             worker_id=worker_id,
             concurrency=concurrency,
             poll=args.poll,
             lock_file=lock.path,
             stop_file=stop_file,
-        ).run_forever()
+        )
+        pool.install_signal_handlers()
+        pool.run_forever()
     except KeyboardInterrupt:
         print("worker stopping")
     finally:
         lock.release()
     print("worker stopped")
+
+
+def cmd_healthcheck(args) -> None:
+    """DOCKER-009: role-aware container health check (exit 0 healthy, 1 unhealthy).
+
+    Worker containers (heartbeat file present) are healthy while the job loop keeps touching it;
+    API containers must answer ``/api/health`` on the local port.
+    """
+    import time
+    import urllib.request
+
+    from attestra.jobs.pool import heartbeat_path
+
+    role = args.role
+    hb = heartbeat_path()
+    if role == "auto":
+        role = "worker" if hb.exists() else "api"
+    if role == "worker":
+        try:
+            age = time.time() - hb.stat().st_mtime
+        except OSError:
+            print("worker heartbeat missing", file=sys.stderr)
+            sys.exit(1)
+        if age > args.max_age:
+            print(f"worker heartbeat stale ({age:.0f}s)", file=sys.stderr)
+            sys.exit(1)
+        return
+    port = args.port or int(os.environ.get("ATTESTRA_PORT", "8000"))
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=4) as resp:  # noqa: S310 - fixed local URL
+            if resp.status != 200:
+                sys.exit(1)
+    except Exception as exc:  # noqa: BLE001 - any failure means unhealthy
+        print(f"api health check failed ({type(exc).__name__})", file=sys.stderr)
+        sys.exit(1)
 
 
 def cmd_signing_generate(args) -> None:
@@ -1057,6 +1112,12 @@ def main(argv: list[str] | None = None) -> None:
     sp.add_argument("--host", default="127.0.0.1")
     sp.add_argument("--port", type=int, default=8000)
     sp.set_defaults(fn=cmd_serve)
+
+    sp = sub.add_parser("healthcheck", help="container health check (API: /api/health; worker: heartbeat age)")
+    sp.add_argument("--role", choices=("auto", "api", "worker"), default="auto")
+    sp.add_argument("--port", type=int, default=None)
+    sp.add_argument("--max-age", type=float, default=180.0, help="worker: max heartbeat age in seconds")
+    sp.set_defaults(fn=cmd_healthcheck)
 
     sp = sub.add_parser("worker", help="run the durable scan job worker")
     sp.add_argument("--poll", type=float, default=2.0, help="seconds between idle polls")

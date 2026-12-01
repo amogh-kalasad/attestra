@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # @lat: [[tests#AASI Phase 3 roles]]
-
 from attestra.aasi.roles import (
     AI_ADAPTER_TEST_IDS,
     run_ai_security,

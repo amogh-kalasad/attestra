@@ -57,10 +57,11 @@ def test_lab_static_cookie_app_is_flagged():
 def test_engagement_mode_is_passive_and_never_passes():
     from types import SimpleNamespace
 
-    from attestra.automated_vapt.core.session_auth import SessionAuth
     from starlette.applications import Starlette
     from starlette.responses import JSONResponse
     from starlette.routing import Route
+
+    from attestra.automated_vapt.core.session_auth import SessionAuth
 
     calls: list[str] = []
 
@@ -96,11 +97,12 @@ def _jwt(payload: dict, alg: str = "HS256") -> str:
 def test_session_module_reports_jwt_posture():
     from types import SimpleNamespace
 
-    from attestra.automated_vapt.core.session_auth import SessionAuth
-    from attestra.automated_vapt.testing import session_security_tests
     from starlette.applications import Starlette
     from starlette.responses import JSONResponse
     from starlette.routing import Route
+
+    from attestra.automated_vapt.core.session_auth import SessionAuth
+    from attestra.automated_vapt.testing import session_security_tests
 
     tok = _jwt({"sub": "u1"})  # no exp: high-severity posture issue
     app = Starlette(routes=[Route("/{p:path}", lambda r: JSONResponse({}), methods=["GET"])])

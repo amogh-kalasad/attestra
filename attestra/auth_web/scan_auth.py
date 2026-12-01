@@ -47,9 +47,10 @@ import re
 import shutil
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import urlsplit
 
 from attestra.auth_web import extra_cookies as xc
@@ -272,8 +273,8 @@ def session_material(
     cfg: dict[str, Any],
     secret: str,
     *,
-    http_post: "otp_mod.HttpPost | None" = None,
-    imap_search: "otp_mod.ImapSearch | None" = None,
+    http_post: otp_mod.HttpPost | None = None,
+    imap_search: otp_mod.ImapSearch | None = None,
 ) -> tuple[dict[str, str], dict[str, str], str]:
     """Return ``(headers, cookies, note)`` for the given auth method.
 
@@ -497,7 +498,7 @@ def token_header(cfg: dict[str, Any], token: str) -> dict[str, str]:
 
 
 def _form_login(
-    cfg: dict[str, Any], secrets: dict[str, str], *, http_post: "otp_mod.HttpPost"
+    cfg: dict[str, Any], secrets: dict[str, str], *, http_post: otp_mod.HttpPost
 ) -> tuple[dict[str, str], dict[str, str]]:
     """POST the login; return ``(headers, cookies)``.
 
@@ -791,7 +792,7 @@ def live_http_post(
     timeout_s: float = _FETCH_TIMEOUT_S,
     extra_headers: list[tuple[str, str]] | None = None,
     extra_cookies: list[tuple[str, str]] | None = None,
-) -> "otp_mod.HttpPost":
+) -> otp_mod.HttpPost:
     """A urllib-based form POST restricted to the allowlisted hosts (for login).
 
     ``extra_headers`` (profile's non-secret extras) are added; they never override
@@ -804,7 +805,7 @@ def live_http_post(
 
     def _post(
         url: str, data: dict[str, str], cookies: dict[str, str], *, json_body: bool = False
-    ) -> "otp_mod.HttpReply":
+    ) -> otp_mod.HttpReply:
         if not _host_ok(url, allowed_hosts):
             raise ScanAuthError("login URL host is not in scope for this target")
         jar = CookieJar()
@@ -863,7 +864,7 @@ def live_refresh_http(
     *,
     timeout_s: float = _FETCH_TIMEOUT_S,
     extra_headers: list[tuple[str, str]] | None = None,
-) -> "Callable":
+) -> Callable:
     """A urllib request helper for mid-scan token refresh, restricted to allowlisted hosts.
 
     Unlike :func:`live_http_post` this can send a JSON or form body with a chosen method
@@ -874,7 +875,6 @@ def live_refresh_http(
     import urllib.error
     import urllib.request
     from http.cookiejar import CookieJar
-    from typing import Callable
 
     def _request(
         url: str,
@@ -883,7 +883,7 @@ def live_refresh_http(
         body: bytes = b"",
         headers: dict[str, str] | None = None,
         cookies: dict[str, str] | None = None,
-    ) -> "otp_mod.HttpReply":
+    ) -> otp_mod.HttpReply:
         if not _host_ok(url, allowed_hosts):
             raise ScanAuthError("refresh URL host is not in scope for this target")
         method = (method or "POST").upper()
@@ -1028,9 +1028,9 @@ def prepare_for_run(
     *,
     tool: str,
     target_url: str,
-    http_post: "otp_mod.HttpPost | None" = None,
+    http_post: otp_mod.HttpPost | None = None,
     http_request=None,
-    imap_search: "otp_mod.ImapSearch | None" = None,
+    imap_search: otp_mod.ImapSearch | None = None,
     login_probe: LoginProbe | None = None,
     verify: bool = True,
     secret_dir: Path | str | None = None,

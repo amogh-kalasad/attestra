@@ -11,7 +11,6 @@ Dry-run (mutation disabled, policy denied, or dry_run=True) only records what wo
 from __future__ import annotations
 
 import contextvars
-import json
 import re
 import time
 from collections.abc import Callable
@@ -19,18 +18,16 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from attestra.automated_vapt.core import intrusive_policy
-from attestra.automated_vapt.core import js_api_discovery as jsd
 from attestra.automated_vapt.core.replay_checks import (
-    CaptureResult,
-    EndpointOutcome,
     DEFAULT_SLEEP_S,
     SKIP_MUTATION_DISABLED,
     SKIP_NO_AUTH_SESSION,
     SKIP_NO_WRITE_TEMPLATES,
+    CaptureResult,
+    EndpointOutcome,
     _build_scope,
     _endpoints_from_ctx,
     _origin,
-    harvest_ids,
     neighbour_ids,
     responses_similar,
 )
@@ -188,8 +185,9 @@ def collect_write_templates(ctx: Any) -> list[dict[str, Any]]:
 
     # Persisted captures from this (or newest same-host) automated run
     try:
-        from attestra.automated_vapt.capture import write_body_capture as wbc
         from urllib.parse import urlsplit as _urlsplit
+
+        from attestra.automated_vapt.capture import write_body_capture as wbc
 
         xid = int(ctx.extra.get("execution_id") or 0)
         host = _urlsplit(ctx.target_base_url).hostname or ""

@@ -24,7 +24,7 @@ def _load(raw: bytes) -> Any:
         return []
     try:
         return json.loads(text)
-    except json.JSONDecodeError as exc:
+    except json.JSONDecodeError:
         try:
             return [json.loads(line) for line in text.splitlines() if line.strip()]
         except json.JSONDecodeError as line_exc:

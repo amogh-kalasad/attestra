@@ -119,6 +119,30 @@ Stop without deleting data: `docker compose down`.
 
 Full Windows/macOS ops, scanner pins, and troubleshooting: [docs/DOCKER_DEPLOYMENT_GUIDE.md](docs/DOCKER_DEPLOYMENT_GUIDE.md). Infrastructure baseline: [docs/DOCKER_INFRASTRUCTURE_AUDIT.md](docs/DOCKER_INFRASTRUCTURE_AUDIT.md).
 
+Compose is for development and single hosts: its workers mount the Docker socket. For production:
+
+## Production deployment (AWS)
+
+Production runs on Amazon EKS with the Helm chart in `deploy/helm/attestra`:
+
+- images in ECR, tagged by commit SHA and deployed by digest;
+- an ALB ingress with ACM TLS;
+- secrets from AWS Secrets Manager;
+- scanners as isolated Kubernetes Jobs;
+- application IAM, ECR, S3 and logging in `deploy/terraform`.
+
+The image refuses to start in `APP_ENV=production` without real secrets, a report signing key and an explicit MongoDB URI.
+
+| Topic | Document |
+| --- | --- |
+| Architecture and runtime choice | [docs/AWS_DEPLOYMENT_ARCHITECTURE.md](docs/AWS_DEPLOYMENT_ARCHITECTURE.md) |
+| Account and cluster setup, secrets, Helm values | [docs/AWS_INFRASTRUCTURE_SETUP.md](docs/AWS_INFRASTRUCTURE_SETUP.md) |
+| Image, Compose and smoke test | [docs/DOCKER_PRODUCTION_GUIDE.md](docs/DOCKER_PRODUCTION_GUIDE.md) |
+| Every environment variable | [docs/ENVIRONMENT_CONFIGURATION.md](docs/ENVIRONMENT_CONFIGURATION.md) |
+| Releases, health checks, logs, troubleshooting | [docs/PRODUCTION_OPERATIONS.md](docs/PRODUCTION_OPERATIONS.md) |
+| Rollback, backups, disaster recovery | [docs/ROLLBACK_AND_RECOVERY.md](docs/ROLLBACK_AND_RECOVERY.md) |
+| Audit remediation status | [PRODUCTION_READINESS_REPORT.md](PRODUCTION_READINESS_REPORT.md) |
+
 ## MongoDB setup (host install)
 
 Attestra talks to MongoDB using `ATTESTRA_MONGODB_URI` (default `mongodb://127.0.0.1:27017/?replicaSet=rs0`) and `ATTESTRA_MONGODB_DB` (default `attestra`). Multi-document transactions need a **replica set**. Prefer Compose for local stacks; for a host `mongod`, initialise `rs0` once and harden before non-local use: [docs/mongodb_migration/SECURE_LOCAL_MONGO.md](docs/mongodb_migration/SECURE_LOCAL_MONGO.md).

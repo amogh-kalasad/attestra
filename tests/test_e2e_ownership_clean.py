@@ -12,7 +12,6 @@ from urllib.parse import unquote
 
 import pytest
 from fastapi.testclient import TestClient
-
 from sqlalchemy import select
 
 from attestra import config, db, services
@@ -83,7 +82,7 @@ def test_clean_e2e_ownership_no_bypass_org_reuse(fresh_db, clean_env):
         with pytest.raises(GateError, match="ownership"):
             check(s, eng1.id, a1.id, tool="zap", profile="baseline", actor="lead")
 
-        lead = create_user(
+        _lead = create_user(
             s,
             username="clean-e2e-lead",
             role="lead",

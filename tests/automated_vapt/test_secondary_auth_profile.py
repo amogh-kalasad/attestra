@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import json
+from datetime import date, timedelta
 
 import pytest
-
-from datetime import date, timedelta
 
 from attestra import config, db, services
 from attestra.automated_vapt.core import orchestrator as orch
@@ -213,7 +212,7 @@ def test_optional_form_id_parses_blank_and_numeric():
     from attestra.automated_vapt import routes
 
     assert routes._optional_form_id('', field='auth profile') is None
-    assert routes._optional_form_id(None, field='auth profile') == None
+    assert routes._optional_form_id(None, field='auth profile') is None
     assert routes._optional_form_id('4', field='secondary auth profile') == 4
     with pytest.raises(ServiceError, match='must be a profile id'):
         routes._optional_form_id('nope', field='auth profile')

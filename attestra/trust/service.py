@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from attestra import audit, config, services
-from attestra.models import Engagement, Evidence, Finding, Report, Tenant, utcnow
+from attestra.models import Engagement, Evidence, Finding, Tenant, utcnow
 from attestra.reports.report_access import get_report_row
 from attestra.trust.models import ACCESS_LEVELS, ITEM_KINDS, TrustAccessRequest, TrustCenter, TrustItem
 

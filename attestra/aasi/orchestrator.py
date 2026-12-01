@@ -10,8 +10,9 @@ from __future__ import annotations
 import threading
 import time
 import uuid
+from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import asdict, dataclass, field, replace
-from typing import Any, Callable, Mapping, MutableMapping, Protocol, Sequence
+from typing import Any, Protocol
 
 from attestra import aasi
 from attestra.aasi.evidence_gate import (
@@ -23,13 +24,13 @@ from attestra.aasi.evidence_gate import (
 from attestra.aasi.prioritize import prioritize_recommendations
 from attestra.aasi.roles import (
     AI_ADAPTER_TEST_IDS,
+    ROLE_SEQUENCE,
     AssessmentPlan,
     ContextPacket,
     EvidenceNotes,
     Hypothesis,
     JsonProvider,
     QualityReport,
-    ROLE_SEQUENCE,
     TestRecommendation,
     run_ai_security,
     run_evidence_reviewer,

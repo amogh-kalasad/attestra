@@ -11,13 +11,13 @@ import pytest
 
 from attestra.runner.authorization import AuthorizationError, AuthorizedScope
 from attestra.runner.dns_pin import PinnedTarget
+from attestra.runner.scanners import sdk
 from attestra.runner.scanners.garak import (
     GARAK_REPORT_NAME,
     GENERATOR_CONFIG_NAME,
-    GarakAdapter,
     RUN_CONFIG_NAME,
+    GarakAdapter,
 )
-from attestra.runner.scanners import sdk
 
 _METACHAR = re.compile(r"[;|&`$]|\$\(|\n|\r")
 

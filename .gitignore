@@ -145,3 +145,12 @@ celerybeat.pid
 # AASI V5.1 shared scanner runtime root (local install)
 .attestra-runtime/
 
+
+# Terraform (deploy/terraform): never commit state, plans, provider caches or real tfvars
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl.bak

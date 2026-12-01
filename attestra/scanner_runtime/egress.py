@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Mapping
+from collections.abc import Mapping
 
 from attestra.runner.authorization import AuthorizationError, validate_resolved_ips
 from attestra.runner.dns_pin import PinnedTarget

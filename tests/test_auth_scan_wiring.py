@@ -3,16 +3,15 @@ pre-scan login check, and the guarantee that secrets never reach a scanner argv.
 from __future__ import annotations
 
 import json
+import os
 import stat
 
-import os
 import pytest
 import yaml
 
 from attestra.auth_web import scan_auth
 from attestra.runner.authorization import assert_safe_cli_arg
 from attestra.runner.scanners.nuclei import NucleiAdapter
-
 
 # --------------------------------------------------------------- session material
 

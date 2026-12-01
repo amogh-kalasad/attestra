@@ -25,7 +25,7 @@ from __future__ import annotations
 import os
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from html import unescape
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
@@ -233,7 +233,7 @@ def zap_urls_for(s, run, target, asset) -> tuple[list[str], int | None]:
     from attestra.runner.scanners.zap_crawl import URLS_NAME
 
     want = _origin(root_url(target))
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    cutoff = datetime.now(UTC) - timedelta(days=days)
     this_id = getattr(run, "id", None)
     this_asset = getattr(asset, "id", None)
     q = select(ScanRun).where(ScanRun.tool == "zap", ScanRun.status == "done").order_by(ScanRun.id.desc()).limit(100)
@@ -244,7 +244,7 @@ def zap_urls_for(s, run, target, asset) -> tuple[list[str], int | None]:
         ended = zr.ended_at or zr.started_at
         if ended is not None:
             if ended.tzinfo is None:
-                ended = ended.replace(tzinfo=timezone.utc)
+                ended = ended.replace(tzinfo=UTC)
             if ended < cutoff:
                 continue
         same_asset = this_asset is not None and zr.asset_id == this_asset

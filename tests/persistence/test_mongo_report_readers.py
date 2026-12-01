@@ -70,11 +70,12 @@ def test_session_is_mongo_and_report_is_mongo_owned(signed):
 
 
 def test_report_access_scoping(signed):
+    from sqlalchemy import select
+
     from attestra import db
+    from attestra.models import Report
     from attestra.reports import render
     from attestra.reports.report_access import get_report_row, scoped_reports
-    from attestra.models import Report
-    from sqlalchemy import select
 
     with db.session() as s:
         assert get_report_row(s, signed.rid).id == signed.rid

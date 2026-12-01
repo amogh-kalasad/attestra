@@ -27,6 +27,7 @@ from typing import Any
 from attestra import config
 from attestra.runner.authorization import AuthorizedScope, authorize_target
 from attestra.runner.dns_pin import PinnedTarget
+from attestra.runner.scanners import zap_crawl
 from attestra.runner.scanners.base import (
     ScannerAdapter,
     ScannerResult,
@@ -36,7 +37,6 @@ from attestra.runner.scanners.base import (
     prepare_docker_bind_mounts,
 )
 from attestra.runner.scanners.nuclei_policy import is_active_profile
-from attestra.runner.scanners import zap_crawl
 
 ZAP_WRK = "/zap/wrk"
 # Authenticated scans: the per-scan secret dir (outside data/raw) is mounted read-only here.

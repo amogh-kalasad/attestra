@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import json
 
-from attestra.fingerprint import CAA_VARIANT, is_caa_variant
 from attestra.finding_normalize import (
     is_expect_ct_deprecated,
     normalize_cwe_for_import,
     normalize_severity_for_import,
 )
+from attestra.fingerprint import CAA_VARIANT, is_caa_variant
 from attestra.importers.base import NormalizedFinding, norm_severity, parse_cwe
 
 

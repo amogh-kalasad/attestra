@@ -6,10 +6,7 @@ import asyncio
 import concurrent.futures
 import logging
 
-from sqlalchemy import select
-
 from attestra import config, db, services
-from attestra.models import Job
 
 log = logging.getLogger(__name__)
 

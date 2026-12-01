@@ -12,13 +12,13 @@ Never accepts AASI/scanner booleans as approval. Requester cannot approve self.
 from __future__ import annotations
 
 import json
-import os
 import secrets
 import threading
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 from urllib.parse import urlsplit
 
 APPROVER_ROLES = frozenset({"lead", "admin", "super_admin"})

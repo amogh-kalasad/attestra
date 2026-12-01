@@ -135,7 +135,7 @@ class _Scalars:
 
     def one(self):
         if len(self._items) != 1:
-            from sqlalchemy.exc import NoResultFound, MultipleResultsFound
+            from sqlalchemy.exc import MultipleResultsFound, NoResultFound
 
             raise (NoResultFound if not self._items else MultipleResultsFound)("expected one row")
         return self._items[0]
@@ -306,7 +306,6 @@ def compile_where(expr, tables: set[str] | None = None) -> dict:
                 left = _col_of(inner[0])
                 dflt = _right(inner[1]) if len(inner) > 1 else None
                 v = _right(expr.right)
-                sub = compile_where(left == v if op is operators.eq else op(left, v), tables) if False else None
                 f = _field(left)
                 cond = _cmp(f, op, v)
                 if _matches_default(op, dflt, v):

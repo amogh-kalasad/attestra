@@ -7,8 +7,8 @@ import pytest
 from attestra.aasi.contracts import (
     CLAIMING_FINDING_TYPES,
     CONCLUSION_TYPES,
-    ContractError,
     Conclusion,
+    ContractError,
     Hypothesis,
     TestRecommendation,
     compute_intrusive,

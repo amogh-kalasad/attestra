@@ -5,8 +5,7 @@ from __future__ import annotations
 
 from attestra.reports.plain import strip_report_branding
 
-
-SAMPLE = """<!doctype html><html><body>
+SAMPLE = b"""<!doctype html><html><body>
 <section class="cover" id="cover">
   <table class="cover-band"><tr>
     <td><img class="cover-logo" src="data:image/png;base64,aaa" alt=""></td>
@@ -22,7 +21,7 @@ SAMPLE = """<!doctype html><html><body>
   Acme Security Ltd. qa@example.com
   QA, approval and signature are not part of this file. They are recorded separately in the Attestra sign-off record.
 </footer>
-</body></html>""".encode("utf-8")
+</body></html>"""
 
 
 def test_strip_removes_logo_brand_and_powered_by_keeps_findings():

@@ -12,18 +12,18 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import urlsplit
 
+from attestra.automated_vapt.core.response_classifier import (
+    classify_httpx,
+    classify_pair,
+    mark_blocked_if_needed,
+    samples_to_json,
+)
 from attestra.automated_vapt.testing._http import (
     clear_cookies,
     find_jwt_candidates,
     inspect_jwt_structure,
     login_response,
     observe_cookie_flags,
-)
-from attestra.automated_vapt.core.response_classifier import (
-    classify_httpx,
-    classify_pair,
-    mark_blocked_if_needed,
-    samples_to_json,
 )
 from attestra.automated_vapt.testing._session import (
     SKIP_NO_AUTH_SESSION,

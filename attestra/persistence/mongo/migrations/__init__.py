@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from pymongo.database import Database
 
@@ -210,8 +210,64 @@ def applied_revisions(db: Database) -> set[str]:
     return {doc["_id"] for doc in db[C.SCHEMA_MIGRATIONS].find({}, {"_id": 1})}
 
 
-def apply_pending(db: Database) -> list[str]:
-    done = applied_revisions(db)
+MIGRATION_LOCK_ID = "schema_migrations"
+MIGRATION_LOCK_COLLECTION = "migration_locks"
+
+
+class MigrationLockTimeout(RuntimeError):
+    pass
+
+
+def _acquire_migration_lock(db: Database, owner: str, *, lease_s: float, wait_s: float) -> None:
+    """APP-005: Mongo lease lock so API replicas, workers and the init container never migrate at once.
+
+    A crashed holder's lease expires after ``lease_s``; waiters poll until ``wait_s``.
+    """
+    import time
+
+    from pymongo.errors import DuplicateKeyError
+
+    col = db[MIGRATION_LOCK_COLLECTION]
+    deadline = time.monotonic() + wait_s
+    while True:
+        now = datetime.now(UTC)
+        try:
+            col.find_one_and_update(
+                {"_id": MIGRATION_LOCK_ID, "$or": [{"expires_at": {"$lt": now}}, {"owner": owner}]},
+                {"$set": {"owner": owner, "expires_at": now + timedelta(seconds=lease_s), "acquired_at": now}},
+                upsert=True,
+            )
+            return
+        except DuplicateKeyError:  # held by someone else and not expired
+            pass
+        if time.monotonic() >= deadline:
+            raise MigrationLockTimeout(f"another process holds the migration lock for more than {wait_s:.0f}s")
+        time.sleep(0.5)
+
+
+def _release_migration_lock(db: Database, owner: str) -> None:
+    db[MIGRATION_LOCK_COLLECTION].delete_one({"_id": MIGRATION_LOCK_ID, "owner": owner})
+
+
+def apply_pending(db: Database, *, lease_s: float | None = None, wait_s: float | None = None) -> list[str]:
+    import os
+    import socket
+    import uuid
+
+    if not set(rev for rev, _d, _f in MIGRATIONS) - applied_revisions(db):
+        return []  # fast path: nothing to do, no lock round-trip
+    owner = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+    lease = lease_s if lease_s is not None else float(os.environ.get("ATTESTRA_MIGRATION_LOCK_LEASE_S", "600"))
+    wait = wait_s if wait_s is not None else float(os.environ.get("ATTESTRA_MIGRATION_LOCK_WAIT_S", "900"))
+    _acquire_migration_lock(db, owner, lease_s=lease, wait_s=wait)
+    try:
+        return _apply_pending_locked(db)
+    finally:
+        _release_migration_lock(db, owner)
+
+
+def _apply_pending_locked(db: Database) -> list[str]:
+    done = applied_revisions(db)  # re-read under the lock: another process may have just migrated
     applied: list[str] = []
     for rev, description, fn in MIGRATIONS:
         if rev in done:

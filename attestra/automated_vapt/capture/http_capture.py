@@ -10,8 +10,8 @@ from urllib.parse import urljoin
 
 import httpx
 
-from attestra.automated_vapt.core import scope_validator
 from attestra.auth_web.scope import CrawlScope
+from attestra.automated_vapt.core import scope_validator
 from attestra.proof.pair import HttpPair
 from attestra.services import ServiceError
 

@@ -1,5 +1,9 @@
 import pytest
-from attestra.persistence.mongo import client, config as mc
+
+from attestra.persistence.mongo import client
+from attestra.persistence.mongo import config as mc
+
+
 def test_guard(monkeypatch):
     client.close_client()
     monkeypatch.setattr(mc, "MONGODB_DB", "attestra")

@@ -4,6 +4,11 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from attestra.models import Report
+
 import hashlib
 import json
 import re
@@ -16,13 +21,13 @@ from sqlalchemy.orm import Session
 
 from attestra import audit, config, importers, scoring
 from attestra.fingerprint import (
-    caa_legacy_fingerprints,
     AFFECTED_URLS_CAP,
     GROUPED_TOOLS,
     affected_entry,
+    caa_legacy_fingerprints,
     canonicalize_for_merge,
-    group_kwargs,
     fingerprint,
+    group_kwargs,
     is_caa_variant,
     is_cert_expiry_variant,
     normalize_title,
@@ -1990,7 +1995,6 @@ def enrich(s: Session, *, kev_json: bytes | None = None, epss_csv: bytes | None 
 def list_passed_checks(s: Session, engagement_id: int) -> list[dict]:
     """C5: merged pass/fail/skipped check rows from scan runs and imports."""
     from attestra.checks import FAILED, PASSED, SKIPPED, load_checks_json, merge_check_lists
-
     from attestra.persistence.mongo.read_models import view_all
 
     lists: list[list[dict]] = []

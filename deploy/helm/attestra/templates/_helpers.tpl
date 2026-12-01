@@ -11,7 +11,30 @@ app.kubernetes.io/name: {{ include "attestra.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- define "attestra.secretName" -}}{{ default (printf "%s-secrets" (include "attestra.fullname" .)) .Values.existingSecret }}{{- end -}}
-{{- define "attestra.image" -}}{{ .Values.image.repository }}:{{ .Values.image.tag }}{{- end -}}
+{{- define "attestra.image" -}}
+{{- $tag := .Values.image.tag | default .Chart.AppVersion -}}
+{{- if .Values.image.digest -}}
+{{ .Values.image.repository }}@{{ .Values.image.digest }}
+{{- else -}}
+{{- if and (has (.Values.appEnv | default "production") (list "staging" "production")) (has $tag (list "dev" "latest")) -}}
+{{- fail (printf "image.tag %q is mutable; use the commit-SHA tag or image.digest for staging/production" $tag) -}}
+{{- end -}}
+{{ .Values.image.repository }}:{{ $tag }}
+{{- end -}}
+{{- end -}}
+{{- /* DATA-003: with a ReadWriteOnce data volume every pod that mounts it must share one node. */ -}}
+{{- define "attestra.dataAffinity" -}}
+{{- if and .Values.persistence.enabled (eq .Values.persistence.accessMode "ReadWriteOnce") }}
+affinity:
+  podAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - topologyKey: kubernetes.io/hostname
+        labelSelector:
+          matchLabels:
+            {{- include "attestra.selector" . | nindent 12 }}
+            app.kubernetes.io/component: api
+{{- end }}
+{{- end -}}
 {{- define "attestra.env" -}}
 - name: ATTESTRA_DATA_DIR
   value: /data
@@ -27,6 +50,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
       name: {{ include "attestra.secretName" . }}
       key: ATTESTRA_REPORT_SIGNING_KEY
       optional: {{ not (has (.Values.appEnv | default "production") (list "staging" "production")) }}
+- name: ATTESTRA_CREDENTIAL_FERNET_KEY
+  valueFrom: { secretKeyRef: { name: {{ include "attestra.secretName" . }}, key: ATTESTRA_CREDENTIAL_FERNET_KEY, optional: true } }
 {{- with .Values.secrets.previousReportPublicKeys }}
 - { name: ATTESTRA_REPORT_SIGNING_PREVIOUS_PUBLIC_KEYS, value: {{ . | quote }} }
 {{- end }}

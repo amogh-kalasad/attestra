@@ -67,7 +67,7 @@ _LOGIN_TOKEN_FIELDS = (
 )
 
 
-def _config_with_login_token_fields(body: "ProfileCreateIn") -> dict | None:
+def _config_with_login_token_fields(body: ProfileCreateIn) -> dict | None:
     cfg = dict(body.config or {}) if body.config is not None else None
     for key in _LOGIN_TOKEN_FIELDS:
         val = getattr(body, key, None)

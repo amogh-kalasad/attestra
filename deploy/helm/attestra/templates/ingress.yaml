@@ -1,0 +1,24 @@
+{{- if .Values.ingress.enabled }}
+# AWS-001: ALB via the AWS Load Balancer Controller. TLS terminates at the ALB (ACM certificate);
+# the ALB forwards X-Forwarded-For/-Proto, trusted only from api.forwardedAllowIps.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "attestra.fullname" . }}
+  labels: {{- include "attestra.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - host: {{ required "ingress.host is required when ingress.enabled" .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "attestra.fullname" . }}
+                port: { name: http }
+{{- end }}

@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from types import SimpleNamespace
-
-import pytest
 
 from attestra.automated_vapt.capture import write_body_capture as wbc
 from attestra.automated_vapt.core import body_mutation as bm

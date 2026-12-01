@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from attestra import config
-from attestra.models import Engagement, Report, ScanRun
+from attestra.models import Engagement, ScanRun
 from attestra.reports import signing
 from attestra.reports.render import verify_report
 from attestra.verify.qr_svg import qr_svg

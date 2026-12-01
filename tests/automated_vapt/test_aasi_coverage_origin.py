@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from attestra.automated_vapt.core import run_validity as rv
 from attestra.automated_vapt.coverage.ledger import (
     ORIGIN_AASI,
     ORIGIN_CATALOGUE,
@@ -12,7 +13,6 @@ from attestra.automated_vapt.coverage.ledger import (
     normalize_coverage_category,
     normalize_origin,
 )
-from attestra.automated_vapt.core import run_validity as rv
 
 
 # @lat: [[tests#AASI Phase 2 coverage origin#Origin defaults to catalogue]]

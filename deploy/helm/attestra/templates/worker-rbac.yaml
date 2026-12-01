@@ -4,13 +4,7 @@
 {{- end }}
 # Scanner runtime (APP-001): the worker launches one Job per scan instead of using a Docker
 # socket. Least privilege: namespaced, only the verbs the launcher uses, worker pod only.
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ include "attestra.fullname" . }}-worker
-  labels: {{- include "attestra.labels" . | nindent 4 }}
-automountServiceAccountToken: false
----
+# The worker ServiceAccount itself is in serviceaccounts.yaml.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

@@ -1,15 +1,41 @@
+# The image only needs: pyproject.toml, README.md, requirements.lock, attestra/ (see Dockerfile).
 .git
 .github
 .cursor
 .ruff_cache
+.pytest_cache
+.mypy_cache
 .venv
+venv
+.attestra-runtime
 **/__pycache__
 **/*.pyc
 **/.DS_Store
+# DOCKER-006: editor/patch backups (*.bak, *.bak_<tag>) never enter the build context.
 **/*.bak
+**/*.bak_*
+**/*.orig
+**/*.tmp
+**/*~
 *.egg-info
+# Secrets and local configuration
+.env
+.env.*
+**/*.pem
+**/*.key
+# Local data, logs and outputs
 data
+runtime
+reports
+*.log
+water_video
+# Not needed at runtime
 tests
 docs
 lat.md
 deploy
+scripts
+integrations
+migrations
+policy
+docker

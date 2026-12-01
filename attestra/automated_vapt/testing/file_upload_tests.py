@@ -24,7 +24,6 @@ from attestra.automated_vapt.testing._http import absolute, clear_cookies, login
 from attestra.automated_vapt.testing._session import (
     SKIP_NO_AUTH_SESSION,
     is_lab_client,
-    request_auth,
     resolve_mode,
     skip_result,
 )

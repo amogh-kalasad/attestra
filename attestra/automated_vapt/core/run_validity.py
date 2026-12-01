@@ -28,13 +28,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from attestra.automated_vapt.core.response_classifier import (
+    USABLE_CLASSES,
     Classification,
     ResponseClass,
-    USABLE_CLASSES,
 )
 
 VERSION = "rv1"
@@ -161,7 +161,7 @@ class CaseValidity:
         }
 
     @classmethod
-    def from_result(cls, test_id: str, result: Mapping[str, Any] | None, *, auth_lost: bool = False) -> "CaseValidity":
+    def from_result(cls, test_id: str, result: Mapping[str, Any] | None, *, auth_lost: bool = False) -> CaseValidity:
         """Build from a module result dict carrying ``validity_samples``."""
         cv = cls(test_id=test_id)
         cv.extend((result or {}).get("validity_samples") or ())
@@ -199,10 +199,10 @@ class RunValidity:
 
 
 def _iso(now: datetime | None) -> str:
-    ts = now or datetime.now(timezone.utc)
+    ts = now or datetime.now(UTC)
     if ts.tzinfo is None:
-        ts = ts.replace(tzinfo=timezone.utc)
-    return ts.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        ts = ts.replace(tzinfo=UTC)
+    return ts.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def aggregate_run(

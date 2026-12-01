@@ -14,7 +14,10 @@ spec:
       labels: {{- include "attestra.selector" . | nindent 8 }}
         app.kubernetes.io/component: api
     spec:
+      serviceAccountName: {{ include "attestra.fullname" . }}-api
       automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 40
+      {{- include "attestra.dataAffinity" . | nindent 6 }}
       securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
       initContainers:
         - name: migrate
@@ -22,6 +25,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["attestra", "init"]
           env: {{- include "attestra.env" . | nindent 12 }}
+          resources: {{- toYaml .Values.api.migrateResources | nindent 12 }}
           securityContext: {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           volumeMounts:
             - { name: data, mountPath: /data }
@@ -33,15 +37,26 @@ spec:
           command: ["attestra", "serve", "--host", "0.0.0.0", "--port", "{{ .Values.api.port }}"]
           ports:
             - { name: http, containerPort: {{ .Values.api.port }} }
-          env: {{- include "attestra.env" . | nindent 12 }}
+          env:
+            {{- include "attestra.env" . | nindent 12 }}
+            {{- with .Values.api.forwardedAllowIps }}
+            - { name: ATTESTRA_FORWARDED_ALLOW_IPS, value: {{ . | quote }} }
+            {{- end }}
+          # OBS-001: readiness = MongoDB reachable (/api/ready); liveness = process answers.
+          startupProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 5
+            failureThreshold: 24
           readinessProbe:
-            tcpSocket: { port: http }
-            initialDelaySeconds: 5
+            httpGet: { path: /api/ready, port: http }
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
           livenessProbe:
-            tcpSocket: { port: http }
-            initialDelaySeconds: 20
+            httpGet: { path: /api/health, port: http }
             periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
           resources: {{- toYaml .Values.api.resources | nindent 12 }}
           securityContext: {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           volumeMounts:

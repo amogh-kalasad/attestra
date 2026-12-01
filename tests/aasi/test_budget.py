@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from attestra.aasi.budget import Budget, BudgetExceeded
 from attestra import config
+from attestra.aasi.budget import Budget, BudgetExceeded
 
 
 def test_budget_defaults_match_config():

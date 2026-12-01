@@ -185,7 +185,6 @@ def test_bad_config_rejected():
 def test_http_post_includes_error_body(monkeypatch):
     """Provider HTTP failures must surface the upstream body, not only the status line."""
     import io
-
     import urllib.error
 
     from attestra.ai_providers import AIProviderError, _http_post

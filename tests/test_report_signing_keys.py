@@ -98,6 +98,7 @@ def test_runtime_config_blocks_startup_without_key(data_dir, monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("ATTESTRA_API_KEY_PEPPER", "prod-pepper-not-default")
     monkeypatch.setenv("ATTESTRA_SESSION_SECRET", "prod-session-not-default")
+    monkeypatch.setenv("ATTESTRA_MONGODB_URI", "mongodb://db.internal:27017/?replicaSet=rs0")
     with pytest.raises(cfg.ConfigurationError, match="signing key"):
         cfg.validate_runtime_config()
     pem, _ = signing.generate_private_key_pem()

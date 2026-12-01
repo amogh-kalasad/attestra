@@ -27,8 +27,9 @@ import os
 import re
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from attestra.auth_web import extra_cookies as xc
 from attestra.auth_web import extra_headers as xh
