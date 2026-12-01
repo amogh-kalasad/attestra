@@ -558,6 +558,53 @@ Organizations get **Basic** (read-only) access when they register. Paid plans un
 - `SUBSCRIPTION_SERVICE` still controls test-run **credits** only. Feature entitlements are controlled separately (`ATTESTRA_SUBSCRIPTIONS_ENABLED`, on by default).
 - Reconciliation runs through `attestra billing reconcile` or the maintenance tick.
 
+### How it works (plain language)
+
+Think of it like a gym membership:
+
+- **Plans** are the packages on the wall (Starter, Professional, and so on).
+- **A company's subscription** is which package that company actually has.
+- **Draft** means the package is still being written; customers cannot buy it yet.
+- **Publish** is the approval step that puts the package on sale.
+
+People do not buy plans. **Companies (organizations) do.** Everyone in that company gets the same access.
+
+```mermaid
+flowchart TB
+  subgraph catalogue [1. What you sell]
+    A1[Admin opens Plans] --> A2[Create or edit a draft<br/>name, price, features, Stripe price id]
+    A2 --> A3{Ready to sell?}
+    A3 -->|No| A4[Stay as Draft] --> A2
+    A3 -->|Yes| A5[Publish] --> A6[Plan appears on Pricing]
+  end
+
+  subgraph assign [2. How a company gets a plan]
+    B1[Company lead opens Pricing] --> B2[Chooses monthly or yearly]
+    B2 --> B3[Pays on Stripe]
+    B3 --> B4[Stripe confirms payment]
+    B4 --> B5[Company subscription is saved]
+    C1[Or admin grants a published plan<br/>for pilots or offline contracts] --> B5
+  end
+
+  subgraph use [3. Day to day]
+    D1[Someone tries a protected action<br/>e.g. start a scan] --> D2{Does this company<br/>have that feature?}
+    D2 -->|Yes| D3[Allowed]
+    D2 -->|No| D4[Blocked — upgrade or Basic only]
+  end
+
+  A6 --> B1
+  A6 --> C1
+  B5 --> D1
+```
+
+**Admin path.** Create or edit a plan at `/admin/plans` / `/admin/plans/new`. Save as draft until pricing and Stripe ids are ready, then **Publish**. Editing a published plan opens a new draft version; existing subscribers keep their old terms until they change plan.
+
+**Customer path.** Compare plans at `/pricing`, pay on Stripe-hosted Checkout, then manage the subscription at `/account/subscription`. Features unlock only after a verified Stripe webhook (returning from Checkout alone is not proof of payment).
+
+**Admin grant path.** On `/admin/tenants/{id}/subscription`, an admin can grant a published plan with a reason (pilots, offline contracts). That creates a real subscription record and does **not** invent a payment or invoice.
+
+**What is stored (MongoDB).** Plans live in `subscription_plans` (each document is one version: draft, published, superseded, or archived). Each organization has one row in `subscriptions` pointing at a specific `(plan_id, version)`. Supporting collections hold Stripe customer links (`billing_accounts`), webhook messages (`billing_events`), open checkouts (`checkout_sessions`), change history (`subscription_history`), and billing emails waiting to send (`notification_outbox`).
+
 Settings are listed in `.env.example`. Full documentation is in `docs/subscriptions/`:
 
 - `SUBSCRIPTION_ARCHITECTURE.md`
