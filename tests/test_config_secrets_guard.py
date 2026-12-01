@@ -33,6 +33,10 @@ def test_custom_secrets_accepted_in_production(clean_env):
     clean_env.setenv("ATTESTRA_API_KEY_PEPPER", "x" * 40)
     clean_env.setenv("ATTESTRA_SESSION_SECRET", "y" * 40)
     clean_env.setenv("ATTESTRA_MONGODB_URI", "mongodb://db.internal:27017/?replicaSet=rs0")
+    from attestra.reports import signing
+
+    pem, _ = signing.generate_private_key_pem()  # production requires a durable signing key
+    clean_env.setenv("ATTESTRA_REPORT_SIGNING_KEY", pem)
     config.validate_runtime_config()
 
 

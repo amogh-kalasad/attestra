@@ -97,10 +97,7 @@ jobs:
           set +e
           pytest -q -n auto -p no:cacheprovider -rfE --tb=short --junitxml=pytest-report.xml 2>&1 | tee pytest.log
           rc=${PIPESTATUS[0]}
-          # Failing test ids become public annotations (job logs require a login to read).
-          grep -E '^(FAILED|ERROR) ' pytest.log | head -40 | while IFS= read -r line; do
-            echo "::error title=pytest::${line:0:400}"
-          done
+          bash scripts/ci_report_failures.sh pytest.log
           exit $rc
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
