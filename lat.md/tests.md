@@ -4740,6 +4740,10 @@ In staging/production with no configured key, startup validation fails, signing 
 
 Exporting the legacy file key into the secret keeps old signatures valid; after rotation, listing the retired public key restores verification.
 
+### First-use key creation is race-free
+
+Many threads signing at once on an empty data directory all end up using one key file, with no errors and no leftover temp files.
+
 ## Kubernetes scanner runtime
 
 Scanners run as Kubernetes Jobs against a fake API server (`tests/test_k8s_scanner_runtime.py`).

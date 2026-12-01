@@ -96,6 +96,32 @@ def _load_private_key(text: str):
     return key
 
 
+def _create_once(path: Path, data: bytes, mode: int) -> None:
+    """Create ``path`` with ``data`` unless it already exists; safe across threads and processes.
+
+    The content is written to a private temp file and hard-linked into place: the link is atomic
+    and fails if another thread/process got there first, so a reader never sees a partial key and
+    two writers never overwrite each other's (read-only) key file.
+    """
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(6)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            return  # someone else created it first: use theirs
+    finally:
+        # Remove the temp name BEFORE restricting the mode: both names share one inode, and a
+        # read-only inode cannot be unlinked on Windows.
+        tmp.unlink(missing_ok=True)
+    try:
+        path.chmod(mode)
+    except OSError:
+        pass
+
+
 def _hmac_key() -> bytes:
     configured = _secret_value("report_signing_hmac_key", "ATTESTRA_REPORT_SIGNING_HMAC_KEY")
     if configured:
@@ -111,8 +137,7 @@ def _hmac_key() -> bytes:
                 "no HMAC signing key configured; set ATTESTRA_REPORT_SIGNING_HMAC_KEY "
                 "(or ATTESTRA_REPORT_SIGNING_ALLOW_FILE_KEY=1 on a durable shared volume)"
             )
-        path.write_text(secrets.token_hex(32), encoding="utf-8")
-        path.chmod(0o400)
+        _create_once(path, secrets.token_hex(32).encode("ascii"), 0o400)
     return bytes.fromhex(path.read_text(encoding="utf-8").strip())
 
 
@@ -157,16 +182,18 @@ def _ensure_ed25519():
             "container filesystem would invalidate every signature when the container is replaced"
         )
     key = Ed25519PrivateKey.generate()
-    priv_path.write_bytes(
+    _create_once(
+        priv_path,
         key.private_bytes(
             encoding=serialization.Encoding.PEM,
             format=serialization.PrivateFormat.PKCS8,
             encryption_algorithm=serialization.NoEncryption(),
-        )
+        ),
+        0o400,
     )
-    priv_path.chmod(0o400)
-    pub_path.write_text(_raw_public_b64(key), encoding="utf-8")
-    pub_path.chmod(0o444)
+    # Whoever created the file first wins; every caller then uses that one key.
+    key = serialization.load_pem_private_key(priv_path.read_bytes(), password=None)
+    _create_once(pub_path, _raw_public_b64(key).encode("ascii"), 0o444)
     return key
 
 

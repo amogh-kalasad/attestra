@@ -144,3 +144,27 @@ def test_cli_generate_outputs_loadable_key(capsys, data_dir, monkeypatch):
     assert "BEGIN PRIVATE KEY" in pem
     monkeypatch.setenv("ATTESTRA_REPORT_SIGNING_KEY", pem)
     assert signing.verify("9a" * 32, signing.sign("9a" * 32))
+
+
+# @lat: [[tests#Report signing keys#First-use key creation is race-free]]
+def test_first_use_key_creation_is_race_free(data_dir):
+    import threading
+
+    sigs: dict[int, str] = {}
+    errors: list[Exception] = []
+    start = threading.Barrier(8)
+
+    def worker(i):
+        try:
+            start.wait()
+            sigs[i] = signing.sign("ab" * 32)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+    [t.start() for t in threads]
+    [t.join(30) for t in threads]
+    assert not errors, errors
+    # One key won: every signature verifies against the single key on disk, and no temp files linger.
+    assert all(signing.verify("ab" * 32, s) for s in sigs.values())
+    assert sorted(p.name for p in (data_dir / "keys").iterdir()) == ["signing.pub", "signing_ed25519.pem"]

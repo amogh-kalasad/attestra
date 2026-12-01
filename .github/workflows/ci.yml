@@ -36,9 +36,11 @@ jobs:
       - name: Start MongoDB replica set
         run: |
           set -euo pipefail
+          # Cache cap: parallel test workers plus an uncapped WiredTiger cache exhausted memory
+          # (mongod "out of memory" crash on the runner).
           docker run -d --name mongo \
             -p 27017:27017 \
-            "$MONGO_IMAGE" --replSet rs0 --bind_ip_all
+            "$MONGO_IMAGE" --replSet rs0 --bind_ip_all --wiredTigerCacheSizeGB 1 --oplogSize 128
           echo "Waiting for mongod..."
           for i in $(seq 1 60); do
             if docker exec mongo mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' 2>/dev/null | grep -q 1; then
@@ -95,7 +97,7 @@ jobs:
       - name: Pytest
         run: |
           set +e
-          pytest -q -n auto -p no:cacheprovider -rfE --tb=short --junitxml=pytest-report.xml 2>&1 | tee pytest.log
+          pytest -q -n 3 -p no:cacheprovider -rfE --tb=short --junitxml=pytest-report.xml 2>&1 | tee pytest.log
           rc=${PIPESTATUS[0]}
           bash scripts/ci_report_failures.sh pytest.log
           exit $rc
@@ -138,7 +140,7 @@ jobs:
         run: |
           set -euo pipefail
           docker network create smoke
-          docker run -d --name mongo --network smoke "$MONGO_IMAGE" --replSet rs0 --bind_ip_all
+          docker run -d --name mongo --network smoke "$MONGO_IMAGE" --replSet rs0 --bind_ip_all --wiredTigerCacheSizeGB 1
           for i in $(seq 1 60); do docker exec mongo mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' 2>/dev/null | grep -q 1 && break; sleep 1; done
           docker exec mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"mongo:27017"}]})'
           for i in $(seq 1 60); do docker exec mongo mongosh --quiet --eval 'rs.isMaster().ismaster' | grep -q true && break; sleep 1; done
