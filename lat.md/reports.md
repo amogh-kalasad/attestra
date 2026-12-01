@@ -115,7 +115,13 @@ False-close guard for remediation verification.
 
 Ed25519 signatures verifiable with the published public key; HMAC still accepted.
 
-[[attestra/reports/signing.py#sign]] prefers Ed25519 (`data/keys/signing.pub`); falls back to HMAC. [[attestra/reports/signing.py#verify]] accepts both. Algorithm stored on [[attestra/models.py#Report]].
+[[attestra/reports/signing.py#sign]] prefers Ed25519; falls back to HMAC. [[attestra/reports/signing.py#verify]] accepts both, trying the current public key and any retired keys in `ATTESTRA_REPORT_SIGNING_PREVIOUS_PUBLIC_KEYS`. Algorithm stored on [[attestra/models.py#Report]].
+
+### Signing key source
+
+The private key comes from a durable secret, so signatures survive container replacement and are identical across replicas.
+
+Order: `ATTESTRA_REPORT_SIGNING_KEY` / `ATTESTRA_REPORT_SIGNING_KEY_FILE` (Ed25519 PKCS#8 PEM or base64 seed, via [[attestra/secret_store.py#get_secret]], never written to disk); then legacy files under `DATA_DIR/keys`; then first-use generation, which [[attestra/reports/signing.py#_file_keys_allowed]] permits only outside staging/production or with `ATTESTRA_REPORT_SIGNING_ALLOW_FILE_KEY=1`. [[attestra/reports/signing.py#validate_configured]] runs from [[attestra/config.py#validate_runtime_config]], so API and worker refuse to start in production without a key. `attestra signing-key generate|show-public|export-file-key` ([[attestra/cli.py#cmd_signing_generate]], [[attestra/cli.py#cmd_signing_export]]) provision a key or migrate an existing file key unchanged. The Helm chart requires `secrets.reportSigningKey` when `appEnv` is staging/production.
 
 ## Exports
 

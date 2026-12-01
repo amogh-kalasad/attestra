@@ -761,6 +761,30 @@ def cmd_worker(args) -> None:
     print("worker stopped")
 
 
+def cmd_signing_generate(args) -> None:
+    from attestra.reports import signing
+
+    pem, pub = signing.generate_private_key_pem()
+    print("# Store this PEM as ATTESTRA_REPORT_SIGNING_KEY in your secret manager. It is not saved anywhere.",
+          file=sys.stderr)
+    print(f"# Public key (base64 raw Ed25519): {pub}", file=sys.stderr)
+    print(pem, end="")
+
+
+def cmd_signing_show_public(args) -> None:
+    from attestra.reports import signing
+
+    print(f"source={signing.key_source()} public_key={signing.public_key_b64() or ''}")
+
+
+def cmd_signing_export(args) -> None:
+    from attestra.reports import signing
+
+    print("# Existing file key. Store it as ATTESTRA_REPORT_SIGNING_KEY so already-signed reports keep "
+          "verifying, then remove the file.", file=sys.stderr)
+    print(signing.export_file_key_pem(), end="")
+
+
 def cmd_billing_reconcile(args) -> None:
     import json as _json
 
@@ -1010,6 +1034,15 @@ def main(argv: list[str] | None = None) -> None:
     sps.add_argument("--mongo-uri", default=None)
     sps.add_argument("--mongo-db", default=None)
     sps.set_defaults(fn=cmd_mongo_migrate_status)
+
+    sp = sub.add_parser("signing-key", help="report signing key provisioning (Ed25519)")
+    ssub = sp.add_subparsers(dest="signing_cmd", required=True)
+    ssub.add_parser("generate", help="print a new Ed25519 private key (PEM) to store in your secret manager"
+                    ).set_defaults(fn=cmd_signing_generate)
+    ssub.add_parser("show-public", help="print the public key currently used to sign reports"
+                    ).set_defaults(fn=cmd_signing_show_public)
+    ssub.add_parser("export-file-key", help="print the existing DATA_DIR key so it can move into a secret unchanged"
+                    ).set_defaults(fn=cmd_signing_export)
 
     sp = sub.add_parser("billing", help="subscription billing operations (reconcile, notifications, status)")
     bsub = sp.add_subparsers(dest="billing_cmd", required=True)

@@ -1,0 +1,46 @@
+{{- if and .Values.worker.enabled (eq .Values.scanner.runtime "kubernetes") }}
+{{- if not .Values.persistence.enabled }}
+{{- fail "scanner.runtime=kubernetes needs persistence.enabled=true: scanner Jobs share the data volume with the worker" }}
+{{- end }}
+# Scanner runtime (APP-001): the worker launches one Job per scan instead of using a Docker
+# socket. Least privilege: namespaced, only the verbs the launcher uses, worker pod only.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "attestra.fullname" . }}-worker
+  labels: {{- include "attestra.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "attestra.fullname" . }}-scanner-launcher
+  labels: {{- include "attestra.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["create", "get", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "attestra.fullname" . }}-scanner-launcher
+  labels: {{- include "attestra.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "attestra.fullname" . }}-scanner-launcher
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "attestra.fullname" . }}-worker
+    namespace: {{ .Release.Namespace }}
+{{- end }}

@@ -19,6 +19,17 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   valueFrom: { secretKeyRef: { name: {{ include "attestra.secretName" . }}, key: ATTESTRA_API_KEY_PEPPER } }
 - name: ATTESTRA_SESSION_SECRET
   valueFrom: { secretKeyRef: { name: {{ include "attestra.secretName" . }}, key: ATTESTRA_SESSION_SECRET } }
+- { name: APP_ENV, value: {{ .Values.appEnv | default "production" | quote }} }
+{{- /* Report signing key: mandatory (fail closed) in staging/production, optional otherwise. */}}
+- name: ATTESTRA_REPORT_SIGNING_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "attestra.secretName" . }}
+      key: ATTESTRA_REPORT_SIGNING_KEY
+      optional: {{ not (has (.Values.appEnv | default "production") (list "staging" "production")) }}
+{{- with .Values.secrets.previousReportPublicKeys }}
+- { name: ATTESTRA_REPORT_SIGNING_PREVIOUS_PUBLIC_KEYS, value: {{ . | quote }} }
+{{- end }}
 - { name: ATTESTRA_PERSISTENCE, value: {{ .Values.persistenceBackend | default "mongo" | quote }} }
 - { name: ATTESTRA_STORAGE, value: {{ .Values.storageBackend | default "mongo" | quote }} }
 - { name: ATTESTRA_MONGODB_DB, value: {{ .Values.mongodbDb | default "attestra" | quote }} }

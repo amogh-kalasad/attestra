@@ -35,12 +35,25 @@ mongodbUri: ""
 mongodbDb: attestra
 persistenceBackend: mongo   # mongo (default) | sql (legacy)
 storageBackend: mongo       # mongo GridFS | local | s3
-# Use an existing Secret with keys ATTESTRA_API_KEY_PEPPER, ATTESTRA_SESSION_SECRET
-# (and optionally ATTESTRA_DATABASE_URL / ATTESTRA_MONGODB_URI). If empty, the chart creates one from `secrets`.
+# APP_ENV for API + worker. staging/production turn on the fail-closed guards: built-in dev
+# secrets are refused and a durable report signing key is mandatory. Use "development" only
+# for throwaway clusters.
+appEnv: production
+
+# Use an existing Secret with keys ATTESTRA_API_KEY_PEPPER, ATTESTRA_SESSION_SECRET,
+# ATTESTRA_REPORT_SIGNING_KEY (and optionally ATTESTRA_DATABASE_URL / ATTESTRA_MONGODB_URI).
+# Sync it from AWS Secrets Manager with External Secrets / the Secrets Store CSI driver.
+# If empty, the chart creates one from `secrets`.
 existingSecret: ""
 secrets:
   apiKeyPepper: ""     # REQUIRED in production; install fails if empty and no existingSecret
   sessionSecret: ""
+  # Ed25519 private key (PKCS#8 PEM or base64 seed) used to sign reports. REQUIRED when appEnv is
+  # staging/production. Create with `attestra signing-key generate`; when migrating an existing
+  # install use `attestra signing-key export-file-key` so old reports keep verifying.
+  reportSigningKey: ""
+  # Base64 raw public keys of retired signing keys (comma-separated) so older reports still verify.
+  previousReportPublicKeys: ""
 
 env: {}   # extra ATTESTRA_* env vars
 
@@ -75,10 +88,28 @@ persistence:
 networkPolicy:
   # Default-deny for the app namespace pods; API ingress only on its port.
   enabled: true
-  # CIDRs the API/worker may reach (e.g. Postgres, Keycloak, Vault). DNS is always allowed.
+  # CIDRs the API/worker may reach (MongoDB, SMTP, Keycloak, Vault, ...). DNS is always allowed.
   appEgressCIDRs: []
+  # Kubernetes API server endpoint CIDRs (EKS: the cluster endpoint ENIs / private endpoint
+  # subnets). The worker needs them to launch scanner Jobs when scanner.runtime=kubernetes.
+  kubeApiCIDRs: []
+  kubeApiPorts: [443]
 
 scanner:
+  # How the worker runs container-image scanners (ZAP, Nuclei, testssl, Naabu, ...):
+  #   kubernetes  one Job per scan via the Kubernetes API (worker ServiceAccount + Role; no
+  #               Docker socket). Each Job gets egress only to the gate-pinned target IP.
+  #   docker      local Docker engine; Compose/dev only — never mount a Docker socket in a cluster.
+  runtime: kubernetes
+  # Per-scan NetworkPolicy restricting scanner egress to the pinned target IP(s).
+  networkPolicy: true
+  # Digest-pinned scanner images (required for the tools you use). Same values as
+  # docker/scanner-digests.env, e.g. zap: ghcr.io/zaproxy/zaproxy@sha256:...
+  images:
+    zap: ""
+    nuclei: ""
+    testssl: ""
+    naabu: ""
   # Example scanner Job + its NetworkPolicy. Normally the worker creates one Job per
   # scan; this renders a single example so the policy shape can be reviewed and smoke-tested.
   exampleJob:

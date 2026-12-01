@@ -2,7 +2,7 @@
 
 Organization-owned SaaS subscriptions: plan catalogue, feature entitlements, usage/quotas on the existing credit ledger, Stripe Billing, verified webhooks, reconciliation, and administration.
 
-Subscriptions belong to the organization (tenant), never to a user. Every member is governed by the organization's entitlements while RBAC still decides what each person may do. Package entry: [[attestra/subscriptions/__init__.py]]. A plain-language overview (draft → publish → per-organization subscription → day-to-day checks) lives in [[README.md]] under "Subscriptions, pricing, and billing". Operator docs live in `docs/subscriptions/`.
+Subscriptions belong to the organization (tenant), never to a user. Every member is governed by the organization's entitlements while RBAC still decides what each person may do. Package entry: [[attestra/subscriptions/__init__.py]]. A plain-language overview (draft → publish → per-organization subscription → day-to-day checks) lives in `README.md` under "Subscriptions, pricing, and billing". Operator docs live in `docs/subscriptions/`.
 
 ## Access-control layers
 

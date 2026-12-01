@@ -25,4 +25,15 @@ spec:
     - to:
         - ipBlock: { cidr: {{ . }} }
     {{- end }}
+    {{- if and (eq .Values.scanner.runtime "kubernetes") .Values.networkPolicy.kubeApiCIDRs }}
+    # Worker -> Kubernetes API (scanner Job launcher).
+    - to:
+        {{- range .Values.networkPolicy.kubeApiCIDRs }}
+        - ipBlock: { cidr: {{ . }} }
+        {{- end }}
+      ports:
+        {{- range .Values.networkPolicy.kubeApiPorts }}
+        - { protocol: TCP, port: {{ . }} }
+        {{- end }}
+    {{- end }}
 {{- end }}

@@ -121,6 +121,12 @@ Passive Google Safe Browsing v4 reputation lookup for in-scope target URLs.
 [[attestra/runner/scanners/testssl.py#_flags]] for `profile=baseline` runs config checks only (`-p -S -P -f -H`) and never passes `-U` / `--vulnerable`. Non-baseline keeps the default full run (includes vulnerability checks).
 
 
+## Kubernetes scanner runtime
+
+On container platforms the worker runs each scanner as a Kubernetes Job instead of `docker run` (no Docker socket).
+
+`ATTESTRA_SCANNER_RUNTIME=kubernetes` ([[attestra/runner/k8s_jobs.py#enabled]]) makes [[attestra/runner/scanners/base.py#docker_available]] check in-cluster configuration, [[attestra/runner/scanners/base.py#run_process]] hand `docker run` argv to [[attestra/runner/k8s_jobs.py#run_docker_argv]], and [[attestra/runner/scanners/base.py#stop_container]] delete the Job, so every adapter works unchanged. [[attestra/runner/k8s_jobs.py#parse_docker_argv]] accepts only the flags Attestra emits (`--name`, `--add-host`, `-v`, `-e`, `--entrypoint`, `--shm-size`, `no-new-privileges`) and refuses others, non-digest images, and mounts outside `DATA_DIR`. [[attestra/runner/k8s_jobs.py#job_manifest]] maps mounts to `subPath`s of the shared data PVC, `--add-host` to `hostAliases`, and sets no service-account token, dropped capabilities, RuntimeDefault seccomp, CPU/memory limits, `activeDeadlineSeconds`, a TTL, and `nodeName` for RWO volumes. [[attestra/runner/k8s_jobs.py#network_policy_manifest]] limits egress to the gate-pinned IPs. Pod logs become stdout and the container exit code the return code; fatal image-pull states fail fast; Job and policy are deleted on completion, timeout, and cancel. The Helm chart defaults to this runtime with a worker-only ServiceAccount and a namespaced Role (`templates/worker-rbac.yaml`).
+
 ## ZAP authentication
 
 OWASP ZAP scanner adapter and authenticated context wiring for Docker-based baseline/full scans.

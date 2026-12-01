@@ -16,14 +16,46 @@ spec:
       labels: {{- include "attestra.selector" . | nindent 8 }}
         app.kubernetes.io/component: worker
     spec:
+      {{- if eq .Values.scanner.runtime "kubernetes" }}
+      # Only the worker gets an API token: it launches scanner Jobs (see worker-rbac.yaml).
+      serviceAccountName: {{ include "attestra.fullname" . }}-worker
+      automountServiceAccountToken: true
+      {{- else }}
       automountServiceAccountToken: false
+      {{- end }}
       securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
         - name: worker
           image: {{ include "attestra.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["attestra", "worker", "--poll", "{{ .Values.worker.pollSeconds }}"]
-          env: {{- include "attestra.env" . | nindent 12 }}
+          env:
+            {{- include "attestra.env" . | nindent 12 }}
+            {{- if eq .Values.scanner.runtime "kubernetes" }}
+            - { name: ATTESTRA_SCANNER_RUNTIME, value: kubernetes }
+            - { name: ATTESTRA_K8S_DATA_PVC, value: {{ printf "%s-data" (include "attestra.fullname" .) | quote }} }
+            - { name: ATTESTRA_K8S_INSTANCE, value: {{ .Release.Name | quote }} }
+            - name: ATTESTRA_K8S_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            {{- if eq .Values.persistence.accessMode "ReadWriteOnce" }}
+            # RWO data volume: scanner pods must run on the worker's node to mount it.
+            - name: ATTESTRA_K8S_SCANNER_NODE
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+            {{- end }}
+            # Scanner mounts must live on the shared data volume (never the pod's /tmp).
+            - { name: ATTESTRA_AUTH_SECRET_DIR, value: /data/auth-secrets }
+            - { name: ATTESTRA_K8S_SCANNER_CPU_LIMIT, value: {{ .Values.scanner.resources.limits.cpu | quote }} }
+            - { name: ATTESTRA_K8S_SCANNER_MEMORY_LIMIT, value: {{ .Values.scanner.resources.limits.memory | quote }} }
+            - { name: ATTESTRA_K8S_SCANNER_CPU_REQUEST, value: {{ .Values.scanner.resources.requests.cpu | quote }} }
+            - { name: ATTESTRA_K8S_SCANNER_MEMORY_REQUEST, value: {{ .Values.scanner.resources.requests.memory | quote }} }
+            - { name: ATTESTRA_K8S_SCANNER_NETWORK_POLICY, value: {{ .Values.scanner.networkPolicy | ternary "1" "0" | quote }} }
+            {{- end }}
+            {{- range $tool, $image := .Values.scanner.images }}
+            {{- if $image }}
+            {{- if not (contains "@sha256:" $image) }}{{ fail (printf "scanner.images.%s must be pinned with @sha256: digest" $tool) }}{{- end }}
+            - { name: {{ printf "ATTESTRA_IMAGE_%s" (upper $tool) }}, value: {{ $image | quote }} }
+            {{- end }}
+            {{- end }}
           resources: {{- toYaml .Values.worker.resources | nindent 12 }}
           securityContext: {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           volumeMounts:

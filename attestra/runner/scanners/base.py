@@ -56,6 +56,11 @@ def which(name: str) -> str | None:
 
 
 def docker_available() -> bool:
+    """Can container-image scanners run here? Local Docker CLI, or the Kubernetes Job runtime."""
+    from attestra.runner import k8s_jobs
+
+    if k8s_jobs.enabled():
+        return k8s_jobs.available()
     return which("docker") is not None
 
 
@@ -94,6 +99,11 @@ def run_process(
     for a in argv:
         assert_safe_cli_arg(a)
     timeout = timeout if timeout is not None else config.SCANNER_TIMEOUT_S
+    from attestra.runner import k8s_jobs
+
+    if argv[:2] == ["docker", "run"] and k8s_jobs.enabled():
+        # Container platforms: the same scanner invocation runs as a Kubernetes Job (no Docker socket).
+        return k8s_jobs.run_docker_argv(argv, timeout=timeout, cancel=cancel)
     # Output goes to temporary files, not pipes: a scanner that prints more than the pipe
     # buffer (about 4 KB on Windows) would otherwise block forever while we only poll.
     out_fh = tempfile.TemporaryFile()
@@ -283,6 +293,11 @@ def docker_run_argv(
 def stop_container(name: str) -> None:
     """Stop and remove one named scanner container (only ever the one this run started)."""
     if not name or not name.startswith("attestra-"):
+        return
+    from attestra.runner import k8s_jobs
+
+    if k8s_jobs.enabled():
+        k8s_jobs.stop(name)
         return
     try:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False, timeout=60)

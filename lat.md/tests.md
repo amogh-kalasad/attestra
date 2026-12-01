@@ -4724,3 +4724,26 @@ Migration 0007 behavior (`tests/subscriptions/test_migration.py`).
 
 Self-registered tenants become `customer`; others become `managed` flagged for review; plan strings, credits, ledger rows, and engagements are untouched; the migration is repeatable, survives interruption, and is additive for rollback.
 
+## Report signing keys
+
+Signing keys come from a durable secret; production refuses ephemeral keys (`tests/test_report_signing_keys.py`).
+
+### Configured key survives container replacement
+
+A key from `ATTESTRA_REPORT_SIGNING_KEY` writes nothing to `DATA_DIR`, and signatures still verify after the data directory is wiped.
+
+### Production refuses ephemeral keys
+
+In staging/production with no configured key, startup validation fails, signing raises, and no key file is generated.
+
+### Rotation keeps old reports verifiable
+
+Exporting the legacy file key into the secret keeps old signatures valid; after rotation, listing the retired public key restores verification.
+
+## Kubernetes scanner runtime
+
+Scanners run as Kubernetes Jobs against a fake API server (`tests/test_k8s_scanner_runtime.py`).
+
+### Real adapter scan runs as a Job
+
+The testssl adapter scans with no Docker CLI: the Job is hardened, pinned to the target IP by hostAliases and a NetworkPolicy, mounts the data PVC subPath, its report is imported, and Job and policy are deleted.

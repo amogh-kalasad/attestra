@@ -426,6 +426,11 @@ def validate_runtime_config() -> None:
     from attestra.subscriptions import settings as subscription_settings
 
     subscription_settings.validate()
+    # DATA-001: staging/production must sign with a durable key from the secret store, never a
+    # key generated on a (possibly ephemeral) container filesystem.
+    from attestra.reports import signing as report_signing
+
+    report_signing.validate_configured()
 
 
 _DEFAULT_API_KEY_PEPPER = "attestra-dev-pepper-change-me"

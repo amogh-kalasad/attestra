@@ -1,3 +1,8 @@
 .DS_Store
+# Editor/tool backups (e.g. secret.yaml.bak_mongofull). Helm renders every file in
+# templates/, so a stray backup becomes a duplicate manifest — never ship them.
 *.bak
+*.bak_*
+*.orig
 *.tmp
+*~
