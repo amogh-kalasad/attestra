@@ -1,11 +1,11 @@
 {# Auth test-role guidance and secret-safe profile form (include from engagement / new engagement). #}
-<div class="card" id="auth-profiles">
+<div class="card auth-profiles-card" id="auth-profiles">
   <h2>Authenticated security testing — test roles</h2>
   <p class="meta">
     Define the roles you will exercise (viewer, user, manager, admin, and any custom roles).
     Prefer separate test accounts per role. Choose how the scanner authenticates: form login, header token, cookie, or SSO bootstrap.
   </p>
-  <p class="hint" style="margin-top:0">
+  <p class="hint">
     Secrets (passwords, tokens, session values) must go to the dedicated credential endpoint — never into ordinary engagement notes, rules of engagement, or free-text metadata.
     This form stores only non-secret metadata and posts the secret field to that endpoint as an opaque reference.
   </p>
@@ -62,8 +62,8 @@
       </div>
       <div>
         <label for="ap_secret">Secret (password or token) *</label>
-        <input type="password" id="ap_secret" name="secret" required autocomplete="off" spellcheck="false">
-        <div class="hint">Sent only to the credential store; never saved in engagement metadata.</div>
+        <input type="password" id="ap_secret" name="secret" required autocomplete="off" spellcheck="false" aria-describedby="ap_secret_hint">
+        <div class="hint" id="ap_secret_hint">Sent only to the credential store; never saved in engagement metadata.</div>
       </div>
     </div>
     <div class="form-actions">

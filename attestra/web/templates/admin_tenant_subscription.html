@@ -1,5 +1,6 @@
 {% extends "_layout.html" %}
 {% block title %}{{ d.organization.name }} &middot; Subscription &middot; Attestra{% endblock %}
+{% block main_class %}pg-admin pg-tsub{% endblock %}
 {% block main %}
 <nav class="breadcrumb" aria-label="Breadcrumb">
   <a href="/admin/subscriptions">Subscriptions</a><span aria-hidden="true">/</span><span class="current">{{ d.organization.name }}</span>
@@ -10,15 +11,15 @@
 </div></div>
 
 <div class="stat-strip">
-  <div class="stat-card"><div class="label">Access</div><div class="value" style="font-size:18px">{{ d.plan.name }}</div><div class="note">{{ "Paid features active" if d.paid_access else d.access_reason|label }}</div></div>
-  <div class="stat-card"><div class="label">Status</div><div class="value" style="font-size:18px">{{ d.status|label }}</div><div class="note">{{ (d.source|label) if d.source else "No subscription" }}{% if d.admin.admin_hold %} · administrative hold{% endif %}</div></div>
-  <div class="stat-card"><div class="label">Period end</div><div class="value" style="font-size:18px">{{ (d.current_period_end or d.expires_at)|dt("%Y-%m-%d") }}</div><div class="note">Paid until {{ d.paid_access_until|dt }}</div></div>
+  <div class="stat-card"><div class="label">Access</div><div class="value value-sm">{{ d.plan.name }}</div><div class="note">{{ "Paid features active" if d.paid_access else d.access_reason|label }}</div></div>
+  <div class="stat-card"><div class="label">Status</div><div class="value value-sm">{{ d.status|label }}</div><div class="note">{{ (d.source|label) if d.source else "No subscription" }}{% if d.admin.admin_hold %} · administrative hold{% endif %}</div></div>
+  <div class="stat-card"><div class="label">Period end</div><div class="value value-sm">{{ (d.current_period_end or d.expires_at)|dt("%Y-%m-%d") }}</div><div class="note">Paid until {{ d.paid_access_until|dt }}</div></div>
   <div class="stat-card"><div class="label">Credits</div><div class="value">{{ d.credits.balance }}</div><div class="note">Seats {{ d.usage.users.used }}{% if d.usage.users.limit %}/{{ d.usage.users.limit }}{% endif %} · Engagements {{ d.usage.engagements.used }}{% if d.usage.engagements.limit %}/{{ d.usage.engagements.limit }}{% endif %}</div></div>
 </div>
 
-<div class="grid">
+<div class="grid acct-grid">
   <div class="card">
-    <h2>Provider</h2>
+    <h2 data-ico="link">Provider</h2>
     <table>
       <tr><th scope="row">Provider</th><td>{{ d.provider.provider or "—" }}{% if d.provider.livemode is not none %} ({{ "live" if d.provider.livemode else "test" }} mode){% endif %}</td></tr>
       <tr><th scope="row">Customer</th><td class="mono">{{ d.provider.customer_id or "—" }}</td></tr>
@@ -27,16 +28,16 @@
       <tr><th scope="row">Provider status</th><td>{{ d.provider.provider_status or "—" }}</td></tr>
       <tr><th scope="row">Last synced</th><td>{{ d.provider.last_synced_at|dt }}</td></tr>
       {% if d.provider.last_reconcile_error %}<tr><th scope="row">Reconcile error</th><td class="meta">{{ d.provider.last_reconcile_error }}</td></tr>{% endif %}
-      {% if d.provider.plan_mapping_error %}<tr><th scope="row">Plan mapping</th><td style="color:var(--danger)">{{ d.provider.plan_mapping_error }}</td></tr>{% endif %}
+      {% if d.provider.plan_mapping_error %}<tr><th scope="row">Plan mapping</th><td class="text-danger">{{ d.provider.plan_mapping_error }}</td></tr>{% endif %}
       {% if d.admin.granted_by %}<tr><th scope="row">Granted by</th><td>{{ d.admin.granted_by }} — {{ d.admin.grant_reason }}</td></tr>{% endif %}
     </table>
     {% if d.provider.subscription_id %}
-    <form method="post" action="/admin/tenants/{{ d.tenant_id }}/subscription/reconcile"><button type="submit" class="btn ghost">Reconcile with provider</button></form>
+    <form method="post" action="/admin/tenants/{{ d.tenant_id }}/subscription/reconcile"><button type="submit" class="btn secondary">Reconcile with provider</button></form>
     {% endif %}
   </div>
 
   <div class="card">
-    <h2>Administrative actions</h2>
+    <h2 data-ico="gear">Administrative actions</h2>
     <p class="meta">Every action requires a reason and is written to the audit log. Manual grants never create a payment record.</p>
     {% if d.account_type == "customer" %}
     <details><summary><strong>Grant a subscription manually</strong></summary>
@@ -45,7 +46,7 @@
           <div><label for="g_plan">Plan *</label><select id="g_plan" name="plan_id" required>{% for p in paid_plans %}<option value="{{ p.plan_id }}">{{ p.name }} (v{{ p.version }})</option>{% else %}<option value="" disabled>No published paid plans</option>{% endfor %}</select></div>
           <div><label for="g_start">Starts (UTC)</label><input id="g_start" name="starts_at" type="datetime-local"></div>
           <div><label for="g_end">Expires (UTC)</label><input id="g_end" name="expires_at" type="datetime-local"></div>
-          <div style="grid-column: 1 / -1"><label for="g_reason">Reason *</label><input id="g_reason" name="reason" required minlength="5" maxlength="500" placeholder="e.g. Contract #123 signed offline, invoiced separately"></div>
+          <div class="span-all"><label for="g_reason">Reason *</label><input id="g_reason" name="reason" required minlength="5" maxlength="500" placeholder="e.g. Contract #123 signed offline, invoiced separately"></div>
         </div>
         <div class="form-actions"><button type="submit" class="btn">Grant</button></div>
       </form>
@@ -54,32 +55,30 @@
     {% if d.admin.admin_hold %}
     <form method="post" action="/admin/tenants/{{ d.tenant_id }}/subscription/resume" class="admin-act"><input name="reason" required minlength="5" placeholder="Reason to lift the hold" aria-label="Reason"><button type="submit" class="btn">Lift suspension</button></form>
     {% else %}
-    <form method="post" action="/admin/tenants/{{ d.tenant_id }}/subscription/suspend" class="admin-act"><input name="reason" required minlength="5" placeholder="Reason for suspension" aria-label="Reason"><button type="submit" class="btn ghost danger">Suspend paid access</button></form>
+    <form method="post" action="/admin/tenants/{{ d.tenant_id }}/subscription/suspend" class="admin-act" data-confirm="Suspend paid access for {{ d.organization.name }}? Paid features stop immediately; existing data stays available."><input name="reason" required minlength="5" placeholder="Reason for suspension" aria-label="Reason"><button type="submit" class="btn secondary danger">Suspend paid access</button></form>
     {% endif %}
     {% if d.status in ("active", "trialing", "past_due", "cancel_at_period_end", "unpaid") %}
-    <form method="post" action="/admin/tenants/{{ d.tenant_id }}/subscription/cancel" class="admin-act">
+    <form method="post" action="/admin/tenants/{{ d.tenant_id }}/subscription/cancel" class="admin-act" data-confirm="Cancel the subscription for {{ d.organization.name }}?">
       <input name="reason" required minlength="5" placeholder="Reason for cancellation" aria-label="Reason">
-      <label><input type="checkbox" name="immediate" value="yes"> Immediately</label>
-      <button type="submit" class="btn ghost danger">Cancel subscription</button>
+      <label class="check-inline"><input type="checkbox" name="immediate" value="yes"> Immediately</label>
+      <button type="submit" class="btn secondary danger">Cancel subscription</button>
     </form>
     {% endif %}
     <form method="post" action="/admin/tenants/{{ d.tenant_id }}/subscription/account-type" class="admin-act">
       <select name="account_type" aria-label="Account type"><option value="customer" {{ "selected" if d.account_type == "customer" }}>Customer (subscription-governed)</option><option value="managed" {{ "selected" if d.account_type == "managed" }}>Managed (operator-run)</option></select>
       <input name="reason" required minlength="5" placeholder="Reason" aria-label="Reason">
-      <button type="submit" class="btn ghost">{{ "Confirm / change type" }}</button>
+      <button type="submit" class="btn secondary">{{ "Confirm / change type" }}</button>
     </form>
   </div>
 </div>
 
 {% if d.history %}
-<div class="card"><h2>Subscription history</h2>
+<div class="card"><h2 data-ico="clock">Subscription history</h2>
+  <div class="table-wrap">
   <table><thead><tr><th>When</th><th>Event</th><th>By</th><th>After</th></tr></thead>
   {% for h in d.history %}<tr><td>{{ h.ts|dt }}</td><td>{{ h.event|label }}</td><td>{{ h.actor }}</td><td class="mono meta">{{ h.after or "" }}</td></tr>{% endfor %}
   </table>
+  </div>
 </div>
 {% endif %}
-<style>
-  .admin-act { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:var(--space-3); }
-  .admin-act input[name=reason] { flex:1; min-width:200px; }
-</style>
 {% endblock %}

@@ -1,7 +1,8 @@
 {% extends "_layout.html" %}
 {% block title %}{{ tool }} false positives &middot; Attestra{% endblock %}
+{% block main_class %}pg-tuning{% endblock %}
 {% block main %}
-<p class="back-link"><a href="/tuning/false-positives">&larr; False-positive rates</a></p>
+<p class="back-link"><a href="/tuning/false-positives"><span aria-hidden="true">&larr;</span> False-positive rates</a></p>
 <div class="page-head">
   <div>
     <h1>Findings from {{ tool }}</h1>
@@ -11,27 +12,27 @@
     </p>
   </div>
 </div>
-<div class="card">
+<section class="card">
   <h2>Findings</h2>
-  <div class="table-wrap" style="margin:-4px -24px -24px">
+  <div class="table-wrap">
   <table>
     <thead>
-    <tr><th>ID</th><th>Severity</th><th>Title</th><th>Status</th><th>Engagement</th></tr>
+    <tr><th scope="col">ID</th><th scope="col">Severity</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Engagement</th></tr>
     </thead>
     <tbody>
     {% for f in findings %}
     <tr>
-      <td><a href="/engagements/{{ f.engagement_id }}/findings/{{ f.id }}">F-{{ f.id }}</a></td>
+      <td><a class="mono id-link" href="/engagements/{{ f.engagement_id }}/findings/{{ f.id }}">F-{{ f.id }}</a></td>
       <td><span class="pill {{ f.severity }}">{{ f.severity }}</span></td>
-      <td>{{ f.title }}<div class="mono meta">{{ f.location[:80] }}</div></td>
+      <td><a class="row-title" href="/engagements/{{ f.engagement_id }}/findings/{{ f.id }}">{{ f.title }}</a><div class="mono meta wrap-any">{{ f.location[:80] }}</div></td>
       <td><span class="st">{{ f.status|label }}</span></td>
-      <td><a href="/engagements/{{ f.engagement_id }}">#{{ f.engagement_id }}</a></td>
+      <td><a class="mono id-link" href="/engagements/{{ f.engagement_id }}">#{{ f.engagement_id }}</a></td>
     </tr>
     {% else %}
-    <tr><td colspan="5"><div class="empty">No findings from this tool in your engagements.</div></td></tr>
+    <tr><td colspan="5" class="empty">No findings from this tool in your engagements.</td></tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
-</div>
+</section>
 {% endblock %}

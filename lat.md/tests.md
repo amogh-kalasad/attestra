@@ -1309,6 +1309,26 @@ Friendly HTML errors, role nav, and flash redirect helpers for the server-render
 
 [[attestra/web/ui.py#_back]] appends `msg`/`error` with `&` when the redirect URL already has a query string (for example `/settings/alerts?tenant_id=1`).
 
+## test_ui_static.py
+
+Static asset serving for the web UI: the allow-listed stylesheet, script and fonts, and the light-theme markers merged into the shared assets (tests/test_ui_static.py).
+
+### Stylesheet and fonts are served same origin
+
+`/static/attestra.css` and `/static/attestra.js` return 200 with CSS and JavaScript content types, and the stylesheet references and the allow-list serves Inter, Manrope, JetBrains Mono and IBM Plex Sans as `font/woff2`.
+
+### Static route serves only allow-listed files
+
+Path traversal such as `/static/../ui.py` and unknown font names return 404, because [[attestra/web/ui.py#_STATIC_FILES]] is the only source.
+
+### Carbon Mono page layers are merged
+
+`attestra.css` and `attestra.js` contain the "Page layer W-A…W-E" and "Page scripts W-A…W-E" sections, and the former `carbon-pages-{a..e}` files return 404.
+
+### Light theme tokens and layers are served
+
+`attestra.css` sets `color-scheme: light`, defines `--field-line`, has no dark colour scheme, contains the L-A, L-B and L-C layer markers and the `.lg-card` login rules, and the temporary `light-pages-*.css` files return 404.
+
 ## test_cert_expiry.py
 
 Certificate expiry warning bands, daily job and fixture parses (tests/test_cert_expiry.py).

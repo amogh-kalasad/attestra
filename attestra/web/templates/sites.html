@@ -1,5 +1,6 @@
 {% extends "_layout.html" %}
 {% block title %}Sites · Attestra{% endblock %}
+{% block main_class %}pg-sites{% endblock %}
 {% block main %}
 <div class="page-head">
   <div>
@@ -9,51 +10,46 @@
   </div>
 </div>
 
-<div class="card">
-  <div class="card-head" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
-    <h2 style="margin:0;padding:0;border:0">All sites</h2>
-    <form method="get" action="/sites" class="row" style="gap:8px;margin:0;flex-wrap:wrap">
-      <label class="meta" style="display:flex;align-items:center;gap:6px">
-        Filter
-        <input type="search" name="q" value="{{ q }}" placeholder="Name or URL" style="min-width:12rem">
-      </label>
-      <label class="meta" style="display:flex;align-items:center;gap:6px">
-        Sort
-        <select name="sort">
-          <option value="grade" {% if sort == 'grade' %}selected{% endif %}>Worst grade first</option>
-          <option value="name" {% if sort == 'name' %}selected{% endif %}>Name</option>
-          <option value="last_scan" {% if sort == 'last_scan' %}selected{% endif %}>Last scan</option>
-        </select>
-      </label>
-      <button type="submit" class="secondary">Apply</button>
+<section class="card" aria-labelledby="sites-title">
+  <div class="card-head">
+    <h2 id="sites-title">All sites</h2>
+    <form method="get" action="/sites" class="sites-filter" role="search" aria-label="Filter sites">
+      <label for="sites-q">Filter</label>
+      <input type="search" id="sites-q" name="q" value="{{ q }}" placeholder="Name or URL">
+      <label for="sites-sort">Sort</label>
+      <select id="sites-sort" name="sort">
+        <option value="grade" {% if sort == 'grade' %}selected{% endif %}>Worst grade first</option>
+        <option value="name" {% if sort == 'name' %}selected{% endif %}>Name</option>
+        <option value="last_scan" {% if sort == 'last_scan' %}selected{% endif %}>Last scan</option>
+      </select>
+      <button type="submit">Apply</button>
     </form>
   </div>
-  <div class="table-wrap" style="margin: 0 -24px -24px">
-  <table>
+  <div class="table-wrap">
+  <table class="sites-table">
     <thead>
     <tr>
-      <th>Target</th>
-      <th>Grade</th>
-      <th>Last scan</th>
-      <th>Critical</th>
-      <th>High</th>
-      <th>Medium</th>
-      <th>Low</th>
-      <th>Trend</th>
+      <th scope="col">Target</th>
+      <th scope="col">Grade</th>
+      <th scope="col">Last scan</th>
+      <th scope="col" class="num">Critical</th>
+      <th scope="col" class="num">High</th>
+      <th scope="col" class="num">Medium</th>
+      <th scope="col" class="num">Low</th>
+      <th scope="col">Trend</th>
     </tr>
     </thead>
     <tbody>
     {% for r in rows %}
     <tr>
-      <td>
+      <td class="c-target">
         <a class="row-title" href="{{ r.url }}">{{ r.name or r.identifier }}</a>
         <div class="meta mono">{{ r.identifier }}</div>
-        <div class="meta">{{ r.engagement_name }} · ENG-{{ r.engagement_id }}</div>
+        <div class="meta mono">{{ r.engagement_name }} · ENG-{{ r.engagement_id }}</div>
       </td>
       <td>
         {% if r.grade %}
-          <b style="font-size:1.15rem">{{ r.grade }}</b>
-          <span class="meta"> · {{ r.score }}</span>
+          <span class="grade-chip">{{ r.grade }} · {{ r.score }}</span>
         {% else %}
           <span class="meta">not graded</span>
         {% endif %}
@@ -66,29 +62,32 @@
           <span class="meta">—</span>
         {% endif %}
       </td>
-      <td>{{ r.open_by_sev.critical }}</td>
-      <td>{{ r.open_by_sev.high }}</td>
-      <td>{{ r.open_by_sev.medium }}</td>
-      <td>{{ r.open_by_sev.low }}</td>
+      {% for sev, cls in [("critical", "n-crit"), ("high", "n-high"), ("medium", "n-med"), ("low", "n-low")] %}
+      {% set n = r.open_by_sev[sev] %}
+      <td class="num {{ cls if n else 'n-zero' }}">{{ n }}</td>
+      {% endfor %}
       <td>
         {% if r.trend == 'up' %}
-          <span title="Score improved vs previous finished scan" aria-label="up">↑</span>
+          <span class="trend up" title="Score improved vs previous finished scan"><span aria-hidden="true">↑</span><span class="sr-only">up</span></span>
         {% elif r.trend == 'down' %}
-          <span title="Score fell vs previous finished scan" aria-label="down">↓</span>
+          <span class="trend down" title="Score fell vs previous finished scan"><span aria-hidden="true">↓</span><span class="sr-only">down</span></span>
         {% elif r.trend == 'same' %}
-          <span title="Score unchanged vs previous finished scan" aria-label="same">→</span>
+          <span class="trend same" title="Score unchanged vs previous finished scan"><span aria-hidden="true">→</span><span class="sr-only">same</span></span>
         {% else %}
           <span class="meta">—</span>
         {% endif %}
       </td>
     </tr>
     {% else %}
-    <tr><td colspan="8"><div class="empty">No targets in your view yet.<br><br>
-      <a class="btn secondary" href="/">Open engagements</a> to add targets in scope.
-    </div></td></tr>
+    <tr class="empty"><td colspan="8">
+      <div class="sites-empty">
+        <span>{% if q %}No targets match &ldquo;{{ q }}&rdquo;.{% else %}No targets in your view yet.{% endif %}</span>
+        <span><a class="btn secondary small" href="/">Open engagements</a> to add targets in scope.</span>
+      </div>
+    </td></tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
-</div>
+</section>
 {% endblock %}

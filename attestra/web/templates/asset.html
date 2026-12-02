@@ -1,17 +1,21 @@
 {% extends "_layout.html" %}
 {% block title %}{{ asset.identifier }} · Attestra{% endblock %}
+{% block main_class %}pg-asset{% endblock %}
 {% block main %}
-<p class="meta"><a href="/engagements/{{ e.id }}">← {{ e.name }}</a></p>
-<h1>{{ asset.name or asset.identifier }}</h1>
-<p class="meta mono">{{ asset.identifier }} · {{ asset.kind }} · {{ asset.environment or "production" }} ·
-  Criticality {{ asset.criticality }}/5 ·
-  {% set exp = effective_exposure(asset) if effective_exposure is defined else asset.exposure %}{{ "Internet-facing" if exp == "internet" else "Internal" if exp == "internal" else exp }}
-</p>
-
 {% set prole = principal.role if principal else "" %}
-{% if can(prole, "finding.read") %}
-<p style="margin:8px 0"><a class="btn secondary" href="/engagements/{{ e.id }}/findings/export?asset_id={{ asset.id }}">Export findings CSV for this target</a></p>
-{% endif %}
+<div class="page-head asset-head">
+  <div>
+    <p class="back-link"><a href="/engagements/{{ e.id }}"><span aria-hidden="true">← </span>{{ e.name }}</a></p>
+    <h1>{{ asset.name or asset.identifier }}</h1>
+    <p class="meta mono asset-meta">{{ asset.identifier }} · {{ asset.kind }} · {{ asset.environment or "production" }} ·
+      Criticality {{ asset.criticality }}/5 ·
+      {% set exp = effective_exposure(asset) if effective_exposure is defined else asset.exposure %}{{ "Internet-facing" if exp == "internet" else "Internal" if exp == "internal" else exp }}
+    </p>
+  </div>
+  {% if can(prole, "finding.read") %}
+  <div class="actions"><a class="btn secondary" href="/engagements/{{ e.id }}/findings/export?asset_id={{ asset.id }}">Export findings CSV for this target</a></div>
+  {% endif %}
+</div>
 
 {% if ownership_info %}
 {% set oi = ownership_info %}
@@ -35,36 +39,23 @@
   <p class="st-not_met">Not verified</p>
   <p class="meta">Complete DNS / file proof on the organization <a href="/settings/domain-ownership?tenant_id={{ e.tenant_id }}">Domain ownership</a> page (download <code>attestra-verify.txt</code>). Proof stays valid for {{ ownership_validity_days }} days.</p>
   {% endif %}
-  <p style="margin:10px 0 4px"><b>DNS TXT value</b> (same as organization page)</p>
-  <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
-    <span class="mono" style="word-break:break-all">{{ oi.txt_value }}</span>
-    <button type="button" class="secondary" data-copy="{{ oi.txt_value }}">Copy</button>
+  <p class="txt-label" id="txt-label"><b>DNS TXT value</b> (same as organization page)</p>
+  <div class="txt-row">
+    <code class="mono txt-value" aria-labelledby="txt-label">{{ oi.txt_value }}</code>
+    <button type="button" class="secondary" data-copy="{{ oi.txt_value }}" aria-label="Copy DNS TXT value">Copy</button>
   </div>
   <p class="meta">Upload file to site root: <span class="mono">{{ oi.file_url }}</span> (file name <code>attestra-verify.txt</code>, no special folders).</p>
   {% if can(prole, "asset.verify_ownership") %}
-  <p class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap">
+  <p class="row own-actions">
     <a class="btn" href="/settings/domain-ownership?tenant_id={{ e.tenant_id }}">Open Domain ownership</a>
   </p>
-  <form method="post" action="/engagements/{{ e.id }}/targets/{{ asset.id }}/verify-ownership-now" style="margin-top:10px">
+  <form method="post" action="/engagements/{{ e.id }}/targets/{{ asset.id }}/verify-ownership-now" class="own-verify">
     <button type="submit" class="secondary">Verify now (this target)</button>
   </form>
   {% else %}
-  <p class="meta" style="margin-top:10px">Only a lead or admin can manage Domain ownership.</p>
+  <p class="meta own-verify">Only a lead or admin can manage Domain ownership.</p>
   {% endif %}
 </div>
-<script>
-  document.addEventListener('click', async (ev) => {
-    const btn = ev.target.closest('[data-copy]');
-    if (!btn) return;
-    const text = btn.getAttribute('data-copy') || '';
-    try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; }
-    catch (e) {
-      const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta);
-      ta.select(); document.execCommand('copy'); document.body.removeChild(ta); btn.textContent = 'Copied';
-    }
-    setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
-  });
-</script>
 {% endif %}
 
 {% if asset.kind in ("web_app", "api") %}
@@ -74,7 +65,7 @@
   <p class="meta">Used by ZAP and nuclei. ZAP always starts at <span class="mono">{{ asset.identifier.split("/")[:3]|join("/") }}/</span>, runs the traditional spider and then the AJAX Spider (headless browser) for JavaScript routes. Any path in the target URL is kept as an extra start point. Extra Start URLs must be on the same host and inside scope. Nuclei tests the root plus up to {{ cd.nuclei_max_urls - 1 }} start URLs.</p>
   {% if can(prole, "asset.write") %}
   <form method="post" action="/engagements/{{ e.id }}/targets/{{ asset.id }}/crawl-settings">
-    <label for="crawl_seed_urls">Extra Start URLs (One Per Line, Max {{ cd.max_seeds }})</label>
+    <label for="crawl_seed_urls" class="crawl-label">Extra Start URLs (One Per Line, Max {{ cd.max_seeds }})</label>
     <textarea id="crawl_seed_urls" name="crawl_seed_urls" rows="4" placeholder="/projects&#10;/settings/profile">{{ asset.crawl_seed_urls or "" }}</textarea>
     <div class="fields">
       <div><label for="crawl_spider_minutes">Spider Minutes</label>
@@ -89,12 +80,14 @@
     <div class="form-actions"><button type="submit">Save Crawl Settings</button></div>
   </form>
   {% else %}
+  <div class="table-wrap">
   <table>
     <tr><th>Extra Start URLs</th><td class="mono">{% if asset.crawl_seed_urls %}{% for u in asset.crawl_seed_urls.splitlines() %}{{ u }}<br>{% endfor %}{% else %}-{% endif %}</td></tr>
     <tr><th>Spider Minutes</th><td>{{ asset.crawl_spider_minutes if asset.crawl_spider_minutes is not none else "Default " ~ cd.spider_minutes }}</td></tr>
     <tr><th>AJAX Spider Minutes</th><td>{{ asset.crawl_ajax_minutes if asset.crawl_ajax_minutes is not none else "Default " ~ cd.ajax_minutes }}</td></tr>
     <tr><th>API Base URL</th><td class="mono">{{ asset.api_base_url or "- (refresh URL host or target)" }}</td></tr>
   </table>
+  </div>
   {% endif %}
 </div>
 {% endif %}
@@ -105,6 +98,7 @@
   <h2>API Specification</h2>
   <p class="meta">Upload an OpenAPI 3.x / Swagger 2.0 (JSON or YAML), Postman v2.1 collection or HAR 1.2 file. It is validated and stored as a versioned inventory; nothing is sent to the target. Automated testing only ever requests its GET/HEAD operations without path parameters; write operations are listed for coverage and never replayed. HAR header, cookie and body values are discarded.</p>
   {% if api_inventories is defined and api_inventories %}
+  <div class="table-wrap">
   <table>
     <thead><tr><th>Version</th><th>Format</th><th>File</th><th>Operations</th><th>Safe GET</th><th>Write (not replayed)</th><th>Unsupported</th><th>Imported</th></tr></thead>
     <tbody>
@@ -122,6 +116,7 @@
     {% endfor %}
     </tbody>
   </table>
+  </div>
   {% else %}
   <p class="meta">No API specification imported for this target.</p>
   {% endif %}
@@ -162,10 +157,11 @@
 {% if site_grade %}
 <div class="card" id="grade">
   <h2>Site grade</h2>
-  <p style="font-size:2.4rem;font-weight:800;margin:8px 0;letter-spacing:.04em">{{ site_grade.grade }}
-    <span class="meta" style="font-size:1.1rem;font-weight:600"> · score {{ site_grade.score }}</span>
+  <p class="site-grade"><span class="grade site-grade-chip">{{ site_grade.grade }}</span>
+    <span class="site-grade-score"> · score {{ site_grade.score }}</span>
   </p>
   <p class="meta">Starts at 100. Each check adds or removes points. Bonuses only apply when the score is already 90 or more. Not-tested checks do not change the score. An expired certificate caps the grade at F.</p>
+  <div class="table-wrap">
   <table>
     <tr><th>Check</th><th>Result</th><th>Points</th><th>Reason</th></tr>
     {% for row in site_grade.breakdown %}
@@ -177,6 +173,7 @@
     </tr>
     {% endfor %}
   </table>
+  </div>
 </div>
 {% endif %}
 
@@ -192,6 +189,7 @@
   </div>
 
   {% if auth_profiles %}
+  <div class="table-wrap">
   <table>
     <thead><tr><th>Label</th><th>Role</th><th>Method</th><th>Status</th><th>Secret Reference</th><th>Last Validated</th>{% if can_manage_auth %}<th>Actions</th>{% endif %}</tr></thead>
     <tbody>
@@ -205,7 +203,7 @@
         <td class="meta">{% if p.last_validated_at %}{{ p.last_validated_at }}{% else %}Never{% endif %}</td>
         {% if can_manage_auth %}
         <td>
-          <div class="row" style="gap:6px;flex-wrap:wrap">
+          <div class="row ap-actions">
             <form method="post" action="/engagements/{{ e.id }}/auth-profiles/{{ p.id }}/revoke" class="inline">
               <input type="hidden" name="asset_id" value="{{ asset.id }}">
               <button type="submit" class="secondary">Revoke</button>
@@ -216,7 +214,7 @@
               <button type="submit" class="danger">Delete</button>
             </form>
           </div>
-          <details style="margin-top:6px">
+          <details class="ap-more">
             <summary>Rotate Secret</summary>
             <form method="post" action="/engagements/{{ e.id }}/auth-profiles/{{ p.id }}/rotate" autocomplete="off" class="form-follow">
               <input type="hidden" name="asset_id" value="{{ asset.id }}">
@@ -236,7 +234,7 @@
             </form>
           </details>
           {% if p.status != "revoked" %}
-          <details style="margin-top:6px">
+          <details class="ap-more">
             <summary>Extra Headers{% if p.extra_headers %} ({{ p.extra_headers.splitlines()|length }}){% endif %}</summary>
             <form method="post" action="/engagements/{{ e.id }}/auth-profiles/{{ p.id }}/extra-headers" autocomplete="off" class="form-follow">
               <input type="hidden" name="asset_id" value="{{ asset.id }}">
@@ -250,7 +248,7 @@
               <div class="form-actions"><button type="submit" class="secondary">Save Extra Headers</button></div>
             </form>
           </details>
-          <details style="margin-top:6px">
+          <details class="ap-more">
             <summary>Extra Cookies{% if p.has_extra_cookies %} ({{ p.extra_cookie_names|join(", ") }}){% endif %}</summary>
             <form method="post" action="/engagements/{{ e.id }}/auth-profiles/{{ p.id }}/extra-cookies" autocomplete="off" class="form-follow">
               <input type="hidden" name="asset_id" value="{{ asset.id }}">
@@ -267,7 +265,7 @@
               </div>
             </form>
           </details>
-          <details style="margin-top:6px">
+          <details class="ap-more">
             <summary>Token Refresh{% if p.refresh and p.refresh.refresh_url %} (configured){% endif %}</summary>
             <form method="post" action="/engagements/{{ e.id }}/auth-profiles/{{ p.id }}/refresh-config" autocomplete="off" class="form-follow">
               <input type="hidden" name="asset_id" value="{{ asset.id }}">
@@ -325,12 +323,13 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% else %}
   <p class="meta">No authentication profiles yet.</p>
   {% endif %}
 
   {% if can_manage_auth %}
-  <details style="margin-top:12px">
+  <details class="ap-add">
     <summary>Add Authentication Profile</summary>
     <form method="post" action="/engagements/{{ e.id }}/auth-profiles" autocomplete="off" class="form-follow">
       <input type="hidden" name="asset_id" value="{{ asset.id }}">
@@ -480,10 +479,11 @@
 </div>
 {% endif %}
 
-<div class="card">
+<div class="card" id="scan-history">
   <h2>Scan history</h2>
   <p class="meta">Past scans for this target. Per-scan Grade is the severity letter for that run (A = no medium/high/critical). The site grade box above is the Observatory-style score. New / fixed / still-open compare each scan to the previous same-tool run with results.</p>
   {% if history %}
+  <div class="table-wrap">
   <table>
     <tr>
       <th>Date</th><th>Tool</th><th>Status</th><th>Grade</th>
@@ -507,6 +507,7 @@
     </tr>
     {% endfor %}
   </table>
+  </div>
   {% if history[-1].trend_svg %}
   <h3>Trend (latest vs previous)</h3>
   <p class="meta">Solid bars = latest scan with results. Faded bars = previous scan with results.</p>

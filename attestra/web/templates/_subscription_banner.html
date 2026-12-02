@@ -1,4 +1,4 @@
-{# Organization subscription state banner (customer organizations only). #}
+{# Organization subscription state banner (customer organizations only). Styles: attestra.css (W-A layer) (.sub-banner). #}
 {% if ent and ent.account_type == "customer" and ent.enforced %}
   {% if ent.unavailable %}
   <div class="warn" role="status">Subscription status could not be verified right now. Paid operations are paused until it can be confirmed; your existing data is unaffected.</div>
@@ -12,6 +12,3 @@
     {% endif %}
   {% endif %}
 {% endif %}
-<style>
-  .sub-banner { display:flex; gap:16px; align-items:center; justify-content:space-between; flex-wrap:wrap; padding:14px 18px; border-radius:var(--radius-sm); background:var(--accent-soft); color:var(--accent-hover); border:1px solid #BFE6DE; }
-</style>

@@ -1,14 +1,12 @@
-{# Locked paid action: lock indicator, explanation, and a working route to plans (no dead controls). #}
+{# Locked paid action: lock indicator, explanation, and a working route to plans (no dead controls). Styles: attestra.css (W-A layer) (.locked-feature). #}
 <div class="locked-feature" role="note">
   <span class="lock-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
-  <div>
+  <div class="lf-body">
     <strong>{{ locked_title or "New engagements need a paid subscription" }}</strong>
-    <p class="meta" style="margin:2px 0 8px">Your organization is on {{ (ent.plan_name if ent else "Basic") }} access. Existing engagements, findings, and reports stay available to view.</p>
-    <a class="btn" href="/pricing">View plans</a>
-    {% if ent %}<a class="btn ghost" href="/account/subscription" style="margin-left:6px">Subscription status</a>{% endif %}
+    <p class="meta">Your organization is on {{ (ent.plan_name if ent else "Basic") }} access. Existing engagements, findings, and reports stay available to view.</p>
+    <div class="lf-actions">
+      <a class="btn" href="/pricing">View plans</a>
+      {% if ent %}<a class="btn ghost" href="/account/subscription">Subscription status</a>{% endif %}
+    </div>
   </div>
 </div>
-<style>
-  .locked-feature { display:flex; gap:12px; align-items:flex-start; padding:14px 16px; border:1px dashed var(--rule-3); border-radius:var(--radius-sm); background:var(--field); text-align:left; }
-  .locked-feature .lock-ico { color:var(--quiet-2); margin-top:2px; }
-</style>

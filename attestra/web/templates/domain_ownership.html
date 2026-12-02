@@ -1,5 +1,6 @@
 {% extends "_layout.html" %}
 {% block title %}Domain ownership · Attestra{% endblock %}
+{% block main_class %}pg-set pg-dom{% endblock %}
 {% block main %}
 <div class="page-head">
   <div>
@@ -9,10 +10,10 @@
 </div>
 
 <div class="card">
-  <form method="get" action="/settings/domain-ownership" class="fields" style="margin-bottom:0">
+  <form method="get" action="/settings/domain-ownership" class="fields dom-org">
     <div>
       <label for="tenant_id">Organization</label>
-      <select id="tenant_id" name="tenant_id" onchange="this.form.submit()">
+      <select id="tenant_id" name="tenant_id" data-autosubmit>
         {% for t in tenants %}
         <option value="{{ t.id }}" {% if t.id == tenant_id %}selected{% endif %}>{{ t.name }}</option>
         {% endfor %}
@@ -22,60 +23,60 @@
 </div>
 
 <div class="card">
-  <h2>Add hostname</h2>
-  <form method="post" action="/settings/domain-ownership/hosts" class="fields">
+  <h2 data-ico="plus">Add hostname</h2>
+  <form method="post" action="/settings/domain-ownership/hosts" class="fields dom-add">
     <input type="hidden" name="tenant_id" value="{{ tenant_id }}">
     <div>
       <label for="hostname">Hostname</label>
-      <input id="hostname" name="hostname" required placeholder="shop.example.com" autocomplete="off">
-      <div class="hint">One key per hostname. Engagements that use this host reuse the proof while it is valid.</div>
+      <input id="hostname" name="hostname" required placeholder="shop.example.com" autocomplete="off" aria-describedby="hostname_hint">
+      <div class="hint" id="hostname_hint">One key per hostname. Engagements that use this host reuse the proof while it is valid.</div>
     </div>
-    <div class="row" style="align-items:end">
+    <div class="dom-add-btn">
       <button type="submit">Add hostname</button>
     </div>
   </form>
 </div>
 
 {% if not hosts %}
-<div class="card"><p class="meta">No hostnames yet. Add the domains this organization owns.</p></div>
+<div class="card"><p class="meta empty-note">No hostnames yet. Add the domains this organization owns.</p></div>
 {% endif %}
 
 {% for h in hosts %}
-<div class="card" id="host-{{ h.id }}">
-  <h2 class="mono">{{ h.hostname }}</h2>
+<section class="card dom-host" id="host-{{ h.id }}" aria-labelledby="host-{{ h.id }}-name">
+  <h2 class="mono" id="host-{{ h.id }}-name" data-ico="globe">{{ h.hostname }}</h2>
   {% if h.verified %}
-  <p><span class="st-met">Verified{% if h.last_method == "dns" %} (DNS){% elif h.last_method == "file" %} (file){% elif h.last_method == "owner_confirmed" %} (owner confirmed){% endif %}</span>
+  <p class="dom-status"><span class="st-met">Verified{% if h.last_method == "dns" %} (DNS){% elif h.last_method == "file" %} (file){% elif h.last_method == "owner_confirmed" %} (owner confirmed){% endif %}</span>
     <span class="meta"> · checked {{ h.verified_at|dt }} · valid until {{ h.verified_until|dt }}</span></p>
   <p class="meta">Keep the DNS TXT or <code>{{ h.file_name }}</code> published. All engagements for this hostname in this organization stay verified until expiry.</p>
   {% elif h.expired %}
-  <p><span class="st-not_met">Expired</span>
+  <p class="dom-status"><span class="st-not_met">Expired</span>
     <span class="meta"> · last checked {{ h.verified_at|dt }} · token renewed — update DNS or re-upload the file</span></p>
   {% else %}
-  <p class="st-not_met">Not verified</p>
+  <p class="st-not_met dom-status">Not verified</p>
   <p class="meta">Do <b>one</b> of the steps below, then click Check now.</p>
   {% endif %}
 
-  <p style="margin:12px 0 4px"><b>DNS TXT value</b></p>
-  <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
-    <code class="mono">{{ h.txt_value }}</code>
-    <button type="button" class="secondary" data-copy="{{ h.txt_value }}">Copy</button>
+  <h3 class="dom-sub">DNS TXT value</h3>
+  <div class="row dom-txt">
+    <code class="code-inline wrap-any">{{ h.txt_value }}</code>
+    <button type="button" class="secondary small" data-copy="{{ h.txt_value }}" aria-label="Copy DNS TXT value for {{ h.hostname }}">Copy</button>
   </div>
   <p class="meta">Create a TXT record on <span class="mono">{{ h.hostname }}</span> with this exact value (the token only — no <code>attestra-verify=</code> prefix).</p>
 
-  <p style="margin:14px 0 4px"><b>Or upload the verification file</b></p>
-  <p class="meta">Download <code>{{ h.file_name }}</code>, then upload that file to your website root (next to the homepage). It must open at <span class="mono">{{ h.file_url }}</span> — no <code>.well-known</code> folder required.</p>
-  <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">
-    <a class="btn" href="/settings/domain-ownership/hosts/{{ h.id }}/attestra-verify.txt">Download {{ h.file_name }}</a>
-    <form method="post" action="/settings/domain-ownership/hosts/{{ h.id }}/verify" style="display:inline">
+  <h3 class="dom-sub">Or upload the verification file</h3>
+  <p class="meta">Download <code>{{ h.file_name }}</code>, then upload that file to your website root (next to the homepage). It must open at <span class="mono wrap-any">{{ h.file_url }}</span> — no <code>.well-known</code> folder required.</p>
+  <div class="row dom-actions">
+    <a class="btn secondary" href="/settings/domain-ownership/hosts/{{ h.id }}/attestra-verify.txt">Download {{ h.file_name }}</a>
+    <form method="post" action="/settings/domain-ownership/hosts/{{ h.id }}/verify" class="inline-form">
       <button type="submit">Check now</button>
     </form>
   </div>
 
   {% if h.private_confirm and not h.verified %}
-  <details style="margin-top:14px">
+  <details class="dom-confirm">
     <summary>Private address: owner confirm</summary>
-    <form method="post" action="/settings/domain-ownership/hosts/{{ h.id }}/confirm" class="fields" style="margin-top:8px">
-      <label style="display:flex;gap:8px;align-items:flex-start">
+    <form method="post" action="/settings/domain-ownership/hosts/{{ h.id }}/confirm" class="fields fields-1">
+      <label class="check-row">
         <input type="checkbox" name="confirm" value="1" required>
         <span>I confirm this organization owns or controls <span class="mono">{{ h.hostname }}</span>.</span>
       </label>
@@ -83,11 +84,11 @@
         <label for="confirmed_by-{{ h.id }}">Confirmed by (name and role)</label>
         <input id="confirmed_by-{{ h.id }}" name="confirmed_by" required maxlength="200" placeholder="Alex Kim, Security lead">
       </div>
-      <button type="submit">Confirm ownership</button>
+      <div><button type="submit">Confirm ownership</button></div>
     </form>
   </details>
   {% endif %}
-</div>
+</section>
 {% endfor %}
 
 <p class="meta">Validity window for this organization: <b>{{ validity_days }}</b> days.
@@ -95,12 +96,4 @@
   <a href="/settings/ownership?tenant_id={{ tenant_id }}">Change validity days</a>
   {% endif %}
 </p>
-<script>
-document.addEventListener('click', function (ev) {
-  const btn = ev.target.closest('[data-copy]');
-  if (!btn) return;
-  const text = btn.getAttribute('data-copy') || '';
-  if (navigator.clipboard && text) navigator.clipboard.writeText(text);
-});
-</script>
 {% endblock %}

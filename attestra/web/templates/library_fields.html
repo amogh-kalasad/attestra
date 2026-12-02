@@ -1,12 +1,12 @@
-<div class="fields" style="grid-template-columns:1fr">
-  <div><label for="lf_title">Title *</label><input type="text" id="lf_title" name="title" required maxlength="300" value="{{ e.title if e else '' }}" placeholder="Reflected cross-site scripting"></div>
+<div class="fields fields-1">
+  <div><label for="lf_title">Title <span class="req" aria-hidden="true">*</span></label><input type="text" id="lf_title" name="title" required maxlength="300" value="{{ e.title if e else '' }}" placeholder="Reflected cross-site scripting"></div>
   <div><label for="lf_desc">Description</label><textarea id="lf_desc" name="description" rows="4">{{ e.description if e else '' }}</textarea></div>
   <div><label for="lf_impact">Impact</label><textarea id="lf_impact" name="impact" rows="3">{{ e.impact if e else '' }}</textarea></div>
   <div><label for="lf_rem">Remediation</label><textarea id="lf_rem" name="remediation" rows="4">{{ e.remediation if e else '' }}</textarea></div>
   <div><label for="lf_refs">References (one per line)</label><textarea id="lf_refs" name="references" rows="3">{{ (e.references if e else [])|join('\n') }}</textarea></div>
   <div><label for="lf_steps">Fix steps (simple English)</label><textarea id="lf_steps" name="fix_steps" rows="4">{{ e.fix_steps if e else '' }}</textarea></div>
 </div>
-<div class="fields">
+<div class="fields lf-meta">
   <div><label for="lf_cwe">CWE</label><input type="text" id="lf_cwe" name="cwe" value="{{ e.cwe if e and e.cwe else '' }}" placeholder="79"></div>
   <div><label for="lf_sev">Default severity</label><select id="lf_sev" name="default_severity">{% for s in severities %}<option value="{{ s }}" {% if (e.default_severity if e else 'medium') == s %}selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}</select></div>
   <div><label for="lf_importance">Importance</label>
@@ -26,9 +26,9 @@
     </select>
   </div>
   <div><label for="lf_tags">Tags (comma separated)</label><input type="text" id="lf_tags" name="tags" value="{{ (e.tags if e else [])|join(', ') }}" placeholder="web, injection"></div>
-  <div><label for="lf_rules">Tool rule ids for auto-suggest</label><input type="text" id="lf_rules" name="rule_ids" value="{{ (e.rule_ids if e else [])|join(', ') }}" placeholder="zap:40018, a nuclei template id"></div>
+  <div class="lf-rules"><label for="lf_rules">Tool rule ids for auto-suggest</label><input type="text" id="lf_rules" name="rule_ids" value="{{ (e.rule_ids if e else [])|join(', ') }}" placeholder="zap:40018, a nuclei template id"></div>
 </div>
-<div class="fields" style="grid-template-columns:1fr">
+<div class="fields fields-1 lf-snippets">
   <div><label for="lf_nginx">nginx snippet</label><textarea id="lf_nginx" name="snippet_nginx" rows="3" class="mono">{{ e.snippet_nginx if e else '' }}</textarea></div>
   <div><label for="lf_apache">Apache snippet</label><textarea id="lf_apache" name="snippet_apache" rows="3" class="mono">{{ e.snippet_apache if e else '' }}</textarea></div>
   <div><label for="lf_iis">IIS (web.config) snippet</label><textarea id="lf_iis" name="snippet_iis" rows="4" class="mono">{{ e.snippet_iis if e else '' }}</textarea></div>

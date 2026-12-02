@@ -1,5 +1,6 @@
 {% extends "_layout.html" %}
 {% block title %}Findings library &middot; Attestra{% endblock %}
+{% block main_class %}pg-set pg-lib{% endblock %}
 {% block main %}
 <div class="page-head">
   <div>
@@ -7,8 +8,8 @@
     <p class="lede">Reusable writeups for this tenant. Applying one to a finding only fills empty fields. <a href="/library/templates{% if tenant_id %}?tenant_id={{ tenant_id }}{% endif %}">Report templates</a> &middot; <a href="/">Back to engagements</a></p>
   </div>
 </div>
-<div class="card">
-<form method="get" action="/library" class="filter-bar">
+<div class="card lib-filter">
+<form method="get" action="/library" class="filter-bar" role="search" aria-label="Search the findings library">
   <div>
     <label for="lib_tenant">Tenant</label>
     <select id="lib_tenant" name="tenant_id">{% for t in tenants %}<option value="{{ t.id }}" {% if t.id == tenant_id %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select>
@@ -20,27 +21,31 @@
   <button type="submit">Search</button>
 </form>
 {% if tenant_id %}
-<form method="post" action="/library/seed" style="margin-top:12px"><input type="hidden" name="tenant_id" value="{{ tenant_id }}"><button type="submit" class="secondary">Add starter writeups</button></form>
+<form method="post" action="/library/seed" class="lib-seed"><input type="hidden" name="tenant_id" value="{{ tenant_id }}"><button type="submit" class="secondary">Add starter writeups</button></form>
 {% endif %}
 </div>
-<div class="card">
+<div class="card lib-results">
+<div class="table-wrap">
 <table>
-  <tr><th>Title</th><th>Severity</th><th>CWE</th><th>Tags</th></tr>
+  <thead><tr><th scope="col">Title</th><th scope="col">Severity</th><th scope="col">CWE</th><th scope="col">Tags</th></tr></thead>
+  <tbody>
   {% for e in entries %}
   <tr><td><a href="/library/{{ e.id }}">{{ e.title }}</a></td><td><span class="pill {{ e.default_severity }}">{{ e.default_severity }}</span></td>
-      <td>{% if e.cwe %}CWE-{{ e.cwe }}{% else %}-{% endif %}</td><td>{% for t in e.tags %}<span class="chip">{{ t }}</span>{% endfor %}</td></tr>
+      <td class="mono">{% if e.cwe %}CWE-{{ e.cwe }}{% else %}-{% endif %}</td><td><span class="chip-row">{% for t in e.tags %}<span class="chip">{{ t }}</span>{% endfor %}</span></td></tr>
   {% else %}
-  <tr><td colspan="4">No writeups{% if q %} match "{{ q }}"{% endif %} yet. {% if tenant_id %}Add starter writeups above, or create one below.{% else %}Pick a tenant first.{% endif %}</td></tr>
+  <tr><td colspan="4" class="empty-row">No writeups{% if q %} match "{{ q }}"{% endif %} yet. {% if tenant_id %}Add starter writeups above, or create one below.{% else %}Pick a tenant first.{% endif %}</td></tr>
   {% endfor %}
+  </tbody>
 </table>
+</div>
 </div>
 {% if tenant_id %}
 <div class="card">
-<h2>New writeup</h2>
+<h2 data-ico="book">New writeup</h2>
 <form method="post" action="/library">
   <input type="hidden" name="tenant_id" value="{{ tenant_id }}">
   {% set e = None %}{% include "library_fields.html" %}
-  <button type="submit">Create</button>
+  <div class="form-actions"><button type="submit">Create</button></div>
 </form>
 </div>
 {% endif %}

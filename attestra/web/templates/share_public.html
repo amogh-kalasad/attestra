@@ -5,93 +5,67 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>{{ v.target_name }} · {% if v.untested %}Not yet tested{% else %}Grade {{ v.grade }}{% endif %}</title>
-<style>
-  :root {
-    --bg: #F8FAFB; --card: #fff; --ink: #0B1220; --quiet: #64748B; --rule: #E8EDF1;
-    --accent: #0F766E; --ok: #15803D; --bad: #B91C1C;
-    --font: "Inter", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.55 var(--font); color: var(--ink); background: var(--bg); }
-  main { max-width: 880px; margin: 0 auto; padding: 28px 20px 56px; }
-  h1 { font-size: 26px; font-weight: 600; margin: 0 0 8px; }
-  h2 { font-size: 17px; font-weight: 600; margin: 28px 0 10px; }
-  .grade {
-    display: inline-block; background: #E8F6F3; color: var(--accent);
-    border-radius: 10px; padding: 10px 16px; font-weight: 700; font-size: 22px; margin: 8px 0 16px;
-  }
-  .card { background: var(--card); border: 1px solid var(--rule); border-radius: 14px; padding: 18px; margin: 12px 0; }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
-  th { color: var(--quiet); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
-  .meta { color: var(--quiet); font-size: 13px; }
-  .sev { font-weight: 600; text-transform: capitalize; }
-
-  /* ===== Attestra light design system ===== */
-  body { background: linear-gradient(180deg, #EEF8F6 0, var(--bg) 360px) no-repeat, var(--bg); }
-  .card { box-shadow: 0 1px 2px rgba(15,40,60,.04), 0 1px 3px rgba(15,40,60,.05); border-radius: 12px; }
-  .grade { border: 1px solid #CDEBE5; }
-  th { background: #F7F9FB; }
-  /* Editorial theme */
-  :root { --bg: #F5F8FC; --ink: #243B53; --quiet: #627D98; --rule: #E3E9F1; --accent: #0F766E; --ok: #187647; --bad: #B4232F; }
-  body { background: var(--bg); }
-  h1 { font-family: var(--font); font-weight: 600; font-size: 28px; }
-  .grade { background: #E7F3F2; color: var(--accent); border: 0; border-radius: 10px; padding: 10px 22px; font-family: var(--font); font-weight: 600; font-size: 24px; }
-  .card { border-radius: 18px; box-shadow: 0 1px 2px rgba(60,40,20,.03), 0 8px 24px rgba(60,40,20,.04); padding: 22px 24px; }
-  th { background: transparent; text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 12.5px; }
-  th, td { padding: 12px 10px; border-color: #F4EFE7; }
-</style>
-<link rel="stylesheet" href="/static/attestra.css?v=13">
-<script src="/static/attestra.js?v=10" defer></script>
+<link rel="stylesheet" href="/static/attestra.css?v=24">
+<script src="/static/attestra.js?v=24" defer></script>
 </head>
-<body class="public">
-<main>
-  <p class="meta">Shared security grade</p>
-  <h1>{{ v.target_name }}</h1>
-  {% if v.untested %}
-  <div class="grade" style="background:#F1F5F9;color:#475569;border-color:#CBD5E1">Not yet tested</div>
-  <p class="meta">No completed scan or imported results for this target. Absence of a grade is not evidence that the target is secure.</p>
-  {% else %}
-  <div class="grade">{{ v.grade }} · {{ v.score }}</div>
-  {% if v.kind == "scan" and v.scan_tool %}
-  <p class="meta">Scan tool: {{ v.scan_tool }}{% if v.scan_status %} ({{ v.scan_status }}){% endif %}</p>
-  {% endif %}
+<body class="public cm-public pg-share">
+<main id="main">
+  <div class="pub-head">
+    <p class="eyebrow">Shared security grade</p>
+    <h1>{{ v.target_name }}</h1>
+    {% if v.untested %}
+    <div><span class="grade grade-untested">Not yet tested</span></div>
+    <p class="meta">No completed scan or imported results for this target. Absence of a grade is not evidence that the target is secure.</p>
+    {% else %}
+    <div><span class="grade" aria-label="Grade {{ v.grade }}, score {{ v.score }}">{{ v.grade }} · {{ v.score }}</span></div>
+    {% if v.kind == "scan" and v.scan_tool %}
+    <p class="meta">Scan tool: {{ v.scan_tool }}{% if v.scan_status %} ({{ v.scan_status }}){% endif %}</p>
+    {% endif %}
+    {% endif %}
+  </div>
 
+  {% if not v.untested %}
   <section class="card">
     <h2>Score breakdown</h2>
+    <div class="table-wrap">
     <table>
-      <thead><tr><th>Check</th><th>Result</th><th>Points</th><th>Reason</th></tr></thead>
+      <thead><tr><th scope="col">Check</th><th scope="col">Result</th><th scope="col">Points</th><th scope="col">Reason</th></tr></thead>
       <tbody>
       {% for row in v.breakdown %}
         <tr>
-          <td>{{ row.check }}</td>
-          <td>{{ row.result }}</td>
-          <td>{{ row.points }}</td>
-          <td>{{ row.reason }}</td>
+          <td class="mono">{{ row.check }}</td>
+          <td><span class="res res-{{ row.result|string|lower }}">{{ row.result }}</span></td>
+          <td class="num">{{ row.points }}</td>
+          <td class="reason">{{ row.reason }}</td>
         </tr>
+      {% else %}
+        <tr><td colspan="4" class="empty">No checks recorded.</td></tr>
       {% endfor %}
       </tbody>
     </table>
+    </div>
   </section>
 
   <section class="card">
     <h2>Findings</h2>
     {% if v.findings %}
+    <div class="table-wrap">
     <table>
-      <thead><tr><th>Title</th><th>Severity</th><th>Status</th><th>Fix</th></tr></thead>
+      <thead><tr><th scope="col">Title</th><th scope="col">Severity</th><th scope="col">Status</th><th scope="col">Fix</th></tr></thead>
       <tbody>
       {% for f in v.findings %}
         <tr>
-          <td>{{ f.title }}</td>
-          <td class="sev">{{ f.severity }}</td>
+          <td class="ttl">{{ f.title }}</td>
+          <td><span class="pill {{ f.severity|lower }}">{{ f.severity }}</span></td>
           <td>{{ f.status|replace("_", " ") }}</td>
-          <td>{{ f.fix }}</td>
+          <td class="reason">{{ f.fix }}</td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
+    </div>
     {% else %}
-    <p class="meta">No findings for this target.</p>
+    <p class="empty">No findings for this target.</p>
     {% endif %}
   </section>
   {% endif %}

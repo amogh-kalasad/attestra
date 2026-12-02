@@ -1,0 +1,95 @@
+/* Attestra Carbon Mono - Appendix A copy-paste CSS
+   Extracted from Attestra_Carbon_Mono_Design_Spec-1.pdf pp.254-255 (PDF text; lines that the PDF visually wrapped were rejoined,
+   content otherwise unchanged). Order of application: A.1 -> A.2 -> (existing base stylesheet) -> A.3 -> A.4.
+   NOTE: the PDF says the *full* reference stylesheet is /workspace/attestra/Attestra_Carbon_Mono_reference.css (~120 KB);
+   it was NOT supplied with the PDF - only these four blocks. */
+
+/* ======== A.1 Font faces (PDF p.254) ======== */
+@font-face{font-family:"IBM Plex Sans";src:url("/static/fonts/IBMPlexSans-VF.woff2") format("woff2");font-weight:100 700;font-style:normal;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url("/static/fonts/JetBrainsMono-VF.woff2") format("woff2");font-weight:100 800;font-style:normal;font-display:swap}
+/* keep the existing Inter @font-face: it is the fallback in --font */
+
+/* ======== A.2 :root token block (PDF p.254) ======== */
+:root{
+/* surfaces */
+--bg:#0a0a0a; --card:#121212; --field:rgba(8,8,8,.62); --field-focus:rgba(8,8,8,.82); --tile:rgba(255,255,255,.06);
+--rule:#262626; --rule-2:#262626; --rule-3:#444444;
+/* text */
+--title:#fafafa; --ink:#e5e5e5; --ink-2:#d4d4d4; --quiet:#a3a3a3; --quiet-2:#737373;
+/* accent */
+--accent:#a3e635; --accent-hover:#bef264; --accent-soft:rgba(163,230,53,.18); --accent-line:rgba(190,242,100,.40);
+--accent-ink:#0a0a0a; --on-accent:#0a0a0a; --avatar-bg:#3f6212;
+--purple:#a3e635; --purple4:#bef264; --cyan:#bef264; --cyan6:#84cc16; --pink:#a3e635; --grad:#a3e635;
+/* status */
+--ok:#34d399; --pass:#6ee7b7; --ok-ink:#6ee7b7; --ok-bg:rgba(52,211,153,.16); --pass-bg:rgba(52,211,153,.16);
+--warn:#fb923c; --warnp:#fdba74; --warn-ink:#fdba74; --med:#fdba74; --warn-bg:rgba(251,146,60,.16); --warnp-bg:rgba(251,146,60,.16); --p-med-bg:rgba(251,146,60,.16);
+--bad:#f87171; --danger:#f87171; --fail:#fca5a5; --crit:#fca5a5; --err-ink:#fca5a5; --fail-bg:rgba(248,113,113,.16); --err-bg:rgba(248,113,113,.16); --p-crit-bg:rgba(248,113,113,.16);
+--high:#fda4af; --p-high-bg:rgba(251,113,133,.16);
+--info:#d4d4d4; --low:#d4d4d4; --run:#d4d4d4; --neu:#d4d4d4; --run-bg:rgba(163,163,163,.14); --neu-bg:rgba(255,255,255,.06);
+--p-low-bg:rgba(255,255,255,.06); --p-info-bg:rgba(190,242,100,.14);
+--dot-crit:#f87171; --dot-high:#fb7185; --dot-med:#fb923c; --dot-low:#a3a3a3; --dot-info:#bef264; --dot-prod:#f87171; --dot-stg:#bef264;
+/* shape + layout */
+--pillr:3px; --radius:4px; --radius-sm:3px; --radius-xs:2px; --shadow:0 20px 50px rgba(0,0,0,.40);
+--cmd-h:78px; --dock-h:96px; --control-h:40px; --rail-w:0px; --topbar-h:0px;
+/* type */
+--font:"IBM Plex Sans", Inter, sans-serif; --display:"JetBrains Mono", ui-monospace, monospace; --mono:"JetBrains Mono", ui-monospace, monospace;
+}
+
+/* ======== A.3 Carbon Mono overrides on the base stylesheet (PDF p.254) ======== */
+/* Carbon Mono overrides (applied after the base stylesheet) */
+.gridbg{background-image:linear-gradient(to right,rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.035) 1px,transparent 1px)!important;background-size:32px 32px!important}
+h1,h2,.display,.eyebrow{letter-spacing:-.02em}
+h1{font-weight:600}
+.eyebrow{text-transform:uppercase;letter-spacing:.14em}
+.card,.wiz,.stat-card,.stat,.md-list,.tile{box-shadow:none!important;border-color:#2a2a2a!important}
+.p-cmd,.dock{box-shadow:none!important;border-color:#333!important}
+.p-cmd{background:#111!important;color:#a3a3a3!important;border:1px solid #3f3f3f!important}
+.p-cmd:hover{border-color:#a3e635!important;color:#fafafa!important}
+.p-cmd kbd{background:#1c1c1c!important;border:1px solid #3f3f3f!important;color:#a3e635!important}
+button.primary,.btn.primary,.primary,.dock .dock-new{box-shadow:none!important}
+
+/* ======== A.4 Corrections F1-F9 (PDF pp.254-255) ======== */
+/* ===== Carbon Mono corrections (target design) — appended AFTER the recoloured attestra.css =====
+Each block replaces a leftover light-theme / unthemed rule found in the reference build. */
+/* F1 Dock "More" menu: .dock a (42x42 icon button) leaked onto menu links */
+.dock .menu-pop a { width: auto; height: auto; display: block; padding: 9px 12px; border-radius: 8px; font-size: 14px;
+font-weight: 500; white-space: nowrap; color: var(--ink-2); }
+.dock .menu-pop a:hover { background: var(--accent-soft); color: var(--title); }
+.dock .menu-pop a[aria-current=page] { background: var(--accent-soft); color: var(--accent-hover); box-shadow: none; }
+.dock .menu-pop { min-width: 230px; width: max-content; }
+/* F2 Engagement sub-navigation chips were white */
+.subnav a { background: var(--field); border: 1px solid var(--rule-3); color: var(--ink-2); }
+.subnav a:hover { border-color: var(--accent-line); color: var(--title); background: var(--accent-soft); }
+.subnav a[aria-current=page] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-hover); }
+/* F3 Framework control-status tiles (overview) were pastel light */
+.ov-kpi { background: var(--field) !important; border: 1px solid var(--rule) !important; }
+.ov-kpi-met { --k: #6ee7b7; } .ov-kpi-no_exceptions { --k: #bef264; } .ov-kpi-partial { --k: #fdba74; }
+.ov-kpi-not_met { --k: #fca5a5; } .ov-kpi-not_assessed { --k: #a3a3a3; }
+/* F4 Custom select hover/focus: no white flash, lime focus ring */
+.asel-trigger:hover { background: var(--field) !important; border-color: var(--quiet-2, #737373) !important; color: var(--title) !important; }
+.asel-trigger:focus-visible, .asel.is-open .asel-trigger { border-color: var(--accent) !important; box-shadow: 0 0 0 3px rgba(163,230,53,.22) !important; }
+/* F5 Confirm dialog had a transparent background (undefined --surface2) and a navy shadow */
+.confirm-dialog { background: #121212 !important; box-shadow: 0 20px 50px rgba(0,0,0,.55); }
+.confirm-dialog h2 { font-family: var(--display); color: var(--title); }
+/* F6 Register page light cards, logo drop zone, public grade chip, calendar legend swatches */
+.ls-card, .login-c .note { background: var(--card); border-color: var(--rule); color: var(--ink-2); }
+.ls-card li, .ls-card p { color: var(--ink-2); }
+.ls-card li b, .ls-card li strong { color: var(--title); }
+.logo-drop { background: var(--field); border-color: var(--accent-line); }
+.grade { background: var(--accent-soft) !important; color: var(--title) !important; border-color: var(--accent-line) !important; }
+.swatch { opacity: .9; }
+/* F7 Success flash border and tooltip font */
+.flash, .flash.ok { border-color: rgba(52,211,153,.35) !important; }
+.flash.err, .flash.error { border-color: rgba(248,113,113,.4) !important; }
+.flash.warn { border-color: rgba(251,146,60,.4) !important; }
+.status-pill.disabled, .status-pill.inactive { background: var(--neu-bg) !important; color: var(--quiet) !important; }
+.atip { font-family: var(--font); }
+/* F8 Native controls must inherit the UI font (login/register buttons rendered in Arial) */
+button, input, select, textarea { font-family: var(--font); }
+.login-p input { font-size: 14px; }
+.swatch[style*="FEE4E2"] { background: rgba(248,113,113,.16) !important; border-color: #f87171 !important; }
+.swatch[style*="FEF0C7"] { background: rgba(251,146,60,.16) !important; border-color: #fb923c !important; }
+.swatch[style*="DCFAE6"] { background: rgba(52,211,153,.16) !important; border-color: #34d399 !important; }
+/* F9 Step-number badges: dark text on #444 grey was ~2.2:1 */
+.wstep-link b, .ws .n { color: var(--ink-2); }
+.wstep-link.on b, .ws.on .n { color: var(--on-accent); }

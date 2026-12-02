@@ -1,0 +1,12 @@
+{# W-D: engagement sub-page navigation (F2 chips) for the PCI, ISO, AI drafts and SEBI pages.
+   Needs: e, principal; set sn_cur to "pci" | "iso" | "ai" | "sebi" before including. Mirrors the engagement page sub-nav gates. #}
+{% set sn_role = principal.role if principal else "" %}
+{% set sn = namespace(pci=false, iso=false) %}
+{% for fw_ in e.frameworks or [] %}{% set fw_s = fw_|string %}{% if fw_s.startswith("pci") %}{% set sn.pci = true %}{% endif %}{% if fw_s.startswith("iso27001") or fw_s.startswith("iso_27001") %}{% set sn.iso = true %}{% endif %}{% endfor %}
+<nav class="subnav" aria-label="Engagement sections">
+  <a href="/engagements/{{ e.id }}">Overview</a>
+  {% if sn.pci or sn_cur == "pci" %}<a href="/engagements/{{ e.id }}/pci"{% if sn_cur == "pci" %} aria-current="page"{% endif %}>PCI DSS</a>{% endif %}
+  {% if sn.iso or sn_cur == "iso" %}<a href="/engagements/{{ e.id }}/iso"{% if sn_cur == "iso" %} aria-current="page"{% endif %}>ISO 27001</a>{% endif %}
+  {% if can(sn_role, "report.generate") or sn_cur == "ai" %}<a href="/engagements/{{ e.id }}/ai-drafts"{% if sn_cur == "ai" %} aria-current="page"{% endif %}>AI drafts{% if sn_cur == "ai" and ai_off is defined and ai_off %} <span class="chip">off</span>{% endif %}</a>{% endif %}
+  {% if sn_cur == "sebi" %}<a href="/engagements/{{ e.id }}/sebi-timeline" aria-current="page">SEBI timeline</a>{% endif %}
+</nav>

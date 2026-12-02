@@ -1,5 +1,6 @@
 {% extends "_layout.html" %}
 {% block title %}AI provider &middot; Attestra{% endblock %}
+{% block main_class %}pg-set pg-ai{% endblock %}
 {% block main %}
 <div class="page-head">
   <div>
@@ -9,11 +10,11 @@
 </div>
 
 <div class="card">
-  <form method="post" action="/settings/ai" autocomplete="off">
+  <form method="post" action="/settings/ai" autocomplete="off" class="set-form">
     <div class="fields">
-      <div>
+      <div class="span-all">
         <label for="tenant_id">Tenant</label>
-        <select id="tenant_id" name="tenant_id" onchange="location.href='/settings/ai?tenant_id='+this.value">
+        <select id="tenant_id" name="tenant_id" data-nav="/settings/ai">
           {% for t in tenants %}
           <option value="{{ t.id }}" {% if t.id == tenant_id %}selected{% endif %}>{{ t.name }}</option>
           {% endfor %}
@@ -21,16 +22,16 @@
       </div>
     </div>
 
-    <h2>Enable</h2>
-    <div class="fields" style="grid-template-columns:1fr">
-      <label style="display:flex;gap:10px;align-items:flex-start">
+    <h2 class="set-sub">Enable</h2>
+    <div class="fields fields-1">
+      <label class="check-row">
         <input type="checkbox" name="enabled" value="1" {% if settings.enabled %}checked{% endif %}>
-        <span><strong>Enable AI for this tenant</strong><br>
+        <span><strong>Enable AI for this tenant</strong>
           <span class="hint">When off, no provider is built and no network calls are made for this tenant.</span></span>
       </label>
     </div>
 
-    <h2>Provider</h2>
+    <h2 class="set-sub">Provider</h2>
     <div class="fields">
       <div>
         <label for="provider">Provider</label>
@@ -48,19 +49,19 @@
         <label for="model">Model</label>
         <input id="model" name="model" type="text" value="{{ settings.model }}" placeholder="model id">
       </div>
-      <div style="grid-column:1/-1">
+      <div class="span-all">
         <label for="base_url">Base URL</label>
-        <input id="base_url" name="base_url" type="url" value="{{ settings.base_url }}" placeholder="Leave blank to use the provider default">
-        <div class="hint">Blank uses the catalog default for the selected provider. Override for proxies or self-hosted endpoints.</div>
+        <input id="base_url" name="base_url" type="url" value="{{ settings.base_url }}" placeholder="Leave blank to use the provider default" aria-describedby="base_url_hint">
+        <div class="hint" id="base_url_hint">Blank uses the catalog default for the selected provider. Override for proxies or self-hosted endpoints.</div>
       </div>
     </div>
 
-    <h2>API key</h2>
-    <div class="fields" style="grid-template-columns:1fr">
+    <h2 class="set-sub">API key</h2>
+    <div class="fields fields-1">
       <div>
         <label for="api_key">Paste API key</label>
-        <input id="api_key" name="api_key" type="password" value="" autocomplete="new-password" placeholder="{% if settings.has_api_key %}Key saved — paste a new key to replace{% else %}Paste API key, then Save{% endif %}">
-        <div class="hint">
+        <input id="api_key" name="api_key" type="password" value="" autocomplete="new-password" aria-describedby="api_key_hint" placeholder="{% if settings.has_api_key %}Key saved — paste a new key to replace{% else %}Paste API key, then Save{% endif %}">
+        <div class="hint" id="api_key_hint">
           {% if settings.has_api_key %}
           A key is saved for this tenant (encrypted). Leave blank to keep it. Values are never shown after save.
           {% else %}
@@ -69,33 +70,16 @@
         </div>
       </div>
       {% if settings.has_api_key %}
-      <label style="display:flex;gap:10px;align-items:flex-start">
+      <label class="check-row">
         <input type="checkbox" name="clear_api_key" value="1">
         <span><strong>Clear saved API key</strong></span>
       </label>
       {% endif %}
     </div>
 
-    <div class="row">
+    <div class="form-actions">
       <button type="submit">Save</button>
     </div>
   </form>
 </div>
-
-<script>
-(function () {
-  var sel = document.getElementById('provider');
-  var base = document.getElementById('base_url');
-  var model = document.getElementById('model');
-  if (!sel || !base || !model) return;
-  sel.addEventListener('change', function () {
-    var opt = sel.options[sel.selectedIndex];
-    if (!opt) return;
-    var defBase = opt.getAttribute('data-base') || '';
-    var defModel = opt.getAttribute('data-model') || '';
-    if (!base.value.trim()) base.placeholder = defBase || 'Leave blank to use the provider default';
-    if (!model.value.trim() && defModel) model.value = defModel;
-  });
-})();
-</script>
 {% endblock %}

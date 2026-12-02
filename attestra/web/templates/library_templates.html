@@ -1,5 +1,6 @@
 {% extends "_layout.html" %}
 {% block title %}Report templates &middot; Attestra{% endblock %}
+{% block main_class %}pg-set pg-rt{% endblock %}
 {% block main %}
 <div class="page-head">
   <div>
@@ -8,7 +9,7 @@
   </div>
 </div>
 
-<div class="card">
+<div class="card rt-picker">
 <form method="get" action="/library/templates" class="filter-bar">
   <div>
     <label for="rt_tenant">Tenant</label>
@@ -20,37 +21,37 @@
   </div>
   <button type="submit" class="secondary">Open</button>
 </form>
-<p class="hint" style="margin-top:12px;margin-bottom:0">Saved: {% for t in templates %}<a class="chip" href="/library/templates?tenant_id={{ tenant_id }}&kind={{ t.kind|urlencode }}">{{ t.kind }}{% if not t.enabled %} (off){% endif %}</a>{% else %}none yet{% endfor %}</p>
+<p class="hint rt-saved">Saved: {% for t in templates %}<a class="chip" href="/library/templates?tenant_id={{ tenant_id }}&kind={{ t.kind|urlencode }}">{{ t.kind }}{% if not t.enabled %} (off){% endif %}</a>{% else %}none yet{% endfor %}</p>
 </div>
 
 {% if tenant_id %}
 <div class="card">
-<form method="post" action="/library/templates" enctype="multipart/form-data">
+<form method="post" action="/library/templates" enctype="multipart/form-data" class="rt-form">
   <input type="hidden" name="tenant_id" value="{{ tenant_id }}"><input type="hidden" name="kind" value="{{ kind }}">
-  <div class="card-head" style="margin-top:-20px">
-    <h2 style="margin:0;padding:0;border:0">Template settings</h2>
-    <label style="display:inline-flex;align-items:center;gap:10px;font-size:14px;font-weight:500;min-height:44px;cursor:pointer;margin:0;color:var(--ink)">
-      <input type="checkbox" name="enabled" value="1" {% if not t or t.enabled %}checked{% endif %} style="width:18px;height:18px">
+  <div class="card-head" data-ico="report">
+    <h2>Template settings</h2>
+    <label class="check-inline">
+      <input type="checkbox" name="enabled" value="1" {% if not t or t.enabled %}checked{% endif %}>
       Use this template
     </label>
   </div>
-  <div class="fields" style="grid-template-columns:1fr">
+  <div class="fields fields-1">
     <div><label for="rt_cover">Cover title</label><input type="text" id="rt_cover" name="cover_title" value="{{ t.cover_title if t else '' }}" placeholder="Security assessment report"></div>
-    <div><label for="rt_disclaimer">Disclaimer</label><textarea id="rt_disclaimer" name="disclaimer" rows="4" placeholder="Leave empty to use the built-in disclaimer">{{ t.disclaimer if t else '' }}</textarea>
-      <div class="hint">Shown in Assumptions, limitations and confidentiality. Empty keeps the default from template_config.yaml.</div></div>
-    <div><label for="rt_sections">Section order</label><input type="text" id="rt_sections" name="sections" value="{{ (t.sections if t else sections)|join(', ') }}">
-      <div class="hint">Comma separated: {{ sections|join(', ') }}</div></div>
+    <div><label for="rt_disclaimer">Disclaimer</label><textarea id="rt_disclaimer" name="disclaimer" rows="4" placeholder="Leave empty to use the built-in disclaimer" aria-describedby="rt_disclaimer_hint">{{ t.disclaimer if t else '' }}</textarea>
+      <div class="hint" id="rt_disclaimer_hint">Shown in Assumptions, limitations and confidentiality. Empty keeps the default from template_config.yaml.</div></div>
+    <div><label for="rt_sections">Section order</label><input type="text" id="rt_sections" name="sections" value="{{ (t.sections if t else sections)|join(', ') }}" aria-describedby="rt_sections_hint">
+      <div class="hint" id="rt_sections_hint">Comma separated: {{ sections|join(', ') }}</div></div>
     <div>
       <label for="rt_logo">Logo</label>
       <div class="logo-drop">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
-        <input type="file" id="rt_logo" name="logo" accept="image/png,image/jpeg,image/gif" style="max-width:280px">
-        <span class="hint">PNG, JPEG or GIF, up to 500 KB</span>
+        <svg class="logo-drop-ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
+        <input type="file" id="rt_logo" name="logo" accept="image/png,image/jpeg,image/gif" aria-describedby="rt_logo_hint">
+        <span class="hint" id="rt_logo_hint">PNG, JPEG or GIF, up to 500 KB</span>
       </div>
-      {% if t and t.logo %}<div class="row" style="margin-top:10px"><img src="{{ t.logo }}" alt="current logo" style="max-height:40px"><label style="margin:0"><input type="checkbox" name="clear_logo" value="1"> Remove logo</label></div>{% endif %}
+      {% if t and t.logo %}<div class="row logo-current"><img class="logo-preview" src="{{ t.logo }}" alt="current logo"><label class="check-inline"><input type="checkbox" name="clear_logo" value="1"> Remove logo</label></div>{% endif %}
     </div>
-    <div><label for="rt_source">Template source</label><textarea id="rt_source" name="source" rows="12" class="mono" style="font-family:var(--mono);font-size:13px">{{ t.source if t else '' }}</textarea>
-      <div class="hint">Leave empty to keep the built-in report for this kind (cover, logo and disclaimer still apply)</div></div>
+    <div><label for="rt_source">Template source</label><textarea id="rt_source" name="source" rows="12" class="mono" aria-describedby="rt_source_hint">{{ t.source if t else '' }}</textarea>
+      <div class="hint" id="rt_source_hint">Leave empty to keep the built-in report for this kind (cover, logo and disclaimer still apply)</div></div>
     <div><label for="rt_upload">Or upload a template file</label><input type="file" id="rt_upload" name="upload" accept=".html,.j2,.jinja,.txt"></div>
   </div>
   <div class="actions-split">
@@ -59,7 +60,7 @@
   </div>
 </form>
 </div>
-<div class="card"><h2>Built-in library layout</h2><p class="meta">Copy and change it. Variables: eng, tenant, findings, by_sev, severities, frameworks, imports, cover_title, logo, sections, kind, version, generated_by, generated_at.</p>
-<pre class="mono" style="white-space:pre-wrap;font-size:12px;margin:0">{{ default_source }}</pre></div>
+<div class="card"><h2 data-ico="layers">Built-in library layout</h2><p class="meta">Copy and change it. Variables: eng, tenant, findings, by_sev, severities, frameworks, imports, cover_title, logo, sections, kind, version, generated_by, generated_at.</p>
+<pre class="code-block rt-default" tabindex="0" aria-label="Built-in report template source">{{ default_source }}</pre></div>
 {% endif %}
 {% endblock %}

@@ -1,6 +1,14 @@
 {% extends "_layout.html" %}
 {% block title %}New engagement &middot; Attestra{% endblock %}
+{% block main_class %}pg-wiz{% endblock %}
 {% block main %}
+{#- Wizard option data. Prefer the server context (see docs/uiux/handoff/W-B.md: requested ui.py keys);
+    the literals below mirror attestra.models / attestra.web.ui constants as of 2026-12-02 and are only a fallback. -#}
+{% set wiz_kinds = asset_kinds if asset_kinds is defined else {"web_app": "Web application (URL)", "api": "API (base URL)", "host": "Host / IP / CIDR", "repo": "Source repository or path", "image": "Container image", "cloud_account": "Cloud account", "mobile_app": "Mobile app", "ai_app": "AI application / LLM endpoint"} %}
+{% set wiz_envs = environments if environments is defined else ["production", "staging", "uat", "dev", "demo"] %}
+{% set wiz_tests = wiz_test_types if wiz_test_types is defined else {"web_dast": {"label": "Web application scan", "standard": "OWASP Top 10"}, "api_dast": {"label": "API security scan", "standard": "OWASP API Security Top 10"}, "manual_pt": {"label": "Manual penetration test", "standard": "OWASP WSTG / ASVS"}, "tls": {"label": "TLS / SSL configuration", "standard": "PCI DSS 4.2.1"}, "network_va": {"label": "Network / host vulnerability assessment", "standard": "CVE / CIS"}, "sca_container": {"label": "Dependencies and container images (SCA)", "standard": "OWASP A06"}, "sast": {"label": "Source code and secrets (SAST)", "standard": "OWASP ASVS"}, "iac_cloud": {"label": "Cloud / IaC configuration", "standard": "CIS Benchmarks"}, "mobile": {"label": "Mobile app assessment", "standard": "OWASP MASVS"}, "ai_llm": {"label": "LLM vulnerability assessment", "standard": "OWASP LLM Top 10 (2025)"}, "ai_agent": {"label": "Agentic AI security assessment", "standard": "OWASP Agentic Applications"}} %}
+{% set wiz_allowed = wiz_allowed_tests if wiz_allowed_tests is defined else {"va": ["web_dast", "api_dast", "tls", "network_va", "sca_container", "sast", "iac_cloud", "mobile", "ai_llm", "ai_agent"], "pt": ["manual_pt"], "vapt": ["web_dast", "api_dast", "manual_pt", "tls", "network_va", "sca_container", "sast", "iac_cloud", "mobile", "ai_llm", "ai_agent"]} %}
+{% set wiz_defaults = wiz_default_tests if wiz_default_tests is defined else {"va": {"web_app": ["web_dast", "tls"], "api": ["api_dast", "tls"], "host": ["network_va", "tls"], "repo": ["sast", "sca_container"], "image": ["sca_container"], "cloud_account": ["iac_cloud"], "mobile_app": ["mobile"], "ai_app": ["ai_llm", "ai_agent"]}, "pt": {"web_app": ["manual_pt"], "api": ["manual_pt"], "host": ["manual_pt"], "repo": ["manual_pt"], "image": ["manual_pt"], "cloud_account": ["manual_pt"], "mobile_app": ["manual_pt"], "ai_app": ["manual_pt"]}, "vapt": {"web_app": ["web_dast", "tls", "manual_pt"], "api": ["api_dast", "tls", "manual_pt"], "host": ["network_va", "tls"], "repo": ["sast", "sca_container"], "image": ["sca_container"], "cloud_account": ["iac_cloud"], "mobile_app": ["mobile", "manual_pt"], "ai_app": ["ai_llm", "ai_agent"]}} %}
 <nav class="breadcrumb" aria-label="Breadcrumb">
   <a href="/">Engagements</a>
   <span aria-hidden="true">/</span>
@@ -8,93 +16,241 @@
 </nav>
 <div class="page-head">
   <div>
+    <p class="eyebrow">Command studio</p>
     <h1>New engagement</h1>
-    <p class="lede">Next you record the signed authorization, add the targets (URLs, APIs, hosts…) with their environment and planned tests, then scan or import results and generate reports.</p>
-    <div class="step-rail" aria-label="Step 1 of 6">
-      <div class="step on"><div class="bar"></div><span>1. Client &amp; engagement</span></div>
-      <div class="step"><div class="bar"></div><span>2. Signed authorization</span></div>
-      <div class="step"><div class="bar"></div><span>3. Targets in scope</span></div>
-      <div class="step"><div class="bar"></div><span>4. Test plan</span></div>
-      <div class="step"><div class="bar"></div><span>5. Import results</span></div>
-      <div class="step"><div class="bar"></div><span>6. Reports</span></div>
-    </div>
+    <p class="lede">Seven steps to a ready workspace: the official engagement is created first, then authorization and targets are recorded with the same endpoints used on the engagement page.</p>
   </div>
 </div>
+<noscript><div class="flash info" role="status">JavaScript is off, so every official field is shown as one form. Record the signed authorization and add targets on the engagement page after you create the engagement.</div></noscript>
 
-<form method="post" action="/engagements/new" id="new_eng_form">
-  <div class="card">
-    <h2>Client</h2>
-    <p class="hint" style="margin-top:0;margin-bottom:14px">Who the engagement is for. Industry and country drive compliance framework recommendations.</p>
-    <div class="fields">
-      {% if own_org %}<div><label for="tenant">Organization</label><input type="text" id="tenant" name="tenant" value="{{ own_org }}" readonly aria-readonly="true"><p class="muted" style="margin:4px 0 0;font-size:12px">Engagements are created for your own organization.</p></div>{% else %}<div><label for="tenant">Client / company name <span style="color:var(--danger)">*</span></label><input type="text" id="tenant" name="tenant" required placeholder="Example Retail Pvt Ltd"></div>{% endif %}
-      <div><label for="industry">Industry <span style="color:var(--danger)">*</span></label>
-        <select id="industry" name="industry" required>
-          <option value="">Select industry</option>
-          {% for k, meta in industries.items() %}<option value="{{ k }}">{{ meta.label }}</option>{% endfor %}
-        </select></div>
-      <div><label for="country">Country <span style="color:var(--danger)">*</span></label>
-        <select id="country" name="country" required>
-          <option value="">Select country</option>
-          {% for code, label in countries.items() %}<option value="{{ code }}">{{ label }} ({{ code }})</option>{% endfor %}
-        </select>
-        <div class="hint">Primary country of incorporation / jurisdiction. Multi-country operations are not modeled yet.</div></div>
-      <div><label for="contact_name">Client contact</label><input type="text" id="contact_name" name="contact_name" placeholder="Name, role"></div>
-      <div><label for="contact_email">Contact email</label><input type="email" id="contact_email" name="contact_email" placeholder="security@client.com"></div>
-    </div>
-    <label for="regulatory_status">Regulatory status / jurisdiction (optional)</label>
-    <textarea id="regulatory_status" name="regulatory_status" rows="2" placeholder="Licence, regulated-entity category, applicable jurisdictions…"></textarea>
-    <label id="scope_label">Technical scope (optional)</label>
-    <div class="checks" role="group" aria-labelledby="scope_label">
-      {% for k, meta in technical_scopes.items() %}
-      <label><input type="checkbox" name="technical_scope" value="{{ k }}" class="tscope"> {{ meta.label }}</label>
-      {% endfor %}
-    </div>
-    <p class="hint">An existing client name reuses that client; filled-in profile details update it.</p>
-  </div>
+<form method="post" action="/engagements/new" id="new_eng_form" class="wiz" data-wiz>
+  <nav class="wrail" aria-label="Creation steps">
+    <ol>
+      <li><a class="wstep-link on" href="#wiz-step-1" data-goto="1"><b>01</b><span>Client</span></a></li>
+      <li><a class="wstep-link" href="#wiz-step-2" data-goto="2"><b>02</b><span>Type &amp; frameworks</span></a></li>
+      <li class="wiz-extra"><a class="wstep-link" href="#wiz-step-3" data-goto="3"><b>03</b><span>Targets</span></a></li>
+      <li class="wiz-extra"><a class="wstep-link" href="#wiz-step-4" data-goto="4"><b>04</b><span>Authorization</span></a></li>
+      <li class="wiz-extra"><a class="wstep-link" href="#wiz-step-5" data-goto="5"><b>05</b><span>Test plan</span></a></li>
+      <li><a class="wstep-link" href="#wiz-step-6" data-goto="6"><b>06</b><span>Dates</span></a></li>
+      <li class="wiz-extra"><a class="wstep-link" href="#wiz-step-7" data-goto="7"><b>07</b><span>Review</span></a></li>
+    </ol>
+  </nav>
 
-  <div class="card">
-    <h2>Engagement</h2>
-    <p class="hint" style="margin-top:0;margin-bottom:14px">Scope, schedule and the reports this client needs.</p>
-    <div class="fields">
-      <div><label for="name">Engagement name <span style="color:var(--danger)">*</span></label><input type="text" id="name" name="name" required placeholder="FY27 Q3 pentest: customer portal"></div>
-      <div><label for="type">Type of test <span style="color:var(--danger)">*</span></label>
-        <select id="type" name="type">{% for k, label in types.items() %}<option value="{{ k }}" {{ "selected" if k == "vapt" }}>{{ label }}</option>{% endfor %}</select></div>
-      <div><label for="window_start">Test window start</label><input type="date" id="window_start" name="window_start" value="{{ today }}"></div>
-      <div><label for="window_end">Test window end</label><input type="date" id="window_end" name="window_end" min="{{ today }}">
-        <div class="hint">Must be on or after the start date.</div></div>
+  <div class="wform">
+    <div class="wsteps">
+      <div class="flash err wiz-err" id="wiz_err" role="alert" tabindex="-1" hidden></div>
+
+      {# ---------------------------------------------------------------- 01 Client #}
+      <section class="wstep" id="wiz-step-1" data-step="1" aria-labelledby="wiz-h-1">
+        <div class="whead">
+          <h2 id="wiz-h-1" tabindex="-1">Client</h2>
+          <p class="hint">Who the engagement is for. Industry and country drive compliance framework recommendations.</p>
+        </div>
+        <div class="wbody">
+          <div class="fields wgrid">
+            {% if own_org %}<div><label for="tenant">Organization</label><input type="text" id="tenant" name="tenant" value="{{ own_org }}" readonly aria-readonly="true"><p class="hint">Engagements are created for your own organization.</p></div>{% else %}<div><label for="tenant">Client / company name <span class="req" aria-hidden="true">*</span></label><input type="text" id="tenant" name="tenant" required autocomplete="organization" placeholder="Example Retail Pvt Ltd"></div>{% endif %}
+            <div><label for="industry">Industry <span class="req" aria-hidden="true">*</span></label>
+              <select id="industry" name="industry" required>
+                <option value="">Select industry</option>
+                {% for k, meta in industries.items() %}<option value="{{ k }}">{{ meta.label }}</option>{% endfor %}
+              </select></div>
+            <div><label for="country">Country <span class="req" aria-hidden="true">*</span></label>
+              <select id="country" name="country" required>
+                <option value="">Select country</option>
+                {% for code, label in countries.items() %}<option value="{{ code }}">{{ label }} ({{ code }})</option>{% endfor %}
+              </select>
+              <div class="hint">Primary country of incorporation / jurisdiction. Multi-country operations are not modeled yet.</div></div>
+            <div><label for="contact_name">Client contact</label><input type="text" id="contact_name" name="contact_name" placeholder="Name, role"></div>
+            <div><label for="contact_email">Contact email</label><input type="email" id="contact_email" name="contact_email" placeholder="security@client.com"></div>
+          </div>
+          <label for="regulatory_status">Regulatory status / jurisdiction (optional)</label>
+          <textarea id="regulatory_status" name="regulatory_status" rows="3" placeholder="Licence, regulated-entity category, applicable jurisdictions…"></textarea>
+          <label id="scope_label">Technical scope (optional)</label>
+          <div class="checks" role="group" aria-labelledby="scope_label">
+            {% for k, meta in technical_scopes.items() %}
+            <label><input type="checkbox" name="technical_scope" value="{{ k }}" class="tscope"> {{ meta.label }}</label>
+            {% endfor %}
+          </div>
+          <p class="hint">An existing client name reuses that client; filled-in profile details update it.</p>
+        </div>
+      </section>
+
+      {# ---------------------------------------------------------------- 02 Type & frameworks #}
+      <section class="wstep" id="wiz-step-2" data-step="2" aria-labelledby="wiz-h-2">
+        <div class="whead">
+          <h2 id="wiz-h-2" tabindex="-1">Type &amp; frameworks</h2>
+          <p class="hint">Scope, schedule and the reports this client needs.</p>
+        </div>
+        <div class="wbody">
+          <div class="fields wgrid wgrid-2">
+            <div><label for="name">Engagement name <span class="req" aria-hidden="true">*</span></label><input type="text" id="name" name="name" required placeholder="FY27 Q3 pentest: customer portal"></div>
+            <div><label for="type">Type of test <span class="req" aria-hidden="true">*</span></label>
+              <select id="type" name="type" required>{% for k, label in types.items() %}<option value="{{ k }}" {{ "selected" if k == "vapt" }}>{{ label }}</option>{% endfor %}</select></div>
+          </div>
+
+          <h3 id="fw_heading" class="wsub">Compliance Frameworks to Report Against</h3>
+          <p class="hint">Recommendations use only frameworks already configured in Attestra. They are advisory, not a legal conclusion.</p>
+          {% if recommend_disclaimer %}<p class="meta">{{ recommend_disclaimer }}</p>{% endif %}
+          <div class="form-actions wfw-actions">
+            <button type="button" id="fw_recommend" class="secondary">Generate recommendations</button>
+            <button type="button" id="fw_add_more" class="secondary">Add more frameworks</button>
+            <button type="button" id="fw_clear" class="ghost">Clear</button>
+          </div>
+          <div class="flash err" id="fw_rec_error" role="alert" hidden></div>
+          <div id="fw_recommendations" class="meta wfw-recs" aria-live="polite" hidden></div>
+          <label id="fw_label" class="meta">Selected frameworks</label>
+          <div class="checks label-chips" role="group" aria-labelledby="fw_label" id="fw_selected">
+            {% for k, n in frameworks.items() %}
+            <label data-fw="{{ k }}" hidden><input type="checkbox" name="frameworks" value="{{ k }}" class="fw"> {{ n }}</label>
+            {% endfor %}
+          </div>
+          <details id="fw_all_panel" class="wfw-all">
+            <summary>All configured frameworks</summary>
+            <div class="checks label-chips" id="fw_all_list">
+              {% for k, n in frameworks.items() %}
+              <label><input type="checkbox" value="{{ k }}" class="fw-pick"> {{ n }} <span class="meta mono">({{ k }})</span></label>
+              {% endfor %}
+            </div>
+          </details>
+          <p class="hint">Selecting Industry and Country auto-fills recommended frameworks (Type of test and technical scope refine when set). Changing Industry, Country, Type, or technical scope — or clicking Generate — replaces the checked set with the new recommendations (including after Add more picks). Use Clear to empty the selection.</p>
+        </div>
+      </section>
+
+      {# Steps 3, 4, 5 and 7 are hidden and their inputs disabled without JS (nothing posts to /engagements/new from them); attestra.js (W-B section) enables them. #}
+      {# ---------------------------------------------------------------- 03 Targets (JS only; posted to /engagements/{eid}/targets after create) #}
+      <section class="wstep wiz-extra" id="wiz-step-3" data-step="3" aria-labelledby="wiz-h-3">
+        <div class="whead">
+          <h2 id="wiz-h-3" tabindex="-1">Targets</h2>
+          <p class="hint">Optional now. With JavaScript, each filled target is added after the engagement is created, using the same form as the engagement page. Without JavaScript, add targets after you create the engagement.</p>
+        </div>
+        <div class="wbody">
+          <p class="meta">Add one or more targets below. Leave the identifier blank to skip this step.</p>
+          <div id="wiz_targets" class="wtargets"></div>
+          <div class="form-actions"><button type="button" class="secondary" id="wiz_add_target">+ Add another target</button></div>
+        </div>
+      </section>
+
+      {# ---------------------------------------------------------------- 04 Authorization (JS only; multipart POST /engagements/{eid}/authorizations) #}
+      <section class="wstep wiz-extra" id="wiz-step-4" data-step="4" aria-labelledby="wiz-h-4">
+        <div class="whead">
+          <h2 id="wiz-h-4" tabindex="-1">Authorization</h2>
+          <p class="hint">Optional now. Record the client's signed permission to test; the document is stored with its SHA-256 hash. If you fill in any field here, the signed document is required.</p>
+        </div>
+        <div class="wbody">
+          <div class="fields wgrid">
+            <div><label for="wiz_document">Signed document (PDF, image or text)</label><input type="file" id="wiz_document" name="wiz_document" disabled data-wiz-off data-post="document"></div>
+            <div><label for="wiz_signer">Signed by (name, role)</label><input type="text" id="wiz_signer" name="wiz_signer" disabled data-wiz-off data-post="signer" placeholder="Jane Doe, CISO"></div>
+            <div><label for="wiz_signed_on">Signed on</label><input type="date" id="wiz_signed_on" name="wiz_signed_on" disabled data-wiz-off data-post="signed_on" value="{{ today }}"></div>
+            <div><label for="wiz_expires_on">Valid until</label><input type="date" id="wiz_expires_on" name="wiz_expires_on" disabled data-wiz-off data-post="expires_on" min="{{ today }}" data-default-days="90" aria-describedby="wiz_expires_hint">
+              <div class="hint" id="wiz_expires_hint">Defaults to 90 days from today. The engagement page defaults to the test window end when one is set.</div></div>
+          </div>
+          <label id="wiz_env_label">Environments the client authorizes for testing <span class="hint">(tick at least one)</span></label>
+          <div class="checks" role="group" aria-labelledby="wiz_env_label" id="wiz_envs">
+            {% for env in wiz_envs %}<label><input type="checkbox" name="wiz_environments" data-post="environments" disabled data-wiz-off value="{{ env }}" {{ "checked" if env in ("staging", "uat") }}> <span class="env env-{{ env }}">{{ env }}</span></label>{% endfor %}
+          </div>
+          <label for="wiz_roe">Rules of engagement (testing hours, exclusions, contacts, intrusive tests allowed?)</label>
+          <textarea id="wiz_roe" name="wiz_roe" disabled data-wiz-off data-post="rules_of_engagement" rows="3" placeholder="Testing 10:00-18:00 IST only. No denial-of-service. Production: non-intrusive scans only. Emergency contact: ..."></textarea>
+        </div>
+      </section>
+
+      {# ---------------------------------------------------------------- 05 Test plan (client side only) #}
+      <section class="wstep wiz-extra" id="wiz-step-5" data-step="5" aria-labelledby="wiz-h-5">
+        <div class="whead">
+          <h2 id="wiz-h-5" tabindex="-1">Test plan</h2>
+          <p class="hint">What the testing should cover. Optional.</p>
+        </div>
+        <div class="wbody">
+          <label for="wiz_plan_notes">Plan notes (optional)</label>
+          <textarea id="wiz_plan_notes" name="wiz_plan_notes" disabled data-wiz-off rows="5" placeholder="Coverage expectations, out-of-scope items, import sources…" aria-describedby="wiz_plan_hint"></textarea>
+          <p class="hint" id="wiz_plan_hint">There is no separate test-plan API. Notes here are appended to each wizard-added target, and the engagement page builds the plan from those targets after create.</p>
+        </div>
+      </section>
+
+      {# ---------------------------------------------------------------- 06 Dates #}
+      <section class="wstep" id="wiz-step-6" data-step="6" aria-labelledby="wiz-h-6">
+        <div class="whead">
+          <h2 id="wiz-h-6" tabindex="-1">Dates</h2>
+          <p class="hint">The test window for this engagement.</p>
+        </div>
+        <div class="wbody">
+          <div class="fields wgrid wgrid-2">
+            <div><label for="window_start">Test window start</label><input type="date" id="window_start" name="window_start" value="{{ today }}"></div>
+            <div><label for="window_end">Test window end</label><input type="date" id="window_end" name="window_end" min="{{ today }}" aria-describedby="window_end_hint">
+              <div class="hint" id="window_end_hint">Must be on or after the start date.</div></div>
+          </div>
+          <p class="meta">{% if actor %}Created by <span class="mono">{{ actor }}</span>. {% endif %}Findings can be assigned to testers once they exist.</p>
+          <p class="hint">No engagement-wide team is assigned here.</p>
+        </div>
+      </section>
+
+      {# ---------------------------------------------------------------- 07 Review (JS only; filled by attestra.js (W-B section)) #}
+      <section class="wstep wiz-extra" id="wiz-step-7" data-step="7" aria-labelledby="wiz-h-7">
+        <div class="whead">
+          <h2 id="wiz-h-7" tabindex="-1">Review</h2>
+          <p class="hint">Check the official fields, then create the engagement. Authorization and targets, if filled in, are saved immediately afterwards.</p>
+        </div>
+        <div class="wbody">
+          <dl class="wreview" id="wiz_review">
+            <div><dt>Client</dt><dd data-rev="client">—</dd></div>
+            <div><dt>Industry / country</dt><dd data-rev="industry_country">—</dd></div>
+            <div><dt>Engagement</dt><dd data-rev="engagement">—</dd></div>
+            <div><dt>Type</dt><dd data-rev="type">—</dd></div>
+            <div><dt>Frameworks</dt><dd data-rev="frameworks">—</dd></div>
+            <div><dt>Test window</dt><dd data-rev="window">—</dd></div>
+            <div><dt>Targets prepared</dt><dd data-rev="targets">None in this wizard — you can add targets after create.</dd></div>
+            <div><dt>Authorization prepared</dt><dd data-rev="authorization">None in this wizard — you can record it after create.</dd></div>
+          </dl>
+          <p class="wprogress meta" id="wiz_progress" role="status" aria-live="polite"></p>
+        </div>
+      </section>
     </div>
 
-    <h2 id="fw_heading">Compliance Frameworks to Report Against</h2>
-    <p class="hint" style="margin-top:0">Recommendations use only frameworks already configured in Attestra. They are advisory, not a legal conclusion.</p>
-    {% if recommend_disclaimer %}<p class="meta">{{ recommend_disclaimer }}</p>{% endif %}
-    <div class="form-actions" style="margin:10px 0 14px">
-      <button type="button" id="fw_recommend" class="secondary">Generate recommendations</button>
-      <button type="button" id="fw_add_more" class="secondary">Add more frameworks</button>
-      <button type="button" id="fw_clear" class="secondary">Clear</button>
+    <div class="wfoot">
+      <a class="btn secondary" href="/">Cancel</a>
+      <span class="wfoot-sp" aria-hidden="true"></span>
+      <button type="button" class="secondary" id="wiz_back" hidden>Back</button>
+      <button type="button" id="wiz_next" hidden>Continue</button>
+      <button type="submit" id="wiz_create">Create engagement</button>
     </div>
-    <div class="flash err" id="fw_rec_error" hidden></div>
-    <div id="fw_recommendations" class="meta" style="margin-bottom:12px" hidden></div>
-    <label id="fw_label" class="meta">Selected frameworks</label>
-    <div class="checks label-chips" role="group" aria-labelledby="fw_label" id="fw_selected">
-      {% for k, n in frameworks.items() %}
-      <label data-fw="{{ k }}" hidden><input type="checkbox" name="frameworks" value="{{ k }}" class="fw"> {{ n }}</label>
-      {% endfor %}
-    </div>
-    <details id="fw_all_panel" style="margin-top:10px">
-      <summary>All configured frameworks</summary>
-      <div class="checks label-chips" id="fw_all_list">
-        {% for k, n in frameworks.items() %}
-        <label><input type="checkbox" value="{{ k }}" class="fw-pick"> {{ n }} <span class="meta">({{ k }})</span></label>
-        {% endfor %}
-      </div>
-    </details>
-    <p class="hint">Selecting Industry and Country auto-fills recommended frameworks (Type of test and technical scope refine when set). Changing Industry, Country, Type, or technical scope — or clicking Generate — replaces the checked set with the new recommendations (including after Add more picks). Use Clear to empty the selection.</p>
-  </div>
-
-  <div class="form-actions">
-    <button type="submit">Create engagement</button>
-    <a class="btn secondary" href="/">Cancel</a>
   </div>
 </form>
-{# Framework recommend/clear/add-more handlers live in /static/attestra.js (CSP blocks inline script). #}
+
+{# One target card; attestra.js (W-B section) clones it and replaces __N__ with the card number.
+   data-post holds the exact field name POSTed to /engagements/{eid}/targets (same names as engagement.html's add-target form;
+   in this form the inputs are prefixed wiz_ so they never collide with the engagement's own "name" field). #}
+<template id="wiz_target_tpl">
+  <fieldset class="card wtarget" data-target="__N__">
+    <legend class="wtarget-head"><span class="mono">Target __N__</span></legend>
+    <div class="fields wgrid">
+      <div><label for="wiz_kind___N__">What is it?</label>
+        <select id="wiz_kind___N__" name="wiz_kind___N__" data-post="kind" data-wiz-kind>{% for k, label in wiz_kinds.items() %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select></div>
+      <div class="wspan-2"><label for="wiz_identifier___N__">URL / address / identifier</label>
+        <input type="text" id="wiz_identifier___N__" name="wiz_identifier___N__" data-post="identifier" data-wiz-ident placeholder="https://staging.client.com"></div>
+      <div><label for="wiz_tname___N__">Friendly name</label><input type="text" id="wiz_tname___N__" name="wiz_tname___N__" data-post="name" placeholder="Customer portal (staging)"></div>
+      <div><label for="wiz_environment___N__">Environment</label>
+        <select id="wiz_environment___N__" name="wiz_environment___N__" data-post="environment">{% for env in wiz_envs %}<option value="{{ env }}" {{ "selected" if env == "staging" }}>{{ env|capitalize }}</option>{% endfor %}</select></div>
+      <div><label for="wiz_criticality___N__">Business criticality</label>
+        <select id="wiz_criticality___N__" name="wiz_criticality___N__" data-post="criticality">{% for c, lbl in [(5, "crown jewel"), (4, "high"), (3, "medium"), (2, "low-medium"), (1, "low")] %}<option value="{{ c }}" {{ "selected" if c == 3 }}>{{ c }} ({{ lbl }})</option>{% endfor %}</select></div>
+      <div><label for="wiz_exposure___N__">Exposure</label>
+        <select id="wiz_exposure___N__" name="wiz_exposure___N__" data-post="exposure"><option value="internet">Internet-facing</option><option value="internal">Internal only</option></select></div>
+      <div><label for="wiz_owner___N__">Owner (client side)</label><input type="text" id="wiz_owner___N__" name="wiz_owner___N__" data-post="owner" placeholder="Platform team"></div>
+    </div>
+    <label id="wiz_tests_label___N__">Tests planned for this target (defaults follow the target type)</label>
+    <div class="checks wtests" role="group" aria-labelledby="wiz_tests_label___N__">
+      {% for k, t in wiz_tests.items() %}
+      <label data-test="{{ k }}"><input type="checkbox" name="wiz_test_types___N__" data-post="test_types" value="{{ k }}">
+        <span>{{ t.label }}<small>{{ t.standard }}</small></span></label>
+      {% endfor %}
+    </div>
+    <div class="checks wtests">
+      <label><input type="checkbox" name="wiz_intrusive___N__" data-post="intrusive_allowed" value="true"> <span>Intrusive / state-changing tests allowed<small>Leave off for production unless the rules of engagement say otherwise</small></span></label>
+      <label><input type="checkbox" name="wiz_in_cde___N__" data-post="in_cde" value="true"> <span>In PCI cardholder data environment (CDE)<small>Counts toward PCI DSS results</small></span></label>
+    </div>
+    <label for="wiz_notes___N__">Notes (test accounts, exclusions, allow-listed IPs)</label>
+    <textarea id="wiz_notes___N__" name="wiz_notes___N__" data-post="notes" rows="3" placeholder="Test user provisioned: qa-tester. Exclude /admin/payments/refund."></textarea>
+    <div class="form-actions wtarget-actions"><button type="button" class="ghost danger small" data-wiz-remove>Remove target __N__</button></div>
+  </fieldset>
+</template>
+<script type="application/json" id="wiz-data">{{ {"allowed": wiz_allowed, "defaults": wiz_defaults}|tojson }}</script>
+{# Wizard engine: /static/attestra.js (W-B section). Framework recommend/clear/add-more handlers: /static/attestra.js (CSP blocks inline script). #}
 {% endblock %}

@@ -4,6 +4,7 @@
 (function () {
   "use strict";
   var uid = 0, openInst = null;
+  var HAS_POPOVER = typeof HTMLElement !== "undefined" && typeof HTMLElement.prototype.showPopover === "function";
 
   function txt(o) { return (o.label || o.textContent || "").trim(); }
 
@@ -22,6 +23,8 @@
     b.innerHTML = '<span class="asel-value" id="' + this.id + '-val"></span><span class="asel-caret" aria-hidden="true"></span>';
     var pop = this.pop = document.createElement("div");
     pop.className = "asel-pop"; pop.hidden = true;
+    /* The open list lives in the top layer (popover) or is position:fixed, so no scroll/overflow ancestor can clip it. */
+    if (HAS_POPOVER) pop.setAttribute("popover", "manual");
     if (sel.options.length > 8) {
       var s = this.search = document.createElement("input");
       s.type = "text"; s.className = "asel-search"; s.placeholder = "Search…"; s.setAttribute("aria-label", "Filter options");
@@ -95,6 +98,8 @@
     if (openInst && openInst !== this) openInst.close();
     openInst = this;
     this.pop.hidden = false; this.wrap.classList.add("is-open");
+    if (HAS_POPOVER) { try { this.pop.showPopover(); } catch (e) { /* already open */ } }
+    if (!clipRect(this.btn).visible && this.btn.scrollIntoView) this.btn.scrollIntoView({ block: "nearest", behavior: "instant" }); /* keyboard-opened while off screen */
     this.btn.setAttribute("aria-expanded", "true");
     if (this.search) { this.search.value = ""; this.filter(""); }
     this.place();
@@ -104,16 +109,62 @@
 
   Dropdown.prototype.close = function () {
     if (!this.isOpen()) return;
+    if (HAS_POPOVER) { try { this.pop.hidePopover(); } catch (e) { /* not open */ } }
     this.pop.hidden = true; this.wrap.classList.remove("is-open", "flip-up");
     this.btn.setAttribute("aria-expanded", "false"); this.btn.removeAttribute("aria-activedescendant");
     if (openInst === this) openInst = null;
   };
 
+  /* Visible part of an element: its rect cut by every clipping (overflow) ancestor. */
+  function clipRect(el) {
+    var r = el.getBoundingClientRect(), t = r.top, b = r.bottom, l = r.left, rt = r.right, a = el.parentElement;
+    while (a && a !== document.body && a !== document.documentElement) {
+      var cs = getComputedStyle(a);
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") {
+        var q = a.getBoundingClientRect();
+        t = Math.max(t, q.top); b = Math.min(b, q.bottom); l = Math.max(l, q.left); rt = Math.min(rt, q.right);
+      }
+      if (cs.position === "fixed") break;
+      a = a.parentElement;
+    }
+    return { top: t, bottom: b, left: l, right: rt, visible: b - t > Math.min(r.height * 0.5, 20) && rt - l > 4 };
+  }
+
+  /* Position the open list against the viewport (fixed / top layer): below the trigger, or above it when there is
+     more room there; max-height = the room available, the list scrolls inside. Nothing else scrolls or jumps. */
   Dropdown.prototype.place = function () {
-    this.wrap.classList.remove("flip-up");
-    var r = this.btn.getBoundingClientRect(), h = Math.min(this.pop.scrollHeight, 320);
-    var below = window.innerHeight - r.bottom, above = r.top;
-    if (below < h + 16 && above > below) this.wrap.classList.add("flip-up");
+    if (!this.isOpen()) return;
+    var pop = this.pop, list = this.list, st = pop.style, GAP = 6, EDGE = 8;
+    var r = this.btn.getBoundingClientRect(), vis = clipRect(this.btn);
+    /* Carbon Mono shell: the workspace ends where the opaque dock slot starts and begins under the command slot. */
+    var dock = document.querySelector(".dock-slot"), cmd = document.querySelector(".cmd-slot");
+    var vh = window.innerHeight, vw = document.documentElement.clientWidth || window.innerWidth;
+    var topEdge = Math.max(EDGE, cmd ? cmd.getBoundingClientRect().bottom + EDGE : EDGE);
+    var bottomEdge = Math.min(vh - EDGE, dock ? dock.getBoundingClientRect().top - EDGE : vh - EDGE);
+    if (!vis.visible || r.bottom < topEdge || r.top > bottomEdge) { this.close(); return; } /* trigger scrolled out of sight */
+    /* Very short viewports (landscape phone, <= ~400px tall): when neither side of the trigger has room for ~3 rows, use the whole viewport (QA dd-c P3). */
+    if (Math.max(bottomEdge - (r.bottom + GAP), (r.top - GAP) - topEdge) < 150) { topEdge = EDGE; bottomEdge = vh - EDGE; }
+    st.position = "fixed"; st.margin = "0"; st.inset = "auto"; /* was: right/bottom = "auto" then inset = "", which cleared them again */
+    st.left = "0px"; st.top = "0px"; st.maxHeight = "none"; list.style.maxHeight = "";
+    st.minWidth = Math.min(Math.round(r.width), vw - 2 * EDGE) + "px"; st.maxWidth = (vw - 2 * EDGE) + "px"; /* never wider than the viewport (QA-dd-a P2) */
+    var natural = pop.offsetHeight, chrome = natural - list.offsetHeight;
+    var below = bottomEdge - (r.bottom + GAP), above = (r.top - GAP) - topEdge;
+    var up = natural > below && above > below;
+    var room = Math.max(0, up ? above : below);
+    var h = Math.min(natural, room);
+    list.style.maxHeight = Math.max(0, Math.min(300, h - chrome)) + "px";
+    h = pop.offsetHeight;
+    var w = pop.offsetWidth, left = Math.min(Math.max(EDGE, r.left), Math.max(EDGE, vw - EDGE - w));
+    st.left = Math.round(left) + "px";
+    st.top = Math.round(up ? r.top - GAP - h : r.bottom + GAP) + "px";
+    this.wrap.classList.toggle("flip-up", up);
+  };
+
+  /* Scroll only the option list (never the page or the wizard step body). */
+  Dropdown.prototype.reveal = function (li) {
+    var lr = this.list.getBoundingClientRect(), r = li.getBoundingClientRect();
+    if (r.top < lr.top) this.list.scrollTop -= lr.top - r.top;
+    else if (r.bottom > lr.bottom) this.list.scrollTop += r.bottom - lr.bottom;
   };
 
   Dropdown.prototype.visible = function (k) { var li = this.items[k]; return li && !li.hidden && !li.classList.contains("is-disabled"); };
@@ -128,7 +179,7 @@
     if (this.items[this.active]) this.items[this.active].classList.remove("is-active");
     this.active = k; var li = this.items[k]; li.classList.add("is-active");
     (this.search || this.btn).setAttribute("aria-activedescendant", li.id);
-    if (scroll) li.scrollIntoView({ block: "nearest" });
+    if (scroll) this.reveal(li);
   };
 
   Dropdown.prototype.choose = function (k) {
@@ -153,6 +204,7 @@
       g.hidden = !any;
     });
     if (first >= 0) this.setActive(first, true);
+    if (this.isOpen()) this.place();
   };
 
   Dropdown.prototype.typeahead = function (ch) {
@@ -201,12 +253,16 @@
 
   document.addEventListener("mousedown", function (e) { if (openInst && !openInst.wrap.contains(e.target)) openInst.close(); });
   window.addEventListener("resize", function () { if (openInst) openInst.place(); });
+  /* Any scroll outside the list (page, workspace, step body, table) keeps the list attached to its trigger. */
+  document.addEventListener("scroll", function (e) {
+    if (openInst && !(e.target && e.target.nodeType === 1 && openInst.pop.contains(e.target))) openInst.place();
+  }, true);
   document.addEventListener("focusin", function (e) { if (openInst && !openInst.wrap.contains(e.target)) openInst.close(); });
 
 
   /* <details> used as menus (top nav "More", avatar menu, any details.topnav-more / [data-menu]):
      close on outside click and Esc (focus back to summary); opening one closes the others. */
-  var MENU = "details.topnav-more, details.rail-menu, details[data-menu]";
+  var MENU = "details.dock-menu, details.topnav-more, details.rail-menu, details[data-menu]";
   function menus() { return document.querySelectorAll(MENU); }
   document.addEventListener("toggle", function (e) {
     var d = e.target;
@@ -231,7 +287,13 @@
     if (!input) return;
     var show = input.type === "password";
     input.type = show ? "text" : "password";
-    btn.textContent = show ? "Hide" : "Show";
+    if (btn.hasAttribute("data-pw-icon")) {
+      /* Icon mode (light login): the glyph is CSS-driven by .is-shown; only state + accessible name change. */
+      btn.classList.toggle("is-shown", show);
+      btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    } else {
+      btn.textContent = show ? "Hide" : "Show";
+    }
     btn.setAttribute("aria-pressed", show ? "true" : "false");
   });
 
@@ -872,7 +934,8 @@
     var left = r.left + r.width / 2 - w / 2; left = Math.max(8, Math.min(left, vw - w - 8));
     var top = r.top - h - 10;
     if (top < 8) { top = r.bottom + 10; t.classList.add("below"); }
-    t.style.left = (left + window.scrollX) + "px"; t.style.top = (top + window.scrollY) + "px";
+    /* .atip is position:fixed (viewport coordinates), so no scroll offsets. */
+    t.style.left = left + "px"; t.style.top = top + "px";
     t.style.setProperty("--ax", (r.left + r.width / 2 - left) + "px");
     el.setAttribute("aria-describedby", "atip");
   }
@@ -914,7 +977,7 @@
 /* data-confirm: destructive buttons/forms ask first, using the shared dialog in _layout.html
    (falls back to window.confirm when the dialog markup is absent). */
 (function () {
-  var pending = null;
+  var pending = null, restore = null;
   function el() {
     return {
       backdrop: document.getElementById("confirm-backdrop"),
@@ -923,15 +986,25 @@
       cancel: document.getElementById("confirm-cancel")
     };
   }
-  function open(message, onOk) {
+  function open(message, onOk, opts) {
     var d = el();
     if (!d.backdrop || !d.message) { if (window.confirm(message)) onOk(); return; }
+    opts = opts || {};
     pending = onOk;
+    restore = document.activeElement;
     d.message.textContent = message;
+    var t = document.getElementById("confirm-title");
+    if (t) t.textContent = opts.title || "Please confirm";
+    if (d.ok) d.ok.textContent = opts.okLabel || "Confirm";
+    if (d.cancel) d.cancel.textContent = opts.cancelLabel || "Cancel";
     d.backdrop.hidden = false;
     (d.cancel || d.ok).focus();
   }
-  function close() { var d = el(); pending = null; if (d.backdrop) d.backdrop.hidden = true; }
+  function close() {
+    var d = el(); pending = null; if (d.backdrop) d.backdrop.hidden = true;
+    var r = restore; restore = null;
+    if (r && r.focus && document.contains(r)) r.focus();
+  }
   function bind() {
     var d = el();
     if (!d.backdrop) return;
@@ -939,9 +1012,17 @@
     if (d.ok) d.ok.addEventListener("click", function () { var fn = pending; close(); if (fn) fn(); });
     d.backdrop.addEventListener("click", function (e) { if (e.target === d.backdrop) close(); });
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && d.backdrop && !d.backdrop.hidden) { e.preventDefault(); close(); }
-    });
+      if (!d.backdrop || d.backdrop.hidden) return;
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === "Tab") {
+        /* focus trap: Cancel <-> Confirm */
+        var stops = [d.cancel, d.ok].filter(Boolean), i = stops.indexOf(document.activeElement);
+        e.preventDefault(); stops[(i + (e.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
+      }
+    }, true);
   }
+  /* Public API for page scripts: AttestraConfirm.open(message, onOk, {title, okLabel, cancelLabel}). */
+  window.AttestraConfirm = { open: open, close: close };
   document.addEventListener("submit", function (e) {
     var form = e.target;
     if (!form || !form.getAttribute) return;
@@ -1020,4 +1101,1079 @@
     });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
+})();
+
+/* ===== Carbon Mono shell (Phase 3) =====
+   Command palette #cmdk: Ctrl/Cmd+K or click .p-cmd; listbox with arrow keys / Enter / Esc; focus trap + restore.
+   Data (D9): Pages from <script type="application/json" id="cmdk-pages"> (server-side, can()-gated);
+   engagements lazily from GET /api/engagements; findings from GET /api/engagements/{eid}/findings for the
+   engagement in the URL (plus the 5 most recent engagements), cached per page load. */
+(function () {
+  "use strict";
+  var root, input, list, clearBtn, opener = null, items = [], active = -1, data = null, loading = null;
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function pages() { try { return JSON.parse(($("cmdk-pages") || {}).textContent || "[]"); } catch (e) { return []; } }
+  function getJSON(url) {
+    return fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; });
+  }
+  function load() {
+    if (data) return Promise.resolve(data);
+    if (loading) return loading;
+    var base = root.getAttribute("data-eng-base") || "/engagements/";
+    var wantFindings = root.getAttribute("data-findings") === "1";
+    data = null;
+    loading = getJSON("/api/engagements").then(function (engs) {
+      engs = Array.isArray(engs) ? engs : [];
+      var m = location.pathname.match(/\/engagements\/(\d+)/), cur = m ? +m[1] : null;
+      var ids = engs.slice().sort(function (a, b) { return (b.id || 0) - (a.id || 0); }).slice(0, 5).map(function (e) { return e.id; });
+      if (cur && ids.indexOf(cur) < 0) ids.unshift(cur);
+      var engItems = engs.map(function (e) {
+        return { group: "Engagements", label: e.name || ("Engagement " + e.id), hint: "ENG-" + e.id, href: base + e.id,
+          q: [e.name, "eng-" + e.id, e.tenant, e.type].join(" ").toLowerCase() };
+      });
+      if (!wantFindings || !ids.length) return engItems;
+      return Promise.all(ids.map(function (id) {
+        return getJSON("/api/engagements/" + id + "/findings").then(function (fs) {
+          return (Array.isArray(fs) ? fs : []).map(function (f) {
+            return { group: "Findings", label: f.title || ("Finding " + f.id), hint: (f.severity || "") + " · F-" + f.id,
+              href: base + id + "/findings/" + f.id, q: [f.title, "f-" + f.id, f.severity, f.status, f.cwe].join(" ").toLowerCase(), cur: id === cur };
+          });
+        });
+      })).then(function (lists) {
+        var fs = [].concat.apply([], lists);
+        fs.sort(function (a, b) { return (b.cur ? 1 : 0) - (a.cur ? 1 : 0); });
+        return engItems.concat(fs);
+      });
+    }).then(function (dyn) {
+      data = dyn.concat(pages().map(function (p) { return { group: "Pages", label: p.label, hint: p.hint || "", href: p.href, q: (p.label + " " + (p.hint || "") + " " + p.href).toLowerCase() }; }));
+      loading = null; return data;
+    });
+    return loading;
+  }
+  function render() {
+    var q = (input.value || "").trim().toLowerCase();
+    if (clearBtn) clearBtn.hidden = !q;
+    var src = data || pages().map(function (p) { return { group: "Pages", label: p.label, hint: p.hint || "", href: p.href, q: (p.label + " " + p.href).toLowerCase() }; });
+    var groups = { Engagements: [], Findings: [], Pages: [] }, limit = q ? 8 : 5;
+    src.forEach(function (it) {
+      if (q && it.q.indexOf(q) < 0) return;
+      var g = groups[it.group] || (groups[it.group] = []);
+      if (g.length < (it.group === "Pages" && !q ? 12 : limit)) g.push(it);
+    });
+    var html = "", n = 0; items = [];
+    Object.keys(groups).forEach(function (g) {
+      if (!groups[g].length) return;
+      html += '<div class="cmdk-group" role="presentation">' + esc(g) + "</div>";
+      groups[g].forEach(function (it) {
+        html += '<a class="cmdk-item" role="option" id="cmdk-o' + n + '" aria-selected="false" tabindex="-1" href="' + esc(it.href) + '"><span class="cmdk-label">' +
+          esc(it.label) + '</span><span class="cmdk-hint">' + esc(it.hint) + "</span></a>";
+        items.push(it); n++;
+      });
+    });
+    if (!n) html = '<div class="cmdk-empty">' + (loading && !data ? "Loading…" : "No matches") + "</div>";
+    list.innerHTML = html;
+    setActive(n ? 0 : -1);
+  }
+  function setActive(k) {
+    var els = list.querySelectorAll(".cmdk-item");
+    if (els[active]) { els[active].classList.remove("is-active"); els[active].setAttribute("aria-selected", "false"); }
+    active = k;
+    if (els[k]) { els[k].classList.add("is-active"); els[k].setAttribute("aria-selected", "true"); els[k].scrollIntoView({ block: "nearest" }); input.setAttribute("aria-activedescendant", els[k].id); }
+    else input.removeAttribute("aria-activedescendant");
+  }
+  function isOpen() { return root && !root.hidden; }
+  function open() {
+    if (!root || isOpen()) return;
+    opener = document.activeElement;
+    root.hidden = false; document.body.classList.add("cmdk-open");
+    var b = $("p-cmd"); if (b) b.setAttribute("aria-expanded", "true");
+    input.value = ""; render(); input.focus();
+    load().then(function () { if (isOpen()) render(); });
+  }
+  function close() {
+    if (!isOpen()) return;
+    root.hidden = true; document.body.classList.remove("cmdk-open");
+    var b = $("p-cmd"); if (b) b.setAttribute("aria-expanded", "false");
+    if (opener && opener.focus) opener.focus(); opener = null;
+  }
+  function go(k) { var els = list.querySelectorAll(".cmdk-item"); if (els[k]) window.location.href = els[k].getAttribute("href"); }
+  function init() {
+    root = $("cmdk"); if (!root) return;
+    input = $("cmdk-input"); list = $("cmdk-list"); clearBtn = root.querySelector(".cmdk-clear");
+    var b = $("p-cmd"); if (b) b.addEventListener("click", open);
+    root.addEventListener("click", function (e) {
+      if (e.target.closest("[data-cmdk-close]")) close();
+    });
+    if (clearBtn) clearBtn.addEventListener("click", function () { input.value = ""; render(); input.focus(); });
+    input.addEventListener("input", render);
+    list.addEventListener("mousemove", function (e) {
+      var a = e.target.closest(".cmdk-item"); if (!a) return;
+      var els = Array.prototype.indexOf.call(list.querySelectorAll(".cmdk-item"), a); if (els !== active) setActive(els);
+    });
+    root.addEventListener("keydown", function (e) {
+      var n = list.querySelectorAll(".cmdk-item").length;
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); if (n) setActive((active + 1) % n); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); if (n) setActive((active - 1 + n) % n); }
+      else if (e.key === "Enter" && e.target === input) { e.preventDefault(); go(active); }
+      else if (e.key === "Tab") {
+        /* focus trap: the input and the clear button are the only tab stops */
+        var stops = [input].concat(clearBtn && !clearBtn.hidden ? [clearBtn] : []);
+        var i = stops.indexOf(document.activeElement);
+        e.preventDefault(); stops[(i + (e.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
+      }
+    });
+    document.addEventListener("keydown", function (e) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "k" || e.key === "K")) {
+        e.preventDefault(); isOpen() ? close() : open();
+      }
+    });
+  }
+  window.AttestraPalette = { open: function () { open(); }, close: function () { close(); } };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
+})();
+
+/* ===== Ports of template inline scripts blocked by the CSP (Phase 4) =====
+   Keyed on the templates' existing ids/attributes. The dead inline <script> blocks are removed by the
+   owning page workers in Phase 5 (W-A _password_check, W-C _discovery_candidates, W-D asset,
+   W-E ai_settings / domain_ownership / users_link). */
+(function () {
+  "use strict";
+  function ready(fn) { if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fn); else fn(); }
+
+  /* _password_check.html: #pwform with #password / #confirm, live hints in #pw_strength / #pw_match. */
+  ready(function () {
+    var form = document.getElementById("pwform"), pw = document.getElementById("password"), cf = document.getElementById("confirm");
+    var st = document.getElementById("pw_strength"), mt = document.getElementById("pw_match");
+    if (!form || !pw || !cf || !st || !mt || form.dataset.pwBound) return;
+    form.dataset.pwBound = "1";
+    function check() {
+      var v = pw.value;
+      var kinds = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].filter(function (r) { return r.test(v); }).length;
+      if (v.length < 12) st.textContent = "At least 12 characters (" + v.length + " so far).";
+      else st.textContent = kinds >= 3 ? "Strong password." : "OK. Mixing upper and lower case, digits and symbols makes it stronger.";
+      var mismatch = cf.value && cf.value !== v;
+      mt.textContent = cf.value ? (mismatch ? "Passwords do not match." : "Passwords match.") : "";
+      if (mismatch) cf.setAttribute("aria-invalid", "true"); else cf.removeAttribute("aria-invalid");
+    }
+    pw.addEventListener("input", check); cf.addEventListener("input", check);
+    form.addEventListener("submit", function (ev) { if (pw.value !== cf.value) { ev.preventDefault(); check(); cf.focus(); } });
+  });
+
+  /* _discovery_candidates.html: #discovery-candidates[data-eid] table + #discovery-candidates-msg. */
+  ready(function () {
+    var box = document.getElementById("discovery-candidates");
+    if (!box || box.dataset.dcBound) return;
+    box.dataset.dcBound = "1";
+    var eid = box.getAttribute("data-eid");
+    var base = "/api/engagements/" + encodeURIComponent(eid) + "/discovery/candidates";
+    var tbody = box.querySelector("tbody");
+    var msg = document.getElementById("discovery-candidates-msg") || { textContent: "" };
+    if (!tbody) return;
+    function cell(text) { var td = document.createElement("td"); td.textContent = text == null ? "" : String(text); return td; }
+    function act(cid, what) {
+      msg.textContent = "Working…";
+      fetch(base + "/" + encodeURIComponent(cid) + "/" + what, {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}"
+      }).then(function (r) { return r.json().then(function (j) { return [r.status, j]; }); })
+        .then(function (res) {
+          msg.textContent = res[0] < 300 ? (what === "approve" ? "Added as a target (intrusive testing off)." : "Rejected.") : (res[1].detail || "Failed");
+          load();
+        }).catch(function () { msg.textContent = "Request failed"; });
+    }
+    function load() {
+      fetch(base, { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : { candidates: [] }; })
+        .then(function (j) {
+          tbody.innerHTML = "";
+          var rows = j.candidates || [];
+          if (!rows.length) { var tr = document.createElement("tr"); var td = cell("No candidates yet."); td.colSpan = 7; td.className = "empty"; tr.appendChild(td); tbody.appendChild(tr); return; }
+          rows.forEach(function (c) {
+            var tr = document.createElement("tr");
+            tr.appendChild(cell(c.name));
+            tr.appendChild(cell((c.sources || []).join(", ")));
+            tr.appendChild(cell(Math.round((c.confidence || 0) * 100) + "%"));
+            tr.appendChild(cell(c.resolution));
+            tr.appendChild(cell((c.takeover && c.takeover.status === "suspected") ? "suspected (" + (c.takeover.provider || "?") + ")" : ""));
+            tr.appendChild(cell(c.status));
+            var td = document.createElement("td");
+            if (c.status === "pending") {
+              ["approve", "reject"].forEach(function (what) {
+                var b = document.createElement("button"); b.type = "button";
+                b.className = "btn small" + (what === "reject" ? " secondary" : "");
+                b.textContent = what === "approve" ? "Approve" : "Reject";
+                b.addEventListener("click", function () { act(c.id, what); });
+                td.appendChild(b);
+              });
+            }
+            tr.appendChild(td);
+            tbody.appendChild(tr);
+          });
+        }).catch(function () { msg.textContent = "Could not load candidates"; });
+    }
+    load();
+  });
+
+  /* ai_settings.html: #provider options carry data-base / data-model defaults for #base_url / #model. */
+  ready(function () {
+    var sel = document.getElementById("provider"), base = document.getElementById("base_url"), model = document.getElementById("model");
+    if (!sel || !base || !model || sel.tagName !== "SELECT" || sel.dataset.aiBound) return;
+    sel.dataset.aiBound = "1";
+    sel.addEventListener("change", function () {
+      var opt = sel.options[sel.selectedIndex];
+      if (!opt) return;
+      var defBase = opt.getAttribute("data-base") || "", defModel = opt.getAttribute("data-model") || "";
+      if (!base.value.trim()) base.placeholder = defBase || "Leave blank to use the provider default";
+      if (!model.value.trim() && defModel) model.value = defModel;
+    });
+  });
+
+  /* Clipboard helpers. [data-copy="text"] (asset.html, domain_ownership.html, any page): copies the value and
+     briefly shows "Copied" when the button has a text label. users_link.html: #copy copies #link into #copied. */
+  function copyText(text, fallbackEl) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    return new Promise(function (resolve, reject) {
+      var ta = fallbackEl;
+      if (!ta) { ta = document.createElement("textarea"); ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); }
+      ta.select();
+      var ok = false; try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      if (!fallbackEl) document.body.removeChild(ta);
+      ok ? resolve() : reject(new Error("copy failed"));
+    });
+  }
+  window.AttestraCopy = copyText;
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target.closest && ev.target.closest("[data-copy]");
+    if (!btn) return;
+    var text = btn.getAttribute("data-copy") || "";
+    if (!text) return;
+    var label = btn.dataset.copyLabel || btn.textContent;
+    btn.dataset.copyLabel = label;
+    copyText(text).then(function () {
+      if (label.trim() && !btn.querySelector("svg")) btn.textContent = "Copied";
+      btn.classList.add("is-copied");
+      setTimeout(function () { if (label.trim() && !btn.querySelector("svg")) btn.textContent = label; btn.classList.remove("is-copied"); }, 1500);
+    }).catch(function () {});
+  });
+  ready(function () {
+    var b = document.getElementById("copy"), el = document.getElementById("link"), out = document.getElementById("copied");
+    if (!b || !el || b.dataset.copyBound || b.hasAttribute("data-copy")) return;
+    b.dataset.copyBound = "1";
+    b.addEventListener("click", function () {
+      copyText(el.value, el).then(function () { if (out) out.textContent = "Copied."; })
+        .catch(function () { el.select(); if (out) out.textContent = "Select the link and copy it manually."; });
+    });
+  });
+})();
+
+/* ======== Page scripts W-A (merged from carbon-pages-a.js in Phase 7) ======== */
+/* W-A page scripts (written in Phase 5 as carbon-pages-a.js).
+   Wrap in an IIFE, key on page ids, and no-op when they are absent. */
+(function () {
+  "use strict";
+  function ready(fn) { if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fn); else fn(); }
+
+  /* P02 register: live "passwords match" hint + block submit on mismatch (#register-form, #password, #confirm, #reg_pw_match).
+     The shared #pwform port in attestra.js covers invite/reset; register keeps its own form id. */
+  ready(function () {
+    var form = document.getElementById("register-form");
+    if (!form || form.dataset.waPwBound) return;
+    var pw = document.getElementById("password"), cf = document.getElementById("confirm"), out = document.getElementById("reg_pw_match");
+    if (!pw || !cf || !out) return;
+    form.dataset.waPwBound = "1";
+    function check() {
+      var mismatch = !!cf.value && cf.value !== pw.value;
+      out.textContent = cf.value ? (mismatch ? "Passwords do not match." : "Passwords match.") : "";
+      out.classList.toggle("field-error", mismatch);
+      if (mismatch) cf.setAttribute("aria-invalid", "true"); else cf.removeAttribute("aria-invalid");
+    }
+    pw.addEventListener("input", check);
+    cf.addEventListener("input", check);
+    form.addEventListener("submit", function (ev) {
+      if (pw.value !== cf.value) { ev.preventDefault(); check(); cf.focus(); }
+    });
+  });
+})();
+
+/* ======== Page scripts W-B (merged from carbon-pages-b.js in Phase 7) ======== */
+/* W-B page scripts (written in Phase 5 as carbon-pages-b.js).
+   Wrap in an IIFE, key on page ids, and no-op when they are absent. */
+
+/* New-engagement wizard (P09–P18) — progressive enhancement of form#new_eng_form[data-wiz].
+   Without JS the template is one long form posting /engagements/new (D41). With JS:
+   7 steps, per-step validation, review, then
+     fetch POST /engagements/new  -> eid from the redirected URL
+     POST each filled target       -> /engagements/{eid}/targets        (urlencoded, engagement.html field names)
+     POST the authorization        -> /engagements/{eid}/authorizations (multipart, #auth_form field names)
+     location = /engagements/{eid}?msg=<server msg>[&error=…]#scope
+   No new endpoints. Framework recommend/clear/add-more stay in attestra.js (initNewEngagementFrameworks). */
+(function () {
+  "use strict";
+
+  var LAST = 7;
+  var NONE_TARGETS = "None in this wizard — you can add targets after create.";
+  var NONE_AUTH = "None in this wizard — you can record it after create.";
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function val(el) { return el ? String(el.value || "").trim() : ""; }
+  function optionText(sel) {
+    if (!sel || sel.selectedIndex < 0) return "";
+    var o = sel.options[sel.selectedIndex];
+    return o && o.value !== "" ? o.text.trim() : "";
+  }
+  function readJson(id) {
+    var el = document.getElementById(id);
+    if (!el) return null;
+    try { return JSON.parse(el.textContent || "null"); } catch (e) { return null; }
+  }
+  function addDays(isoDate, days) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate || "");
+    var d = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : new Date();
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function init() {
+    var form = document.getElementById("new_eng_form");
+    if (!form || !form.hasAttribute("data-wiz") || form.classList.contains("wiz-js")) return;
+
+    var data = readJson("wiz-data") || { allowed: {}, defaults: {} };
+    var errBox = document.getElementById("wiz_err");
+    var backBtn = document.getElementById("wiz_back");
+    var nextBtn = document.getElementById("wiz_next");
+    var createBtn = document.getElementById("wiz_create");
+    var targetsBox = document.getElementById("wiz_targets");
+    var tpl = document.getElementById("wiz_target_tpl");
+    var typeSel = document.getElementById("type");
+    var progress = document.getElementById("wiz_progress");
+    var sections = $$("section.wstep[data-step]", form);
+    var links = $$(".wrail .wstep-link[data-goto]", form);
+    var current = 1, reached = 1, busy = false, targetSeq = 0;
+
+    form.classList.add("wiz-js");
+    $$("[data-wiz-off]", form).forEach(function (el) { el.disabled = false; });
+    form.noValidate = true; /* the wizard validates per step; the server still validates everything */
+    backBtn.hidden = false;
+    nextBtn.hidden = false;
+
+    function section(n) { return form.querySelector('section.wstep[data-step="' + n + '"]'); }
+
+    /* ------------------------------------------------------------ errors */
+    function focusField(el) {
+      if (!el) return;
+      var wrap = el.closest ? el.closest(".asel") : null;
+      var trigger = wrap ? wrap.querySelector(".asel-trigger") : null;
+      var target = trigger || el;
+      try { target.focus({ preventScroll: true }); } catch (e) { target.focus(); }
+      if (target.scrollIntoView) target.scrollIntoView({ block: "nearest" });
+    }
+    function clearErrors() {
+      $$('[aria-invalid="true"]', form).forEach(function (el) {
+        el.removeAttribute("aria-invalid");
+        var ids = (el.getAttribute("aria-describedby") || "").split(/\s+/).filter(function (x) { return x && x !== "wiz_err"; });
+        if (ids.length) el.setAttribute("aria-describedby", ids.join(" ")); else el.removeAttribute("aria-describedby");
+      });
+      errBox.hidden = true;
+      errBox.textContent = "";
+    }
+    function showError(el, msg) {
+      clearErrors();
+      var body = $(".wbody", section(current));
+      if (body && errBox.parentNode !== body) body.insertBefore(errBox, body.firstChild);
+      errBox.textContent = msg;
+      errBox.hidden = false;
+      if (body) body.scrollTop = 0;
+      /* Short/narrow viewports: .wbody does not scroll on its own (the workspace does), so make sure the banner is on screen. */
+      if (body && getComputedStyle(body).overflowY === "visible" && errBox.scrollIntoView) errBox.scrollIntoView({ block: "nearest" });
+      if (el) {
+        el.setAttribute("aria-invalid", "true");
+        var ids = (el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+        if (ids.indexOf("wiz_err") < 0) ids.push("wiz_err");
+        el.setAttribute("aria-describedby", ids.join(" "));
+        focusField(el);
+      } else {
+        errBox.focus();
+      }
+    }
+    /* Fixing a field clears its error; the banner hides once nothing in the step is invalid. */
+    function onEdit(ev) {
+      var el = ev.target;
+      if (!el || el.getAttribute("aria-invalid") !== "true") return;
+      el.removeAttribute("aria-invalid");
+      if (!form.querySelector('[aria-invalid="true"]')) { errBox.hidden = true; errBox.textContent = ""; }
+    }
+    form.addEventListener("input", onEdit);
+    form.addEventListener("change", onEdit);
+
+    /* ------------------------------------------------------------ targets (step 3) */
+    function allowedTests() {
+      var t = typeSel ? typeSel.value : "";
+      return (data.allowed && data.allowed[t]) || null;
+    }
+    function applyTestFilter(card) {
+      var allowed = allowedTests();
+      $$(".wtests label[data-test]", card).forEach(function (lab) {
+        var cb = lab.querySelector("input");
+        var ok = !allowed || allowed.indexOf(cb.value) >= 0;
+        lab.hidden = !ok;
+        cb.disabled = !ok;
+        if (!ok) cb.checked = false;
+      });
+    }
+    function applyDefaults(card) {
+      var kind = $("[data-wiz-kind]", card);
+      var t = typeSel ? typeSel.value : "";
+      var want = (data.defaults && data.defaults[t] && data.defaults[t][kind ? kind.value : ""]) || [];
+      $$(".wtests label[data-test] input", card).forEach(function (cb) {
+        cb.checked = !cb.disabled && want.indexOf(cb.value) >= 0;
+      });
+    }
+    var identHints = {
+      web_app: "https://staging.client.com", api: "https://api.staging.client.com/v1",
+      host: "10.0.4.0/24 or app01.client.internal", repo: "github.com/client/payments-service",
+      image: "registry.client.com/shop/api", cloud_account: "AWS 123456789012",
+      mobile_app: "com.client.app (Android) / id123456 (iOS)"
+    };
+    function renumber() {
+      var cards = $$(".wtarget", targetsBox);
+      cards.forEach(function (card) {
+        var rm = $("[data-wiz-remove]", card);
+        if (rm) rm.hidden = cards.length < 2;
+      });
+    }
+    function addTarget(focus) {
+      if (!tpl || !targetsBox) return null;
+      targetSeq += 1;
+      var holder = document.createElement("div");
+      holder.innerHTML = tpl.innerHTML.replace(/__N__/g, String(targetSeq));
+      var card = holder.firstElementChild;
+      targetsBox.appendChild(card);
+      applyTestFilter(card);
+      applyDefaults(card);
+      var kind = $("[data-wiz-kind]", card), ident = $("[data-wiz-ident]", card);
+      if (kind) kind.addEventListener("change", function () {
+        applyDefaults(card);
+        if (ident) ident.placeholder = identHints[kind.value] || "";
+      });
+      var rm = $("[data-wiz-remove]", card);
+      if (rm) rm.addEventListener("click", function () {
+        var prev = card.previousElementSibling;
+        card.parentNode.removeChild(card);
+        renumber();
+        var f = prev ? $("[data-wiz-ident]", prev) : $("#wiz_add_target");
+        if (f) f.focus();
+      });
+      renumber();
+      if (focus && ident) ident.focus();
+      return card;
+    }
+    function filledTargets() {
+      return $$(".wtarget", targetsBox).filter(function (card) { return val($("[data-wiz-ident]", card)) !== ""; });
+    }
+    if (typeSel) typeSel.addEventListener("change", function () {
+      $$(".wtarget", targetsBox).forEach(function (card) { applyTestFilter(card); applyDefaults(card); });
+    });
+    var addBtn = document.getElementById("wiz_add_target");
+    if (addBtn) addBtn.addEventListener("click", function () { addTarget(true); });
+    addTarget(false);
+
+    /* ------------------------------------------------------------ authorization (step 4) */
+    var authDoc = document.getElementById("wiz_document");
+    var authSigner = document.getElementById("wiz_signer");
+    var authSigned = document.getElementById("wiz_signed_on");
+    var authExpires = document.getElementById("wiz_expires_on");
+    var authRoe = document.getElementById("wiz_roe");
+    if (authExpires && !authExpires.value) {
+      authExpires.value = addDays(authExpires.min, parseInt(authExpires.getAttribute("data-default-days") || "90", 10));
+    }
+    function authEnvs() { return $$('#wiz_envs input[type=checkbox]:checked').map(function (cb) { return cb.value; }); }
+    function authFile() { return authDoc && authDoc.files && authDoc.files.length ? authDoc.files[0] : null; }
+    /* Defaults (dates, staging + uat) don't count as "filled"; a file, signer or rules text does. */
+    function authFilled() { return !!authFile() || val(authSigner) !== "" || val(authRoe) !== ""; }
+
+    /* ------------------------------------------------------------ validation */
+    function badDate(el) { return el && el.validity && el.validity.badInput; }
+    function validate(n) {
+      if (n === 1) {
+        var tenant = document.getElementById("tenant");
+        if (tenant && !tenant.readOnly && !val(tenant)) return [tenant, "Client / company name is required."];
+        var ind = document.getElementById("industry");
+        if (ind && !val(ind)) return [ind, "Industry is required."];
+        var ctry = document.getElementById("country");
+        if (ctry && !val(ctry)) return [ctry, "Country is required."];
+        var mail = document.getElementById("contact_email");
+        if (mail && val(mail) && mail.validity && !mail.validity.valid) return [mail, "Enter a valid contact email, for example security@client.com."];
+      } else if (n === 2) {
+        var nm = document.getElementById("name");
+        if (nm && !val(nm)) return [nm, "Engagement name is required."];
+        if (typeSel && !val(typeSel)) return [typeSel, "Type of test is required."];
+      } else if (n === 3) {
+        var cards = filledTargets();
+        for (var i = 0; i < cards.length; i++) {
+          var env = $('[data-post="environment"]', cards[i]);
+          if (env && !val(env)) return [env, "Choose an environment for target " + val($("[data-wiz-ident]", cards[i])) + "."];
+        }
+      } else if (n === 4) {
+        if (!authFilled()) return null;
+        if (!authFile()) return [authDoc, "Choose the signed authorization document, or clear the other authorization fields to skip this step."];
+        if (!val(authSigner)) return [authSigner, "Signed by is required when you record an authorization."];
+        if (!val(authSigned) || badDate(authSigned)) return [authSigned, "Signed on needs a valid date."];
+        if (!val(authExpires) || badDate(authExpires)) return [authExpires, "Valid until needs a valid date."];
+        if (authExpires.min && val(authExpires) < authExpires.min) return [authExpires, "Valid until can't be in the past."];
+        if (!authEnvs().length) return [$('#wiz_envs input[type=checkbox]'), "Tick at least one environment the client authorizes for testing."];
+      } else if (n === 6) {
+        var ws = document.getElementById("window_start"), we = document.getElementById("window_end");
+        if (badDate(ws)) return [ws, "The test window start isn't a valid date. Pick it with the date picker."];
+        if (badDate(we)) return [we, "The test window end isn't a valid date. Pick it with the date picker."];
+        if (val(ws) && val(we) && val(we) < val(ws)) return [we, "The test window end must be on or after the start date."];
+      }
+      return null;
+    }
+    function check(n) {
+      var bad = validate(n);
+      if (bad) { showError(bad[0], bad[1]); return false; }
+      return true;
+    }
+
+    /* ------------------------------------------------------------ review (step 7) */
+    function setRev(key, text) {
+      var dd = form.querySelector('[data-rev="' + key + '"]');
+      if (dd) dd.textContent = text || "—";
+    }
+    function fillReview() {
+      var tenant = document.getElementById("tenant");
+      setRev("client", val(tenant));
+      setRev("industry_country", [optionText(document.getElementById("industry")), optionText(document.getElementById("country"))].filter(Boolean).join(" / "));
+      setRev("engagement", val(document.getElementById("name")));
+      setRev("type", optionText(typeSel)); /* D31: the selected option's label as written */
+      var fws = $$('input.fw[name="frameworks"]:checked', form).map(function (cb) {
+        var lab = cb.closest("label");
+        return lab ? lab.textContent.trim() : cb.value;
+      });
+      setRev("frameworks", fws.length ? fws.join(", ") : "None selected");
+      var ws = val(document.getElementById("window_start")), we = val(document.getElementById("window_end"));
+      setRev("window", (ws || "—") + " → " + (we || "—"));
+      var n = filledTargets().length;
+      setRev("targets", n ? n + (n === 1 ? " target will" : " targets will") + " be added after create." : NONE_TARGETS);
+      if (authFilled()) {
+        var f = authFile();
+        setRev("authorization", "Signed by " + (val(authSigner) || "—") + ", valid until " + (val(authExpires) || "—") +
+          " (" + authEnvs().join(", ") + ")" + (f ? " · " + f.name : ""));
+      } else {
+        setRev("authorization", NONE_AUTH);
+      }
+    }
+
+    /* ------------------------------------------------------------ navigation */
+    function render(focusHeading) {
+      sections.forEach(function (s) {
+        var on = +s.getAttribute("data-step") === current;
+        s.classList.toggle("is-current", on);
+      });
+      links.forEach(function (a) {
+        var n = +a.getAttribute("data-goto");
+        a.classList.toggle("on", n === current);
+        a.classList.toggle("done", n < reached && n !== current || (n < current));
+        var doneCue = a.querySelector(".wiz-done-sr"); /* screen readers hear "(completed)"; the tick is the visual cue */
+        if (a.classList.contains("done") && !doneCue) { doneCue = document.createElement("em"); doneCue.className = "sr-only wiz-done-sr"; doneCue.textContent = " (completed)"; a.appendChild(doneCue); }
+        else if (!a.classList.contains("done") && doneCue) doneCue.parentNode.removeChild(doneCue);
+        if (n === current) a.setAttribute("aria-current", "step"); else a.removeAttribute("aria-current");
+        if (n > reached) { a.setAttribute("aria-disabled", "true"); a.setAttribute("tabindex", "-1"); }
+        else { a.removeAttribute("aria-disabled"); a.removeAttribute("tabindex"); }
+      });
+      backBtn.hidden = current === 1;
+      nextBtn.hidden = current === LAST;
+      createBtn.hidden = current !== LAST;
+      if (current === LAST) fillReview();
+      var sec = section(current);
+      var body = sec ? $(".wbody", sec) : null;
+      if (body) body.scrollTop = 0;
+      /* Short/narrow viewports: .wbody does not scroll on its own (the workspace does), so bring the new step's heading into view. */
+      if (body && focusHeading && getComputedStyle(body).overflowY === "visible") {
+        var wh = $(".whead", sec); if (wh && wh.scrollIntoView) wh.scrollIntoView({ block: "nearest" });
+      }
+      var link = links[current - 1];
+      if (link && link.scrollIntoView && window.matchMedia && window.matchMedia("(max-width: 900px)").matches) {
+        link.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+      if (focusHeading && sec) {
+        var h = $("h2", sec);
+        if (h) { try { h.focus({ preventScroll: true }); } catch (e) { h.focus(); } }
+      }
+    }
+    function go(n) {
+      if (n < 1 || n > LAST || n === current) return;
+      if (n > current) {
+        /* Forward: every step up to the target must be valid (only steps already reached are jumpable). */
+        for (var s = current; s < n; s++) {
+          if (s !== current) { current = s; render(false); }
+          if (!check(s)) return;
+        }
+      }
+      clearErrors();
+      current = n;
+      if (current > reached) reached = current;
+      render(true);
+    }
+    nextBtn.addEventListener("click", function () { go(current + 1); });
+    backBtn.addEventListener("click", function () { go(current - 1); });
+    links.forEach(function (a) {
+      a.addEventListener("click", function (ev) {
+        ev.preventDefault();
+        var n = +a.getAttribute("data-goto");
+        if (n <= reached) go(n);
+      });
+    });
+    /* Enter in a text field moves to the next step instead of submitting early. */
+    form.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Enter" || ev.defaultPrevented) return;
+      var t = ev.target;
+      if (!t || t.tagName !== "INPUT" || /^(checkbox|radio|file|submit|button)$/i.test(t.type)) return;
+      if (current < LAST) { ev.preventDefault(); go(current + 1); }
+    });
+
+    /* (An open custom select is positioned against the viewport by the shared .asel code, so the step body never scrolls or jumps.) */
+
+    /* ------------------------------------------------------------ submit */
+    function finalUrl(resp) { try { return new URL(resp.url, location.href); } catch (e) { return null; } }
+    function serverError(resp) {
+      var u = finalUrl(resp);
+      if (u && u.searchParams.get("error")) return u.searchParams.get("error").trim().replace(/\.+$/, "");
+      if (!resp.ok) return "the server answered " + resp.status;
+      if (u && /^\/login/.test(u.pathname)) return "your session expired";
+      return "";
+    }
+    function targetBody(card, planNotes) {
+      var body = new URLSearchParams();
+      $$("[data-post]", card).forEach(function (el) {
+        var key = el.getAttribute("data-post");
+        if (el.type === "checkbox") { if (el.checked && !el.disabled) body.append(key, el.value); return; }
+        var v = String(el.value || "");
+        if (key === "identifier") v = v.trim();
+        if (key === "notes" && planNotes) v = v.trim() ? v.trim() + "\n\nPlan notes: " + planNotes : "Plan notes: " + planNotes;
+        body.append(key, v);
+      });
+      return body;
+    }
+    function authBody() {
+      var fd = new FormData();
+      fd.append("document", authFile());
+      fd.append("signer", val(authSigner));
+      fd.append("signed_on", val(authSigned));
+      fd.append("expires_on", val(authExpires));
+      authEnvs().forEach(function (e) { fd.append("environments", e); });
+      fd.append("rules_of_engagement", authRoe ? authRoe.value : "");
+      return fd;
+    }
+    function setBusy(on, note) {
+      busy = on;
+      createBtn.disabled = on;
+      backBtn.disabled = on;
+      if (on) createBtn.setAttribute("aria-busy", "true"); else createBtn.removeAttribute("aria-busy");
+      if (progress) progress.textContent = note || "";
+    }
+
+    form.addEventListener("submit", async function (ev) {
+      ev.preventDefault();
+      if (busy) return;
+      for (var s = 1; s < LAST; s++) {
+        if (validate(s)) { current = s; if (s > reached) reached = s; render(false); check(s); return; }
+      }
+      if (current !== LAST) { go(LAST); return; }
+      clearErrors();
+      setBusy(true, "Creating the engagement…");
+
+      var core = new URLSearchParams();
+      new FormData(form).forEach(function (v, k) {
+        if (k.indexOf("wiz_") !== 0 && typeof v === "string") core.append(k, v);
+      });
+      var resp;
+      try {
+        resp = await fetch(form.action, {
+          method: "POST", body: core, credentials: "same-origin", redirect: "follow",
+          headers: { "Accept": "text/html" }
+        });
+      } catch (e) {
+        setBusy(false);
+        showError(null, "Could not reach Attestra to create the engagement. Check your connection and try again.");
+        return;
+      }
+      var u = finalUrl(resp);
+      var m = u ? /^\/engagements\/(\d+)\/?$/.exec(u.pathname) : null;
+      if (!m) {
+        /* Validation error (?error= on /engagements/new), subscription page or login: show the server's page. */
+        if (resp.redirected && u) { location.href = u.pathname + u.search + (u.hash || ""); return; }
+        setBusy(false);
+        showError(null, "The engagement was not created (the server answered " + resp.status + "). Try again.");
+        return;
+      }
+      var eid = m[1];
+      var msg = (u.searchParams.get("msg")) || "Engagement created.";
+      var errors = [];
+      var planNotes = val(document.getElementById("wiz_plan_notes"));
+
+      var cards = filledTargets();
+      for (var i = 0; i < cards.length; i++) {
+        var ident = val($("[data-wiz-ident]", cards[i]));
+        setBusy(true, "Adding target " + (i + 1) + " of " + cards.length + "…");
+        try {
+          var tr = await fetch("/engagements/" + eid + "/targets", {
+            method: "POST", body: targetBody(cards[i], planNotes), credentials: "same-origin", redirect: "follow",
+            headers: { "Accept": "text/html" }
+          });
+          var te = serverError(tr);
+          if (te) errors.push("Target " + ident + " was not added: " + te + ".");
+        } catch (e) {
+          errors.push("Target " + ident + " was not added: the request failed.");
+        }
+      }
+      if (authFilled()) {
+        setBusy(true, "Recording the signed authorization…");
+        try {
+          var ar = await fetch("/engagements/" + eid + "/authorizations", {
+            method: "POST", body: authBody(), credentials: "same-origin", redirect: "follow",
+            headers: { "Accept": "text/html" }
+          });
+          var ae = serverError(ar);
+          if (ae) errors.push("The signed authorization was not recorded: " + ae + ".");
+        } catch (e) {
+          errors.push("The signed authorization was not recorded: the request failed.");
+        }
+      }
+      var dest = "/engagements/" + eid + "?msg=" + encodeURIComponent(msg);
+      if (errors.length) dest += "&error=" + encodeURIComponent(errors.join(" ") + " Add them from this page.");
+      location.href = dest + "#scope";
+    });
+
+    render(false);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();
+
+/* ======== Page scripts W-C (merged from carbon-pages-c.js in Phase 7) ======== */
+/* W-C page scripts (written in Phase 5 as carbon-pages-c.js).
+   Wrap in an IIFE, key on page ids, and no-op when they are absent. */
+(function () {
+  "use strict";
+  /* Engagement workspace (engagement.html, main.pg-eng): mirror the CSS :target tab switching into
+     aria-current on the tab links (#eng-tabs) and keep the current tab visible in the horizontal tab scroller. */
+  function initEngTabs() {
+    var nav = document.getElementById("eng-tabs");
+    if (!nav || nav.dataset.wcBound) return;
+    nav.dataset.wcBound = "1";
+    var links = Array.prototype.slice.call(nav.querySelectorAll('a[href^="#p-"]'));
+    if (!links.length) return;
+    var DEFAULT = "p-findings";
+    function currentPanel() {
+      var id = (location.hash || "").replace(/^#/, "");
+      if (id) {
+        var el = null;
+        try { el = document.getElementById(decodeURIComponent(id)); } catch (e) { el = document.getElementById(id); }
+        var tp = el && el.closest ? el.closest(".tab-panels > .tp") : null;
+        if (tp && tp.id) return tp.id;
+      }
+      return DEFAULT;
+    }
+    function reveal(a) {
+      var nr = nav.getBoundingClientRect(), ar = a.getBoundingClientRect();
+      if (ar.left < nr.left) nav.scrollLeft -= (nr.left - ar.left) + 16;
+      else if (ar.right > nr.right) nav.scrollLeft += (ar.right - nr.right) + 16;
+    }
+    function sync() {
+      var pid = currentPanel(), cur = null;
+      links.forEach(function (a) {
+        if (a.getAttribute("href") === "#" + pid) { a.setAttribute("aria-current", "page"); cur = a; }
+        else a.removeAttribute("aria-current");
+      });
+      if (cur) reveal(cur);
+    }
+    window.addEventListener("hashchange", sync);
+    sync();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initEngTabs);
+  else initEngTabs();
+})();
+
+/* ======== Page scripts W-D (merged from carbon-pages-d.js in Phase 7) ======== */
+/* W-D page scripts (written in Phase 5 as carbon-pages-d.js).
+   Wrap in an IIFE, key on page ids, and no-op when they are absent.
+   Pages: finding detail (main.pg-find), target detail (main.pg-asset), engagement sub-pages (main.pg-sub). */
+(function () {
+  "use strict";
+
+  function ready(fn) {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fn);
+    else fn();
+  }
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function workspace() { return document.getElementById("workspace"); }
+  function reduceMotion() { return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+
+  /* Scroll a card into view inside the workspace (the only scroll container) and focus a control without a second jump. */
+  function reveal(card, focusEl) {
+    if (!card) return;
+    try { card.scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "start" }); }
+    catch (e) { card.scrollIntoView(true); }
+    if (focusEl) {
+      setTimeout(function () {
+        try { focusEl.focus({ preventScroll: true }); } catch (e) { focusEl.focus(); }
+      }, reduceMotion() ? 0 : 320);
+    }
+  }
+
+  /* The custom select (attestra.js .asel) re-syncs its visible label on the native "change" event.
+     Programmatic or browser-restored values (back/forward cache, form autofill) don't fire it, so nudge it. */
+  function syncSelect(sel) {
+    if (!sel) return;
+    var ev;
+    try { ev = new Event("change", { bubbles: true }); } catch (e) { ev = document.createEvent("Event"); ev.initEvent("change", true, false); }
+    sel.dispatchEvent(ev);
+  }
+  function setSelectValue(sel, value) {
+    if (!sel || sel.value === value) return;
+    sel.value = value;
+    syncSelect(sel);
+  }
+
+  function controlFor(sel) {
+    // Visible control for a native select: the .asel trigger when enhanced, else the select itself.
+    var wrap = sel && sel.closest ? sel.closest(".asel") : null;
+    var trig = wrap ? wrap.querySelector(".asel-trigger") : null;
+    return trig || sel;
+  }
+
+  /* ---------------- Finding detail: status routing, FP reason, risk acceptance ---------------- */
+  function initFinding(main) {
+    var form = $("#status-form", main);
+    var to = $("#to", main);
+    var note = $("#note", main);
+    var noteErr = $("#note-error", main);
+    var risk = $("#accept-risk", main);
+    var expires = $("#expires_on", main);
+    var rationale = $("#rationale", main);
+
+    function clearNoteError() {
+      if (!note) return;
+      note.removeAttribute("aria-invalid");
+      if (noteErr) noteErr.hidden = true;
+      var d = (note.getAttribute("aria-describedby") || "").replace(/\bnote-error\b/, "").trim();
+      if (d) note.setAttribute("aria-describedby", d); else note.removeAttribute("aria-describedby");
+    }
+    function showNoteError() {
+      if (!note) return;
+      note.setAttribute("aria-invalid", "true");
+      if (noteErr) noteErr.hidden = false;
+      var d = note.getAttribute("aria-describedby") || "";
+      if (!/\bnote-error\b/.test(d)) note.setAttribute("aria-describedby", (d + " note-error").trim());
+      try { note.focus({ preventScroll: false }); } catch (e) { note.focus(); }
+    }
+
+    if (form && to) {
+      // Keep the themed select's label in step with the native value (covers bfcache / autofill restores).
+      syncSelect(to);
+      to.addEventListener("change", function () {
+        if (to.value !== "false_positive") clearNoteError();
+        note && (note.required = to.value === "false_positive");
+      });
+      if (note) {
+        note.required = to.value === "false_positive";
+        note.addEventListener("input", function () { if (note.value.trim()) clearNoteError(); });
+      }
+      form.addEventListener("submit", function (ev) {
+        var v = to.value;
+        if (v === "risk_accepted" && risk) {
+          // Spec P34: choosing Risk accepted routes to the risk-acceptance form instead of a bare status change.
+          // (Without JS the server does the same by redirecting to ?accept_risk=1.)
+          ev.preventDefault();
+          if (rationale && note && !rationale.value.trim() && note.value.trim()) rationale.value = note.value.trim();
+          reveal(risk, expires || rationale);
+          return;
+        }
+        if (v === "false_positive" && note && !note.value.trim()) {
+          // Spec P35: a reason is required for a false positive (the server enforces it too).
+          ev.preventDefault();
+          showNoteError();
+        }
+      });
+    }
+
+    var assignee = $("#assignee", main);
+    if (assignee) syncSelect(assignee);
+
+    // Header anchors (Accept risk / Change status): scroll inside the workspace and move focus to the form.
+    $all('.page-head .actions a[href="#status"], .page-head .actions a[href="#accept-risk"]', main).forEach(function (a) {
+      a.addEventListener("click", function (ev) {
+        var id = a.getAttribute("href").slice(1);
+        var card = document.getElementById(id);
+        if (!card) return;
+        ev.preventDefault();
+        if (history.replaceState) history.replaceState(null, "", "#" + id);
+        var first = id === "status" ? (to ? controlFor(to) : null) : (expires || rationale);
+        reveal(card, first);
+      });
+    });
+
+    // Arriving from the server's risk redirect (?accept_risk=1) or a #accept-risk link: bring the form into view.
+    var params = new URLSearchParams(window.location.search);
+    if (risk && (params.get("accept_risk") === "1" || window.location.hash === "#accept-risk")) {
+      setTimeout(function () { reveal(risk, expires || rationale); }, 60);
+    } else if (window.location.hash === "#status" && $("#status", main)) {
+      setTimeout(function () { reveal($("#status", main), to ? controlFor(to) : null); }, 60);
+    }
+
+    initSnippetTabs(main);
+    initStickySide(main);
+  }
+
+  /* Config snippet tabs (How to fix): real tabs with arrow keys; CSS :target fallback stays for no-JS. */
+  function initSnippetTabs(main) {
+    var nav = $("#snippet-tabs", main);
+    if (!nav) return;
+    var panelsWrap = nav.parentNode.querySelector(".snips");
+    var tabs = $all("a[data-snip]", nav);
+    if (!panelsWrap || !tabs.length) return;
+    nav.setAttribute("role", "tablist");
+    panelsWrap.classList.add("is-js");
+    function panelOf(t) { return document.getElementById("snip-" + t.getAttribute("data-snip")); }
+    function select(t, focus) {
+      tabs.forEach(function (x) {
+        var on = x === t, p = panelOf(x);
+        x.setAttribute("aria-selected", on ? "true" : "false");
+        x.tabIndex = on ? 0 : -1;
+        if (on) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current");
+        if (p) p.hidden = !on;
+      });
+      if (focus) t.focus();
+    }
+    tabs.forEach(function (t, i) {
+      var p = panelOf(t);
+      var tid = "snip-tab-" + (t.getAttribute("data-snip") || i);
+      t.id = t.id || tid;
+      t.setAttribute("role", "tab");
+      if (p) { t.setAttribute("aria-controls", p.id); p.setAttribute("role", "tabpanel"); p.setAttribute("aria-labelledby", t.id); p.tabIndex = 0; }
+      t.addEventListener("click", function (ev) { ev.preventDefault(); select(t, false); });
+      t.addEventListener("keydown", function (ev) {
+        var k = ev.key, n = tabs.length, j = -1;
+        if (k === "ArrowRight") j = (i + 1) % n;
+        else if (k === "ArrowLeft") j = (i - 1 + n) % n;
+        else if (k === "Home") j = 0;
+        else if (k === "End") j = n - 1;
+        if (j >= 0) { ev.preventDefault(); select(tabs[j], true); }
+      });
+    });
+    var start = tabs[0];
+    var h = window.location.hash;
+    tabs.forEach(function (t) { if (h === "#snip-" + t.getAttribute("data-snip")) start = t; });
+    select(start, false);
+  }
+
+  /* Side column is sticky on wide screens (spec: top 20, static ≤1000). If it is taller than the workspace,
+     sticking would hide its lower cards, so fall back to static. */
+  function initStickySide(main) {
+    var side = $(".split > .side", main);
+    var ws = workspace();
+    if (!side || !ws) return;
+    function check() {
+      var tall = side.scrollHeight > ws.clientHeight - 40;
+      side.classList.toggle("is-tall", tall);
+    }
+    check();
+    if (window.ResizeObserver) {
+      var ro = new ResizeObserver(check);
+      ro.observe(side); ro.observe(ws);
+    } else {
+      window.addEventListener("resize", check);
+    }
+  }
+
+  /* ---------------- Submit loading state for W-D pages (button disabled while submitting, label unchanged) ---------------- */
+  function initBusy(main) {
+    main.addEventListener("submit", function (ev) {
+      var form = ev.target;
+      if (!form || form.tagName !== "FORM" || form.hasAttribute("data-no-busy") || form.id === "ai_create") return;
+      var btn = ev.submitter || form.querySelector('button[type=submit], button:not([type])');
+      // Let other handlers (confirm dialog, validation above) decide first.
+      setTimeout(function () {
+        if (ev.defaultPrevented || !btn) return;
+        btn.setAttribute("aria-busy", "true");
+        btn.setAttribute("data-wd-busy", "1");
+        btn.disabled = true;
+      }, 0);
+    });
+    window.addEventListener("pageshow", function (ev) {
+      $all('[data-wd-busy="1"]', main).forEach(function (b) {
+        b.disabled = false; b.removeAttribute("aria-busy"); b.removeAttribute("data-wd-busy");
+      });
+      if (ev.persisted) $all("select:not([multiple]):not([data-native])", main).forEach(syncSelect);
+    });
+  }
+
+  ready(function () {
+    var main = document.getElementById("main");
+    if (!main) return;
+    var isFind = main.classList.contains("pg-find");
+    var isMine = isFind || main.classList.contains("pg-asset") || main.classList.contains("pg-sub");
+    if (!isMine) return;
+    initBusy(main);
+    if (isFind) initFinding(main);
+  });
+
+  window.AttestraPagesD = { syncSelect: syncSelect, setSelectValue: setSelectValue };
+})();
+
+/* ======== Page scripts W-E (merged from carbon-pages-e.js in Phase 7) ======== */
+/* W-E page scripts (written in Phase 5 as carbon-pages-e.js).
+   Wrap in an IIFE, key on page ids, and no-op when they are absent.
+   Replaces the CSP-blocked inline handlers on W-E pages (onchange / onfocus attributes):
+   - select[data-autosubmit]  submits its GET form on change (domain ownership, credits, admin status filters)
+   - select[data-nav="/path"] navigates to /path?<name>=<value> on change (AI provider, email alerts, ownership validity)
+   - #kind + [data-share-kind]  shows only the id field the chosen share kind needs (share links)
+   - #link (users_link.html)    selects the one-time link on focus
+   The custom select (attestra.js) keeps the native <select> and fires "change" on it, so these listeners work with it. */
+(function () {
+  "use strict";
+  function ready(fn) { if (document.readyState !== "loading") fn(); else document.addEventListener("DOMContentLoaded", fn); }
+
+  document.addEventListener("change", function (ev) {
+    var el = ev.target;
+    if (!el || el.tagName !== "SELECT") return;
+    if (el.hasAttribute("data-autosubmit") && el.form) {
+      if (typeof el.form.requestSubmit === "function") el.form.requestSubmit(); else el.form.submit();
+      return;
+    }
+    var base = el.getAttribute("data-nav");
+    if (base && /^\/[A-Za-z0-9/_-]*$/.test(base)) {
+      var sep = base.indexOf("?") === -1 ? "?" : "&";
+      window.location.href = base + sep + encodeURIComponent(el.name || "value") + "=" + encodeURIComponent(el.value);
+    }
+  });
+
+  ready(function () {
+    /* Share links: Kind switches the relevant id field (no-JS: both fields stay visible). */
+    var kind = document.getElementById("kind");
+    var groups = document.querySelectorAll("[data-share-kind]");
+    if (kind && kind.tagName === "SELECT" && groups.length) {
+      var sync = function () {
+        for (var i = 0; i < groups.length; i++) {
+          var g = groups[i], on = g.getAttribute("data-share-kind") === kind.value;
+          g.hidden = !on;
+          var inp = g.querySelector("input");
+          if (inp) { inp.disabled = !on; if (on) inp.setAttribute("required", ""); else inp.removeAttribute("required"); }
+        }
+      };
+      kind.addEventListener("change", sync);
+      sync();
+    }
+
+    /* One-time invite / reset link: select the whole value on focus. */
+    var link = document.getElementById("link");
+    if (link && link.tagName === "INPUT" && link.readOnly) {
+      link.addEventListener("focus", function () { link.select(); });
+    }
+  });
 })();

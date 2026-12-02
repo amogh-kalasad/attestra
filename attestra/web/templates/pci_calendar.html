@@ -1,5 +1,6 @@
 {% extends "_layout.html" %}
 {% block title %}PCI calendar &middot; Attestra{% endblock %}
+{% block main_class %}pg-cal{% endblock %}
 {% block main %}
 {% set ns = namespace(overdue=0, due=0) %}
 {% for r in rows %}
@@ -15,7 +16,7 @@
 </div>
 
 {% if rows %}
-<div class="stat-strip" aria-label="PCI calendar summary">
+<div class="stat-strip cal-stats" aria-label="PCI calendar summary">
   <div class="stat-card">
     <div class="label">PCI engagements</div>
     <div class="value">{{ rows|length }}</div>
@@ -25,33 +26,33 @@
     <div class="value is-crit">{{ ns.overdue }}</div>
   </div>
   <div class="stat-card">
-    <div class="label"><span class="dot high" aria-hidden="true" style="background:var(--dot-med)"></span> Due this quarter</div>
-    <div class="value" style="color:var(--med)">{{ ns.due }}</div>
+    <div class="label"><span class="dot med" aria-hidden="true"></span> Due this quarter</div>
+    <div class="value is-due">{{ ns.due }}</div>
   </div>
 </div>
 {% endif %}
 
-<div class="card">
+<section class="card" aria-labelledby="cal-title">
   <div class="card-head">
-    <h2 style="margin:0;padding:0;border:0">Scan status by quarter</h2>
-    <div class="legend-row">
-      <span><span class="swatch" style="background:#FEE4E2;border:1px solid #912018"></span>Overdue</span>
-      <span><span class="swatch" style="background:#FEF0C7;border:1px solid #7A4A00"></span>Due</span>
-      <span><span class="swatch" style="background:#DCFAE6;border:1px solid #085D3A"></span>Passed</span>
-    </div>
+    <h2 id="cal-title">Scan status by quarter</h2>
+    <ul class="legend-row" role="list" aria-label="Legend">
+      <li><span class="swatch sw-overdue" aria-hidden="true"></span>Overdue</li>
+      <li><span class="swatch sw-due" aria-hidden="true"></span>Due</li>
+      <li><span class="swatch sw-done" aria-hidden="true"></span>Passed</li>
+    </ul>
   </div>
 {% set qs = rows[0].quarters if rows else [] %}
-<div class="table-wrap" style="margin:0 -24px -24px">
+<div class="table-wrap">
 <table>
   <thead>
-  <tr><th>Engagement</th><th>Status</th>{% for q in qs %}<th>{{ q.quarter }}</th>{% endfor %}</tr>
+  <tr><th scope="col">Engagement</th><th scope="col">Status</th>{% for q in qs %}<th scope="col">{{ q.quarter }}</th>{% endfor %}</tr>
   </thead>
   <tbody>
   {% for r in rows %}
   <tr>
     <td>
       <a class="row-title" href="/engagements/{{ r.engagement_id }}/pci">{{ r.engagement }}</a>
-      <span class="mono">ENG-{{ r.engagement_id }}</span>
+      <span class="mono meta">ENG-{{ r.engagement_id }}</span>
     </td>
     <td><span class="status-pill {{ r.status }}">{{ r.status|label }}</span></td>
     {% for q in r.quarters %}
@@ -59,10 +60,10 @@
     {% endfor %}
   </tr>
   {% else %}
-  <tr><td colspan="{{ 2 + qs|length }}"><div class="empty">No PCI engagements yet. Tick PCI DSS on an engagement to track its quarterly scans here.</div></td></tr>
+  <tr><td colspan="{{ 2 + qs|length }}" class="empty">No PCI engagements yet. Tick PCI DSS on an engagement to track its quarterly scans here.</td></tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
-</div>
+</section>
 {% endblock %}
