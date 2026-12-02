@@ -1,52 +1,11 @@
 {% extends "_layout.html" %}
 {% block title %}AI drafts &middot; {{ e.name }} &middot; Attestra{% endblock %}
+{% block main_class %}pg-sub pg-ai{% endblock %}
 {% block main %}
-<style>
-  .crumbs { margin: 0 0 6px; }
-  .ai-st { display:inline-block; padding: 2px 10px; border-radius: 10px; font-size: 12px; font-weight: 700; white-space: nowrap; }
-  .ai-st-draft { background: var(--warn-bg); color: var(--warn-ink); }
-  .ai-st-approved { background: var(--ok-bg); color: var(--ok-ink); }
-  .ai-st-rejected { background: var(--err-bg); color: var(--err-ink); }
-  .draft-head { display:flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-  .draft-head h2 { margin: 0; }
-  .draft textarea { width: 100%; min-height: 280px; line-height: 1.55; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
-  .draft .text { white-space: pre-wrap; border: 1px solid var(--rule); border-radius: 6px; padding: 10px 12px; }
-  .draft .ai-writeup-sec { margin: 0 0 12px; }
-  .draft .ai-writeup-sec:last-child { margin-bottom: 0; }
-  .empty { text-align: center; padding: 28px 16px; }
-  .ai-finding-toolbar { display:flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0 8px; }
-  .ai-mode-row { display:flex; gap: 16px; flex-wrap: wrap; margin-top: 8px; }
-  .ai-mode-row label { display:flex; gap: 6px; align-items: center; font-weight: 500; margin: 0; }
-  .ai-finding-list {
-    max-height: 280px; overflow: auto; border: 1px solid var(--rule); border-radius: 8px;
-    background: var(--card, #fff); padding: 4px 0;
-  }
-  .ai-finding-list[aria-disabled="true"] { opacity: 0.55; pointer-events: none; }
-  .ai-finding-row {
-    display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 8px 12px;
-    font-weight: 500; border-left: 3px solid transparent; cursor: pointer;
-  }
-  .ai-finding-row:hover { background: var(--accent-soft, #F0F7F6); }
-  .ai-finding-row input { margin-top: 3px; flex: 0 0 auto; }
-  .ai-finding-row .ai-finding-meta { flex: 1 1 auto; min-width: 0; line-height: 1.35; }
-  .ai-finding-row.ai-finding-approved {
-    background: var(--ok-bg); border-left-color: var(--ok-ink);
-  }
-  .ai-finding-row.ai-finding-approved:hover { filter: brightness(0.98); }
-  .ai-in-report {
-    display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 10px;
-    font-size: 11px; font-weight: 700; background: var(--ok-ink); color: #fff; vertical-align: middle;
-  }
-  .ai-legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin: 6px 0 0; }
-  .ai-legend-swatch {
-    display: inline-block; width: 12px; height: 12px; border-radius: 3px;
-    background: var(--ok-bg); border-left: 3px solid var(--ok-ink); vertical-align: -1px; margin-right: 4px;
-  }
-</style>
 <nav class="breadcrumb" aria-label="Breadcrumb">
   <a href="/">Engagements</a><span aria-hidden="true">/</span>
   <a href="/engagements/{{ e.id }}">ENG-{{ e.id }}</a><span aria-hidden="true">/</span>
-  <span class="current">AI drafts</span>
+  <span class="current" aria-current="page">AI drafts</span>
 </nav>
 <div class="page-head">
   <div>
@@ -54,6 +13,7 @@
     <p class="lede">{{ e.name }} &middot; {{ e.tenant.name }}. Drafts written by AI never appear in a report until a tester approves them.</p>
   </div>
 </div>
+{% set sn_cur = "ai" %}{% include "_subpage_subnav.html" %}
 
 <div class="warn" role="note" id="redaction_note"><b>Redacted before sending.</b> Only redacted finding details were sent to the AI service: the title (with URLs, hosts, IPs, emails, paths and secrets replaced), severity, CWE, CVE ids and scores. Evidence, descriptions, locations and client names never leave Attestra.</div>
 
@@ -74,7 +34,7 @@
           <button type="button" class="secondary" id="ai_findings_all" {{ "disabled" if not findings }}>Select all</button>
           <button type="button" class="secondary" id="ai_findings_none" {{ "disabled" if not findings }}>Clear</button>
           <button type="button" class="secondary" id="ai_findings_need" {{ "disabled" if not findings }}>Select needing writeup</button>
-          <span class="hint" id="ai_finding_count" style="margin:0">0 selected</span>
+          <span class="hint" id="ai_finding_count" aria-live="polite">0 selected</span>
         </div>
         <div id="ai_finding" class="ai-finding-list" role="group" aria-labelledby="ai_finding_label" aria-disabled="true" data-finding-picker>
           {% for f in findings %}
@@ -83,16 +43,16 @@
             <input type="checkbox" name="finding_ids" value="{{ f.id }}" disabled data-approved="{{ '1' if already else '0' }}">
             <span class="ai-finding-meta">
               F-{{ f.id }} &middot; {{ f.severity|capitalize }} &middot; {{ f.title[:80] }}
-              {% if already %}<span class="ai-in-report">In report</span>{% endif %}
+              {% if already %}<span class="ai-in-report pill pass">In report</span>{% endif %}
             </span>
           </label>
           {% else %}
-          <p class="hint" style="margin:10px 12px">No findings to draft yet.</p>
+          <p class="hint ai-finding-empty">No findings to draft yet.</p>
           {% endfor %}
         </div>
         {% if approved_finding_ids %}
         <p class="hint ai-legend" id="ai_approved_legend">
-          <span><span class="ai-legend-swatch" aria-hidden="true"></span>Highlighted findings already have an <b>approved</b> writeup in reports. You can still re-draft them; the new draft needs approval again.</span>
+          <span><span class="ai-legend-swatch swatch sw-ok" aria-hidden="true"></span>Highlighted findings already have an <b>approved</b> writeup in reports. You can still re-draft them; the new draft needs approval again.</span>
         </p>
         {% endif %}
         <div class="hint">Findings marked false positive are not listed. Use Select needing writeup to skip ones already in the report.</div>
@@ -105,13 +65,13 @@
     </div>
     <div class="form-actions">
       <button type="submit" id="ai_create_btn">Create draft</button>
-      <span class="hint" style="margin:0" id="ai_create_hint">Takes a few seconds. The draft waits below for review.</span>
+      <span class="hint" id="ai_create_hint" aria-live="polite">Takes a few seconds. The draft waits below for review.</span>
     </div>
   </form>
 </div>
 
-<div class="page-head" style="margin-top:0">
-  <div><h2 style="margin:0;padding:0;border:0;font-size:17px">Drafts <span class="count-soft">{{ drafts|length }}</span></h2></div>
+<div class="page-head drafts-head">
+  <div><h2 class="drafts-title">Drafts <span class="count-soft">{{ drafts|length }}</span></h2></div>
 </div>
 {% for d in drafts %}
 <div class="card draft" id="d-{{ d.id }}">
@@ -127,7 +87,7 @@
     <label for="t-{{ d.id }}">Draft text (edit before approving)</label>
     <textarea id="t-{{ d.id }}" name="text" rows="16">{{ d.text }}</textarea>
     <div class="hint">Approving puts this text in the next report. Prefer keeping the Description / Impact / Likelihood / Recommendation headings. Check every statement against the findings first.</div>
-    <div class="form-actions" style="margin-top:var(--space-4)">
+    <div class="form-actions draft-actions">
       <button type="submit">Approve (with edits)</button>
       <button type="submit" class="danger" formaction="/engagements/{{ e.id }}/ai-drafts/{{ d.id }}/reject" formnovalidate data-confirm="Reject this AI draft? It will not be used in any report.">Reject</button>
     </div>
@@ -138,9 +98,9 @@
   {% endif %}
 </div>
 {% else %}
-<div class="card empty" id="no_drafts">
-  <p style="margin:0 0 4px"><b>No drafts yet</b></p>
-  <p class="hint" style="margin:0">Create an executive summary or a finding narrative above. Each draft stays here until a tester approves or rejects it.</p>
+<div class="card empty ai-empty" id="no_drafts">
+  <p class="ai-empty-title"><b>No drafts yet</b></p>
+  <p class="hint">Create an executive summary or a finding narrative above. Each draft stays here until a tester approves or rejects it.</p>
 </div>
 {% endfor %}
 

@@ -1,5 +1,6 @@
 {% extends "_layout.html" %}
 {% block title %}Dashboard · Attestra{% endblock %}
+{% block main_class %}pg-dash{% endblock %}
 {% block main %}
 {% set open = summary.open_by_severity %}
 {% set sla = summary.sla_ageing %}
@@ -15,16 +16,16 @@
   </div>
 </div>
 
-<div class="sev-strip" aria-label="Open findings by severity" style="margin-bottom:20px">
+<div class="sev-strip dash-sev" aria-label="Open findings by severity">
   {% for s in ["critical","high","medium","low","info"] %}
-  <div class="sev-card">
+  <div class="sev-card sev-{{ s }}">
     <span class="pill {{ s }}">{{ s|capitalize }}</span>
     <span class="value">{{ open.get(s, 0) }}</span>
   </div>
   {% endfor %}
 </div>
 
-<div class="stat-strip" aria-label="SLA ageing" style="margin-bottom:20px">
+<div class="stat-strip dash-sla" aria-label="SLA ageing">
   <div class="stat-card">
     <div class="label"><span class="status-pill overdue"><span class="dot" aria-hidden="true"></span>Overdue</span></div>
     <div class="value is-crit">{{ sla.overdue }}</div>
@@ -32,7 +33,7 @@
   </div>
   <div class="stat-card">
     <div class="label"><span class="status-pill due"><span class="dot" aria-hidden="true"></span>Due soon</span></div>
-    <div class="value is-high">{{ sla.due_soon }}</div>
+    <div class="value is-due">{{ sla.due_soon }}</div>
     <div class="note">Within 7 days</div>
   </div>
   <div class="stat-card">
@@ -49,72 +50,54 @@
   </div>
 </div>
 
-<div class="dash-grid" style="margin-bottom:20px">
-  <div class="card">
+<div class="dash-grid">
+  <section class="card dash-trend">
     <h2>Trend (last {{ trend.weeks|length }} weeks)</h2>
-    <p class="meta" style="margin-top:0">New findings first seen each week (all statuses). Current open {{ trend.current_open }}; open that predate this week {{ trend.previous_open }}.</p>
+    <p class="meta dash-help">New findings first seen each week (all statuses). Current open {{ trend.current_open }}; open that predate this week {{ trend.previous_open }}.</p>
     {% set max_opened = namespace(v=1) %}
     {% for w in trend.weeks %}{% if w.opened > max_opened.v %}{% set max_opened.v = w.opened %}{% endif %}{% endfor %}
-    <div class="hbar">
+    <ol class="trend-rows" aria-label="New findings per week">
       {% for w in trend.weeks %}
-      <div class="hbar-row">
-        <span class="nm mono">{{ w.week_start }}</span>
-        <div class="sbar" style="width:{{ [((w.opened / max_opened.v) * 100)|round(1), 2]|max }}%" aria-label="{{ w.opened }} opened">
-          <span class="m" style="width:100%" title="{{ w.opened }} opened"></span>
-        </div>
-        <span class="tot">{{ w.opened }}</span>
-      </div>
+      <li class="trend-row">
+        <span class="trend-week mono">{{ w.week_start }}</span>
+        <span class="trend-track" role="img" aria-label="{{ w.opened }} opened in the week of {{ w.week_start }}">
+          {% if w.opened %}<span class="trend-fill" style="width:{{ [((w.opened / max_opened.v) * 100)|round(1), 2]|max }}%"></span>{% else %}<span class="trend-dot"></span>{% endif %}
+        </span>
+        <span class="trend-n mono">{{ w.opened }}</span>
+      </li>
       {% else %}
-      <p class="meta">No weekly data yet.</p>
+      <li class="empty">No weekly data yet.</li>
       {% endfor %}
-    </div>
-  </div>
+    </ol>
+  </section>
 
-  <div class="card">
-    <div class="card-head" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
-      <h2 style="margin:0;padding:0;border:0">Site grades</h2>
-      <a class="btn secondary" href="/sites">All sites</a>
+  <section class="card dash-grades">
+    <div class="card-head">
+      <h2>Site grades</h2>
+      <a class="btn secondary small" href="/sites">All sites</a>
     </div>
-    <h3 class="meta" style="margin:16px 0 8px;text-transform:uppercase;letter-spacing:.04em;font-size:12px">Worst</h3>
-    <div class="table-wrap" style="margin:0 -24px">
-    <table>
+    {% for caption, items, empty_msg in [("Worst", grades.worst, "worst"), ("Best", grades.best, "best")] %}
+    <h3 class="dash-cap" id="grades-{{ empty_msg }}">{{ caption }}</h3>
+    <div class="table-wrap">
+    <table aria-labelledby="grades-{{ empty_msg }}">
       <thead>
-      <tr><th>Target</th><th>Grade</th><th>Crit</th><th>High</th></tr>
+      <tr><th scope="col">Target</th><th scope="col">Grade</th><th scope="col" class="num">Crit</th><th scope="col" class="num">High</th></tr>
       </thead>
       <tbody>
-      {% for r in grades.worst %}
+      {% for r in items %}
       <tr>
         <td><a class="row-title" href="{{ r.url }}">{{ r.name }}</a><div class="meta mono">{{ r.identifier }}</div></td>
-        <td><b>{{ r.grade }}</b> <span class="meta">· {{ r.score }}</span></td>
-        <td>{{ r.open_by_sev.critical }}</td>
-        <td>{{ r.open_by_sev.high }}</td>
+        <td><span class="grade-chip">{{ r.grade }} · {{ r.score }}</span></td>
+        <td class="num{{ ' n-crit' if r.open_by_sev.critical else ' n-zero' }}">{{ r.open_by_sev.critical }}</td>
+        <td class="num{{ ' n-high' if r.open_by_sev.high else ' n-zero' }}">{{ r.open_by_sev.high }}</td>
       </tr>
       {% else %}
-      <tr><td colspan="4"><div class="empty">No graded sites yet. Run a finished scan, or open <a href="/sites">Sites</a>.</div></td></tr>
+      <tr><td colspan="4" class="empty">{% if empty_msg == "worst" %}No graded sites yet. Run a finished scan, or open <a href="/sites">Sites</a>.{% else %}No graded sites yet.{% endif %}</td></tr>
       {% endfor %}
       </tbody>
     </table>
     </div>
-    <h3 class="meta" style="margin:16px 0 8px;text-transform:uppercase;letter-spacing:.04em;font-size:12px">Best</h3>
-    <div class="table-wrap" style="margin:0 -24px -24px">
-    <table>
-      <thead>
-      <tr><th>Target</th><th>Grade</th><th>Crit</th><th>High</th></tr>
-      </thead>
-      <tbody>
-      {% for r in grades.best %}
-      <tr>
-        <td><a class="row-title" href="{{ r.url }}">{{ r.name }}</a><div class="meta mono">{{ r.identifier }}</div></td>
-        <td><b>{{ r.grade }}</b> <span class="meta">· {{ r.score }}</span></td>
-        <td>{{ r.open_by_sev.critical }}</td>
-        <td>{{ r.open_by_sev.high }}</td>
-      </tr>
-      {% else %}
-      <tr><td colspan="4"><div class="empty">No graded sites yet.</div></td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-    </div>
-  </div>
+    {% endfor %}
+  </section>
 </div>
 {% endblock %}

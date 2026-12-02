@@ -25,8 +25,15 @@ def _not_found() -> HTMLResponse:
             "<meta charset=\"utf-8\">"
             "<meta name=\"robots\" content=\"noindex,nofollow\">"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-            "<title>Not found</title></head>"
-            "<body><p>Report verification link is not valid.</p></body></html>"
+            "<title>Not found</title>"
+            "<link rel=\"stylesheet\" href=\"/static/attestra.css?v=24\">"
+            "</head>"
+            "<body class=\"public cm-public pg-public\"><main id=\"main\">"
+            "<section class=\"card err-card pub-err\" aria-labelledby=\"err-title\">"
+            "<p class=\"err-code\">404</p>"
+            "<h1 id=\"err-title\">Link not valid</h1>"
+            "<p class=\"err-msg\">Report verification link is not valid.</p>"
+            "</section></main></body></html>"
         ),
         status_code=404,
         headers=_NO_CACHE,

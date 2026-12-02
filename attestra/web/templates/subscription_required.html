@@ -1,5 +1,6 @@
 {% extends "_layout.html" %}
 {% block title %}Subscription required &middot; Attestra{% endblock %}
+{% block main_class %}pg-admin pg-subreq{% endblock %}
 {% block main %}
 <nav class="breadcrumb" aria-label="Breadcrumb">
   <a href="/">Home</a><span aria-hidden="true">/</span><span class="current">Subscription required</span>
@@ -24,13 +25,9 @@
   {% endif %}
   <div class="form-actions">
     {% if decision.reason not in ("permission_denied", "tenant_access_denied", "subscription_state_unavailable") %}<a class="btn" href="/pricing">View plans</a>{% endif %}
-    {% if ent %}<a class="btn ghost" href="/account/subscription">Subscription status</a>{% endif %}
+    {% if ent %}<a class="btn secondary" href="/account/subscription">Subscription status</a>{% endif %}
     <a class="btn ghost" href="/">Back to dashboard</a>
   </div>
   <p class="meta">Reference: <span class="mono">{{ decision.feature }}</span> · {{ decision.reason }}</p>
 </div>
-<style>
-  .locked-page { text-align:left; max-width:760px; }
-  .locked-page .lock-big { color:var(--quiet-2); margin-bottom:8px; }
-</style>
 {% endblock %}

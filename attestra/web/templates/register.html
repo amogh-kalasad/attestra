@@ -4,79 +4,88 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Create account &middot; Attestra</title>
-<link rel="stylesheet" href="/static/attestra.css?v=13">
-<script src="/static/attestra.js?v=10" defer></script>
+<link rel="stylesheet" href="/static/attestra.css?v=24">
+<script src="/static/attestra.js?v=24" defer></script>
 </head>
-<body class="is-auth">
-<div class="login-c">
-  <section class="formside">
-    <div class="top">Already have an account? <a href="/login">Sign in</a></div>
-    <div class="formbox" role="group" aria-label="Create account">
-      <div>
+<body class="is-auth cm-public pg-register">
+<main class="reg-c" id="main">
+  <section class="reg-story" aria-label="About registration">
+    <div class="reg-brand"><span class="lp-logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span><span>Attestra</span></div>
+    <h2 class="reg-headline">Self-service for customer organizations.</h2>
+    <p class="reg-intro">Register your organization, then sign in with the same Attestra login used by invited users. Feature access follows your organization subscription and credits &mdash; you cannot change subscription permissions yourself.</p>
+    <div class="card reg-get">
+      <h3 class="reg-get-title">What you get</h3>
+      <ol class="reg-steps">
+        <li><b>01</b><div><strong>Organization</strong><span>A dedicated tenant with your contact email on file.</span></div></li>
+        <li><b>02</b><div><strong>Lead access</strong><span>Tenant-scoped lead role &mdash; not platform admin.</span></div></li>
+        <li><b>03</b><div><strong>Credits</strong><span>Initial test-run credits from the existing subscription setup.</span></div></li>
+        <li><b>04</b><div><strong>Welcome email</strong><span>Acknowledgement with your username and sign-in link when SMTP is configured.</span></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="reg-side">
+    <div class="card reg-card" role="group" aria-label="Create account">
+      <p class="reg-top">Already have an account? <a href="/login">Sign in</a></p>
+      <div class="reg-head">
         <h1>Create your organization</h1>
-        <p class="sub">Register as a customer organization owner. You will sign in with the existing Attestra login.</p>
+        <span class="reg-rule" aria-hidden="true"></span>
+        <p class="reg-sub">Register as a customer organization owner. You will sign in with the existing Attestra login.</p>
       </div>
 
       {% if error %}<div class="flash err" role="alert">{{ error }}</div>{% endif %}
 
-      <form method="post" action="/register" id="register-form" autocomplete="on">
-        <div style="display:flex;flex-direction:column;gap:16px">
-          <label for="organization_name">Organization name *
-            <input class="field" id="organization_name" name="organization_name" type="text" required maxlength="200"
-                   value="{{ form.organization_name or '' }}" autocomplete="organization" placeholder="Acme Security Ltd">
-          </label>
-          <label for="email">Work email *
-            <input class="field" id="email" name="email" type="email" required maxlength="254"
-                   value="{{ form.email or '' }}" autocomplete="email" placeholder="you@company.com">
-          </label>
-          <label for="contact_name">Contact name
-            <input class="field" id="contact_name" name="contact_name" type="text" maxlength="200"
-                   value="{{ form.contact_name or '' }}" autocomplete="name" placeholder="Optional">
-          </label>
-          <label for="username">Username *
-            <input class="field" id="username" name="username" type="text" required maxlength="100"
-                   value="{{ form.username or '' }}" autocomplete="username" pattern="[a-zA-Z0-9][a-zA-Z0-9._@\-]{2,99}"
-                   placeholder="e.g. jordan.lead" title="3–100 characters: letters, digits, . _ @ -">
-          </label>
-          <label for="display_name">Display name
-            <input class="field" id="display_name" name="display_name" type="text" maxlength="200"
-                   value="{{ form.display_name or '' }}" autocomplete="nickname" placeholder="Optional">
-          </label>
-          <label for="password">Password * (min {{ min_password }} characters)
-            <span class="row-between"><span></span><button type="button" class="linkbtn show-pw" id="toggle-pw" aria-pressed="false">Show</button></span>
+      <form method="post" action="/register" id="register-form" class="reg-form" autocomplete="on">
+        <div class="lp-field">
+          <label for="organization_name">Organization name <span class="req" aria-hidden="true">*</span></label>
+          <input class="field" id="organization_name" name="organization_name" type="text" required maxlength="200"
+                 value="{{ form.organization_name or '' }}" autocomplete="organization" placeholder="Acme Security Ltd">
+        </div>
+        <div class="lp-field">
+          <label for="email">Work email <span class="req" aria-hidden="true">*</span></label>
+          <input class="field" id="email" name="email" type="email" required maxlength="254"
+                 value="{{ form.email or '' }}" autocomplete="email" placeholder="you@company.com">
+        </div>
+        <div class="lp-field">
+          <label for="contact_name">Contact name</label>
+          <input class="field" id="contact_name" name="contact_name" type="text" maxlength="200"
+                 value="{{ form.contact_name or '' }}" autocomplete="name" placeholder="Optional">
+        </div>
+        <div class="lp-field">
+          <label for="username">Username <span class="req" aria-hidden="true">*</span></label>
+          <input class="field" id="username" name="username" type="text" required maxlength="100"
+                 value="{{ form.username or '' }}" autocomplete="username" pattern="[a-zA-Z0-9][a-zA-Z0-9._@\-]{2,99}"
+                 placeholder="e.g. jordan.lead" title="3–100 characters: letters, digits, . _ @ -">
+        </div>
+        <div class="lp-field">
+          <label for="display_name">Display name</label>
+          <input class="field" id="display_name" name="display_name" type="text" maxlength="200"
+                 value="{{ form.display_name or '' }}" autocomplete="nickname" placeholder="Optional">
+        </div>
+        <div class="lp-field">
+          <label for="password">Password <span class="req" aria-hidden="true">*</span> (min {{ min_password }} characters)</label>
+          <div class="reg-pw">
             <input class="field" id="password" name="password" type="password" required minlength="{{ min_password }}"
                    autocomplete="new-password" placeholder="Choose a strong password">
-          </label>
-          <label for="confirm">Confirm password *
-            <input class="field" id="confirm" name="confirm" type="password" required minlength="{{ min_password }}"
-                   autocomplete="new-password" placeholder="Re-enter password">
-          </label>
-          <button type="submit" class="primary">Create account</button>
+            <button type="button" class="lg-eye" id="toggle-pw" data-pw-icon aria-pressed="false" aria-controls="password" aria-label="Show password">
+              <svg class="eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9.9 5.2A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg>
+            </button>
+          </div>
         </div>
+        <div class="lp-field">
+          <label for="confirm">Confirm password <span class="req" aria-hidden="true">*</span></label>
+          <input class="field" id="confirm" name="confirm" type="password" required minlength="{{ min_password }}"
+                 autocomplete="new-password" placeholder="Re-enter password" aria-describedby="reg_pw_match">
+          <div class="hint" id="reg_pw_match" aria-live="polite"></div>
+        </div>
+        <button type="submit" class="primary block lp-submit">Create account</button>
       </form>
 
-      <div class="note">
-        <span>Creates a new organization with a <b>lead</b> role for your tenant only. Platform admin accounts cannot be created here. Invited users continue to use invite links.</span>
-      </div>
+      <p class="reg-note">Creates a new organization with a <b>lead</b> role for your tenant only. Platform admin accounts cannot be created here. Invited users continue to use invite links.</p>
     </div>
-    <div class="bottom"><span>Attestra v{{ version }}</span><span>Customer self-service registration</span></div>
+    <footer class="lp-foot reg-foot"><span>&copy; {{ current_year() }} Attestra &middot; v{{ version }}</span><span>Customer self-service registration</span></footer>
   </section>
-  <section class="story ls" aria-label="About registration">
-    <div class="brand"><span class="mark" aria-hidden="true"><svg class="ri-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span>Attestra</div>
-    <h2>Self-service for customer organizations.</h2>
-    <p>Register your organization, then sign in with the same Attestra login used by invited users. Feature access follows your organization subscription and credits — you cannot change subscription permissions yourself.</p>
-    <div class="ls-grid">
-      <div class="ls-card">
-        <h3>What you get</h3>
-        <ol class="ls-steps">
-          <li><b>01</b><div><strong>Organization</strong><span>A dedicated tenant with your contact email on file.</span></div></li>
-          <li><b>02</b><div><strong>Lead access</strong><span>Tenant-scoped lead role — not platform admin.</span></div></li>
-          <li><b>03</b><div><strong>Credits</strong><span>Initial test-run credits from the existing subscription setup.</span></div></li>
-          <li><b>04</b><div><strong>Welcome email</strong><span>Acknowledgement with your username and sign-in link when SMTP is configured.</span></div></li>
-        </ol>
-      </div>
-    </div>
-  </section>
-</div>
+</main>
 </body>
 </html>

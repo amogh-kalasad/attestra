@@ -1,5 +1,6 @@
 {% extends "_layout.html" %}
 {% block title %}False-positive rates &middot; Attestra{% endblock %}
+{% block main_class %}pg-tuning{% endblock %}
 {% block main %}
 <div class="page-head">
   <div>
@@ -7,27 +8,30 @@
     <p class="lede">Findings each tool reported in your engagements, and how many reviewers marked as false positive. Suppressed results are not stored, so they are not counted. A rate based on fewer than {{ small_sample }} findings is marked as a small sample.</p>
   </div>
 </div>
-<div class="card">
+<section class="card">
   <h2>By tool</h2>
-  <div class="table-wrap" style="margin:-4px -24px -24px">
+  <div class="table-wrap">
   <table>
     <thead>
-    <tr><th>Tool</th><th>Findings (n)</th><th>False positives</th><th>Rate</th></tr>
+    <tr><th scope="col">Tool</th><th scope="col" class="num">Findings (n)</th><th scope="col" class="num">False positives</th><th scope="col">Rate</th></tr>
     </thead>
     <tbody>
     {% for r in rows %}
     <tr>
-      <td class="mono"><a href="/tuning/false-positives/{{ r.tool }}">{{ r.tool }}</a></td>
-      <td>{{ r.total }}</td>
-      <td>{{ r.false_positive }}</td>
-      <td>{{ "%.1f"|format(r.rate * 100) }}%{% if r.total < small_sample %} <span class="meta">(small sample, n={{ r.total }})</span>{% endif %}</td>
+      <td><a class="tool-link mono" href="/tuning/false-positives/{{ r.tool }}">{{ r.tool }}</a></td>
+      <td class="num">{{ r.total }}</td>
+      <td class="num">{{ r.false_positive }}</td>
+      <td class="rate-cell">
+        <span class="rate-val">{{ "%.1f"|format(r.rate * 100) }}%{% if r.total < small_sample %} <span class="meta">(small sample, n={{ r.total }})</span>{% endif %}</span>
+        <span class="rate-bar" aria-hidden="true"><span style="width:{{ [[r.rate * 100, 0]|max, 100]|min|round(1) }}%"></span></span>
+      </td>
     </tr>
     {% else %}
-    <tr><td colspan="4"><div class="empty">No findings imported yet. Rates appear after results are imported and triaged.</div></td></tr>
+    <tr><td colspan="4" class="empty">No findings imported yet. Rates appear after results are imported and triaged.</td></tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
-</div>
+</section>
 <p class="hint">Open a tool name to see its findings and which ones reviewers marked false positive.</p>
 {% endblock %}

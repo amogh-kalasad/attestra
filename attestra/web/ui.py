@@ -392,12 +392,25 @@ _STATIC_FILES = {
     "fonts/Inter.woff2": _STATIC_DIR / "fonts" / "Inter.woff2",
     "fonts/Fraunces.woff2": _STATIC_DIR / "fonts" / "Fraunces.woff2",
     "fonts/JetBrainsMono.woff2": _STATIC_DIR / "fonts" / "JetBrainsMono.woff2",
+    # Carbon Mono UI fonts (OFL-1.1, self-hosted; licences in docs/uiux/fonts/)
+    "fonts/IBMPlexSans-VF.woff2": _STATIC_DIR / "fonts" / "IBMPlexSans-VF.woff2",
+    # Navy light theme: Manrope for login headings and branding (OFL-1.1, self-hosted; licence in docs/uiux/fonts/)
+    "fonts/Manrope-VF.woff2": _STATIC_DIR / "fonts" / "Manrope-VF.woff2",
+    "fonts/JetBrainsMono-VF.woff2": _STATIC_DIR / "fonts" / "JetBrainsMono-VF.woff2",
     "samples/anthive-signed-authorization.pdf": _STATIC_DIR / "samples" / "anthive-signed-authorization.pdf",
 }
 # APP-004: only advertise the demo authorization PDF when it is actually shipped.
 templates.env.globals["sample_authorization_available"] = lambda: _STATIC_FILES[
     "samples/anthive-signed-authorization.pdf"
 ].is_file()
+
+
+def _current_year() -> int:
+    """Footer year in the operator's display time zone (default Asia/Kolkata; light-theme auth footers)."""
+    return datetime.now(_display_tz()).year
+
+
+templates.env.globals["current_year"] = _current_year
 
 
 @router.get("/static/{name:path}", include_in_schema=False)
@@ -540,6 +553,16 @@ def new_engagement_form(request: Request):
         "recommend_disclaimer": cats["disclaimer"],
         "today": date.today(),
         "own_org": own_org,
+        # Wizard steps 3-4 (W-B): target and authorization option data, so the template needs no fallback literals.
+        "asset_kinds": ASSET_KINDS,
+        "environments": ENVIRONMENTS,
+        "wiz_test_types": {k: {"label": v["label"], "standard": v.get("standard", "")} for k, v in TEST_TYPES.items()},
+        "wiz_allowed_tests": {
+            t: [k for k in TEST_TYPES if k in allowed_test_types_for(t)] for t in new_engagement_type_labels()
+        },
+        "wiz_default_tests": {
+            t: {kind: list(default_tests_for(kind, t)) for kind in ASSET_KINDS} for t in new_engagement_type_labels()
+        },
     })
 
 

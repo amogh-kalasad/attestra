@@ -1,10 +1,11 @@
 {% extends "_layout.html" %}
 {% block title %}Auth coverage &middot; {{ e.name }} &middot; Attestra{% endblock %}
+{% block main_class %}pg-sub pg-authcov{% endblock %}
 {% block main %}
 <nav class="breadcrumb" aria-label="Breadcrumb">
   <a href="/">Engagements</a><span aria-hidden="true">/</span>
   <a href="/engagements/{{ e.id }}">ENG-{{ e.id }}</a><span aria-hidden="true">/</span>
-  <span class="current">Auth coverage</span>
+  <span class="current" aria-current="page">Auth coverage</span>
 </nav>
 <div class="page-head">
   <div>
@@ -19,11 +20,11 @@
 </div>
 
 {% if coverage.incomplete %}
-<div class="warn">Coverage is incomplete. Skipped or blocked work is not treated as passed.</div>
+<div class="warn" role="status">Coverage is incomplete. Skipped or blocked work is not treated as passed.</div>
 {% endif %}
 <p class="hint">{{ coverage.exclusions_note }}</p>
 
-<div class="sev-strip" aria-label="Route coverage summary" style="margin-bottom:22px">
+<div class="sev-strip cov-strip" role="group" aria-label="Route coverage summary">
   <div class="sev-card"><span class="meta">Routes discovered</span><span class="value">{{ coverage.routes.discovered }}</span></div>
   <div class="sev-card"><span class="meta">Visited</span><span class="value">{{ coverage.routes.visited }}</span></div>
   <div class="sev-card"><span class="meta">Skipped</span><span class="value">{{ coverage.routes.skipped }}</span></div>
@@ -46,8 +47,9 @@
   {% endif %}
   {% if coverage.routes.by_role %}
   <h3>By test role</h3>
+  <div class="table-wrap">
   <table>
-    <tr><th>Role</th><th>Discovered</th><th>Visited</th><th>Skipped</th><th>Failed</th><th>Blocked</th><th>Coverage</th></tr>
+    <thead><tr><th scope="col">Role</th><th scope="col">Discovered</th><th scope="col">Visited</th><th scope="col">Skipped</th><th scope="col">Failed</th><th scope="col">Blocked</th><th scope="col">Coverage</th></tr></thead>
     {% for role, row in coverage.routes.by_role.items() %}
     <tr>
       <td>{{ role }}</td>
@@ -56,14 +58,16 @@
     </tr>
     {% endfor %}
   </table>
+  </div>
   {% endif %}
 </div>
 
 <div class="card" id="checklist">
   <h2>WSTG / ASVS checklist</h2>
-  <p class="hint" style="margin-top:0">Do not mark an item passed merely because it was skipped. Record evidence or notes that show the check was actually performed.</p>
+  <p class="hint">Do not mark an item passed merely because it was skipped. Record evidence or notes that show the check was actually performed.</p>
+  <div class="table-wrap">
   <table>
-    <tr><th>Ref</th><th>Title</th><th>Mapping</th><th>Status</th><th>Notes</th><th>Evidence</th><th>Findings</th></tr>
+    <thead><tr><th scope="col">Ref</th><th scope="col">Title</th><th scope="col">Mapping</th><th scope="col">Status</th><th scope="col">Notes</th><th scope="col">Evidence</th><th scope="col">Findings</th></tr></thead>
     {% for item in checklist %}
     <tr>
       <td class="mono">{{ item.ref }}</td>
@@ -75,16 +79,18 @@
       <td class="meta">{{ (item.finding_ids or [])|length }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="7" class="meta">No checklist items yet. Seed defaults when authenticated security testing is enabled for this engagement.</td></tr>
+    <tr><td colspan="7" class="empty">No checklist items yet. Seed defaults when authenticated security testing is enabled for this engagement.</td></tr>
     {% endfor %}
   </table>
+  </div>
 </div>
 
 <div class="card" id="routes">
   <h2>Route inventory</h2>
   <p class="meta">Discovered and visited URLs for in-scope authenticated security testing. Skipped and blocked routes stay visible and are not counted as covered.</p>
+  <div class="table-wrap">
   <table>
-    <tr><th>Method</th><th>URL</th><th>Role</th><th>Status</th><th>Authenticated</th><th>Skip reason</th></tr>
+    <thead><tr><th scope="col">Method</th><th scope="col">URL</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Authenticated</th><th scope="col">Skip reason</th></tr></thead>
     {% for r in routes %}
     <tr>
       <td class="mono">{{ r.http_method }}</td>
@@ -95,16 +101,18 @@
       <td class="meta">{{ r.skip_reason or "-" }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="6" class="meta">No routes recorded yet. Crawl results appear here after an authorized authenticated scan.</td></tr>
+    <tr><td colspan="6" class="empty">No routes recorded yet. Crawl results appear here after an authorized authenticated scan.</td></tr>
     {% endfor %}
   </table>
+  </div>
 </div>
 
 <div class="card" id="profiles">
   <h2>Auth profiles</h2>
   <p class="meta">Test roles and login methods. Secret values are never displayed — only status and metadata.</p>
+  <div class="table-wrap">
   <table>
-    <tr><th>Label</th><th>Role</th><th>Method</th><th>Status</th><th>Last validated</th><th>Note</th></tr>
+    <thead><tr><th scope="col">Label</th><th scope="col">Role</th><th scope="col">Method</th><th scope="col">Status</th><th scope="col">Last validated</th><th scope="col">Note</th></tr></thead>
     {% for p in profiles %}
     <tr>
       <td>{{ p.label or "-" }}</td>
@@ -115,9 +123,10 @@
       <td class="meta">{{ p.last_validation_note or "-" }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="6" class="meta">No auth profiles yet. Add test roles with the form below; secrets go to the dedicated credential endpoint.</td></tr>
+    <tr><td colspan="6" class="empty">No auth profiles yet. Add test roles with the form below; secrets go to the dedicated credential endpoint.</td></tr>
     {% endfor %}
   </table>
+  </div>
 </div>
 
 {% if can(principal.role if principal else "", "engagement.write") %}

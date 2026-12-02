@@ -1,5 +1,6 @@
 {% extends "_layout.html" %}
 {% block title %}Certification Authority &middot; Attestra{% endblock %}
+{% block main_class %}pg-set pg-ca{% endblock %}
 {% block main %}
 <div class="page-head">
   <div>
@@ -8,10 +9,10 @@
   </div>
 </div>
 
-<form method="post" action="/settings/certification-authority" enctype="multipart/form-data">
+<form method="post" action="/settings/certification-authority" enctype="multipart/form-data" class="stack ca-form">
 
 <div class="card" id="signed-authorization">
-  <h2>Signed Authorization</h2>
+  <h2 data-ico="pen">Signed Authorization</h2>
   <p class="meta">Issuer identity shown on attestation letters and report sign-off. This is the certifying firm, not a client engagement authorization document.</p>
   <div class="fields">
     <div><label for="legal_name">Authority / company legal name</label>
@@ -21,35 +22,35 @@
     <div><label for="signer_title">Authorized signer title</label>
       <input type="text" id="signer_title" name="signer_title" value="{{ settings.signer_title }}" maxlength="200" placeholder="Principal Security Consultant"></div>
   </div>
-  <div class="fields" style="grid-template-columns:1fr">
+  <div class="fields fields-1">
     <div><label for="authorization_statement">Authorization statement (optional)</label>
-      <textarea id="authorization_statement" name="authorization_statement" rows="3" maxlength="4000" placeholder="Testing performed under the firm's accredited processes and engagement authorization.">{{ settings.authorization_statement }}</textarea>
-      <div class="hint">Shown near attestation / sign-off when set. Leave empty to omit.</div></div>
+      <textarea id="authorization_statement" name="authorization_statement" aria-describedby="authorization_statement_hint" rows="3" maxlength="4000" placeholder="Testing performed under the firm's accredited processes and engagement authorization.">{{ settings.authorization_statement }}</textarea>
+      <div class="hint" id="authorization_statement_hint">Shown near attestation / sign-off when set. Leave empty to omit.</div></div>
   </div>
 </div>
 
 <div class="card" id="brand-logo">
-  <h2>Brand Logo</h2>
+  <h2 data-ico="img">Brand Logo</h2>
   <p class="meta">Company logo for report covers and letterheads when a tenant report template does not supply its own logo.</p>
   <div class="logo-drop">
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
-    <input type="file" id="logo" name="logo" accept="image/png,image/jpeg,image/gif" style="max-width:280px">
-    <span class="hint">PNG, JPEG or GIF, up to 500 KB</span>
+    <svg class="logo-drop-ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
+    <input type="file" id="logo" name="logo" accept="image/png,image/jpeg,image/gif" aria-label="Brand logo file" aria-describedby="logo_hint">
+    <span class="hint" id="logo_hint">PNG, JPEG or GIF, up to 500 KB</span>
   </div>
   {% if settings.has_logo %}
-  <div class="row" style="margin-top:10px">
-    <img src="{{ settings.logo }}" alt="current brand logo" style="max-height:48px;max-width:220px;object-fit:contain">
-    <label style="margin:0"><input type="checkbox" name="clear_logo" value="1"> Remove logo</label>
+  <div class="row logo-current">
+    <img class="logo-preview" src="{{ settings.logo }}" alt="current brand logo">
+    <label class="check-inline"><input type="checkbox" name="clear_logo" value="1"> Remove logo</label>
   </div>
   {% else %}
-  <p class="hint" style="margin-top:10px">No logo configured yet.</p>
+  <p class="hint logo-current">No logo configured yet.</p>
   {% endif %}
 </div>
 
 <div class="card" id="company-address">
-  <h2>Company Address</h2>
+  <h2 data-ico="brief">Company Address</h2>
   <p class="meta">Printed in report footers and letterheads. Empty lines are omitted.</p>
-  <div class="fields">
+  <div class="fields cols-3">
     <div><label for="address_line1">Address line 1</label>
       <input type="text" id="address_line1" name="address_line1" value="{{ settings.address_line1 }}" maxlength="300" placeholder="12 Example Street"></div>
     <div><label for="address_line2">Address line 2 (optional)</label>
@@ -66,7 +67,7 @@
 </div>
 
 <div class="card" id="company-contact">
-  <h2>Company Contact</h2>
+  <h2 data-ico="mail">Company Contact</h2>
   <p class="meta">Vendor / tester contact block on reports. Optional fields are omitted when empty.</p>
   <div class="fields">
     <div><label for="contact_name">Company contact name</label>
@@ -80,7 +81,7 @@
   </div>
 </div>
 
-<div class="actions-split" style="margin-bottom:32px">
+<div class="actions-split ca-actions">
   <button type="submit">Save Certification Authority</button>
   {% if settings.updated_at %}<span class="meta">Last saved {{ settings.updated_at }}{% if settings.updated_by %} by {{ settings.updated_by }}{% endif %}</span>{% endif %}
 </div>

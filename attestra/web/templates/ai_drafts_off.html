@@ -1,15 +1,21 @@
 {% extends "_layout.html" %}
 {% block title %}AI drafts are switched off &middot; {{ e.name }} &middot; Attestra{% endblock %}
+{% block main_class %}pg-sub pg-ai-off{% endblock %}
 {% block main %}
-<p class="meta" style="margin:0 0 6px"><a href="/">Engagements</a> &rsaquo; <a href="/engagements/{{ e.id }}">{{ e.name }}</a> &rsaquo; AI drafts</p>
-<div class="card" id="ai_off" style="max-width:680px;margin:24px auto">
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="/">Engagements</a><span aria-hidden="true">/</span>
+  <a href="/engagements/{{ e.id }}">{{ e.name }}</a><span aria-hidden="true">/</span>
+  <span class="current" aria-current="page">AI drafts</span>
+</nav>
+{% set sn_cur = "ai" %}{% set ai_off = true %}{% include "_subpage_subnav.html" %}
+<div class="card ai-off-card" id="ai_off">
   <h1>AI drafts are switched off</h1>
   {% if globally_on %}
   <p>AI drafts are on for Attestra but switched off for this client ({{ e.tenant.name }}) by <span class="mono">ATTESTRA_AI_TENANTS_OFF</span>. Remove this client's id ({{ e.tenant_id }}) from that list and restart Attestra to use them here.</p>
   {% else %}
   <p>AI drafts are optional and off by default. While they are off, nothing is sent to any AI service and reports use their normal template text.</p>
-  <h2>To switch them on</h2>
-  <ol>
+  <h2 class="ai-off-sub">To switch them on</h2>
+  <ol class="ai-off-steps">
     <li>Set <span class="mono">ATTESTRA_AI_NARRATIVES=on</span>.</li>
     <li>Choose a provider:
       <ul>
@@ -20,6 +26,6 @@
   </ol>
   {% endif %}
   <p class="meta">Full setup and data-protection details: <span class="mono">docs/AI_NARRATIVES.md</span> in the Attestra folder.</p>
-  <p class="row"><a class="btn" href="/engagements/{{ e.id }}">Back to engagement</a></p>
+  <p class="row ai-off-actions"><a class="btn" href="/engagements/{{ e.id }}">Back to engagement</a></p>
 </div>
 {% endblock %}

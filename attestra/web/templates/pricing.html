@@ -1,10 +1,11 @@
 {% extends "_layout.html" %}
 {% block title %}Plans &amp; pricing &middot; Attestra{% endblock %}
+{% block main_class %}pg-admin pg-pricing{% endblock %}
 {% block main %}
 <div class="page-head">
   <div>
     <h1>Plans &amp; pricing</h1>
-    <p class="meta">Every organization starts with Basic access. Paid plans unlock engagement creation, testing, and reporting for everyone in your organization; each person's role still decides what they can do.</p>
+    <p class="lede">Every organization starts with Basic access. Paid plans unlock engagement creation, testing, and reporting for everyone in your organization; each person's role still decides what they can do.</p>
   </div>
   {% if any_annual %}
   <div class="actions" role="group" aria-label="Billing interval">
@@ -14,7 +15,7 @@
   {% endif %}
 </div>
 
-{% if checkout_cancelled %}<div class="flash err" role="status">Checkout was cancelled. Nothing was charged.</div>{% endif %}
+{% if checkout_cancelled %}<div class="flash warn" role="status">Checkout was cancelled. Nothing was charged.</div>{% endif %}
 {% if current %}
 <div class="card current-plan">
   <div><span class="meta">Your organization</span><br><strong>{{ current.plan.name }}</strong>
@@ -26,8 +27,8 @@
 
 {% set paid = plans | selectattr("role", "equalto", "paid") | list %}
 {% if not paid %}
-<div class="card empty">
-  <h2>Paid plans are not available yet</h2>
+<div class="card plans-empty">
+  <h2 data-ico="info">Paid plans are not available yet</h2>
   <p class="meta">Plan pricing has not been published. Your organization keeps Basic access in the meantime.{% if contact_sales_url %} <a href="{{ contact_sales_url }}" rel="noopener">Contact sales</a>.{% endif %}</p>
 </div>
 {% endif %}
@@ -37,7 +38,7 @@
   {% set price = p.prices.get(interval) %}
   {% set is_current = current and current.plan.plan_id == p.plan_id %}
   <section class="card plan-card{{ ' is-current' if is_current }}" aria-labelledby="plan-{{ p.plan_id }}">
-    <h2 id="plan-{{ p.plan_id }}">{{ p.name }}{% if is_current %} <span class="pill">Current</span>{% endif %}</h2>
+    <h2 id="plan-{{ p.plan_id }}" data-ico="layers">{{ p.name }}{% if is_current %} <span class="status-pill active">Current</span>{% endif %}</h2>
     <p class="meta">{{ p.description }}</p>
     <div class="price">
       {% if p.role == "default_access" %}
@@ -92,7 +93,7 @@
 
 {% if plans %}
 <div class="card">
-  <h2>Compare features</h2>
+  <h2 data-ico="list">Compare features</h2>
   <div class="table-wrap">
   <table class="compare">
     <thead><tr><th scope="col">Feature</th>{% for p in plans %}<th scope="col">{{ p.name }}</th>{% endfor %}</tr></thead>
@@ -101,7 +102,7 @@
       <tr class="group"><th colspan="{{ plans|length + 1 }}" scope="rowgroup">{{ group }}</th></tr>
       {% for f in feats %}
       <tr><th scope="row">{{ f.label }}</th>
-        {% for p in plans %}<td>{% if f.id in p.features %}<span class="yes" aria-label="Included">✓</span>{% else %}<span class="no" aria-label="Not included">—</span>{% endif %}</td>{% endfor %}
+        {% for p in plans %}<td>{% if f.id in p.features %}<span class="yes" role="img" aria-label="Included">✓</span>{% else %}<span class="no" role="img" aria-label="Not included">—</span>{% endif %}</td>{% endfor %}
       </tr>
       {% endfor %}
     {% endfor %}
@@ -112,17 +113,4 @@
 </div>
 {% endif %}
 
-<style>
-  .plan-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:var(--space-4); }
-  .plan-card { display:flex; flex-direction:column; gap:10px; }
-  .plan-card.is-current { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
-  .plan-card .price strong { display:block; font-size:26px; letter-spacing:-.02em; }
-  .plan-card .limits { margin:0; padding-left:18px; color:var(--ink-2); font-size:13px; }
-  .plan-card .plan-action { margin-top:auto; }
-  .current-plan { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
-  table.compare td { text-align:center; }
-  table.compare tr.group th { background:var(--field); font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--quiet); }
-  table.compare .yes { color:var(--ok-ink); font-weight:700; }
-  table.compare .no { color:var(--quiet); }
-</style>
 {% endblock %}

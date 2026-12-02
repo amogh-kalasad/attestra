@@ -1,5 +1,6 @@
 {% extends "_layout.html" %}
 {% block title %}F-{{ f.id }} {{ f.title }} &middot; Attestra{% endblock %}
+{% block main_class %}pg-find{% endblock %}
 {% block main %}
 {% set prole = principal.role if principal else "" %}
 {% set flow = ["new", "triaged", "validated", "fixed", "retest_passed"] %}
@@ -8,10 +9,10 @@
 <div class="md">
 {% include "_findings_list.html" %}
 <div class="md-detail">
-<nav class="breadcrumb back-link" aria-label="Breadcrumb"><a href="/">Engagements</a><span aria-hidden="true">/</span><a href="/engagements/{{ e.id }}#findings">&larr; {{ e.name }}</a><span aria-hidden="true">/</span><span class="current">F-{{ f.id }}</span></nav>
+<nav class="breadcrumb back-link" aria-label="Breadcrumb"><a href="/">Engagements</a><span aria-hidden="true">/</span><a href="/engagements/{{ e.id }}#findings"><span aria-hidden="true">&larr; </span>{{ e.name }}</a><span aria-hidden="true">/</span><span class="current" aria-current="page">F-{{ f.id }}</span></nav>
 <div class="page-head">
   <div>
-    <div class="meta-row"><span class="id-tag">F-{{ f.id }}</span><span class="sep">&middot;</span><span>ENG-{{ e.id }} {{ e.name }}</span></div>
+    <div class="meta-row"><span class="id-tag">F-{{ f.id }}</span><span class="sep" aria-hidden="true">&middot;</span><span>ENG-{{ e.id }} {{ e.name }}</span></div>
     <div class="title-row"><span class="pill {{ f.severity }}">{{ f.severity }}</span><h1>F-{{ f.id }}: {{ f.title }}</h1></div>
     <p class="lede">
       Risk {{ "%.1f"|format(f.risk_score) }}
@@ -27,12 +28,13 @@
   {% endif %}
 </div>
 
-<div class="card wf" aria-label="Status workflow">
+<ol class="card wf" aria-label="Status workflow">
   {% for st in flow %}
-  <div class="wf-step{{ ' done' if cur_idx >= 0 and loop.index0 < cur_idx }}{{ ' cur' if loop.index0 == cur_idx }}">{{ st|label }}</div>
+  {% set wf_done = cur_idx >= 0 and loop.index0 < cur_idx %}
+  <li class="wf-step{{ ' done' if wf_done }}{{ ' cur' if loop.index0 == cur_idx }}"{% if loop.index0 == cur_idx %} aria-current="step"{% endif %}>{{ st|label }}{% if wf_done %}<span class="sr-only"> (done)</span>{% elif loop.index0 == cur_idx %}<span class="sr-only"> (current)</span>{% endif %}</li>
   {% endfor %}
-  {% if cur_idx < 0 %}<div class="wf-step cur side">{{ f.status|label }}</div>{% endif %}
-</div>
+  {% if cur_idx < 0 %}<li class="wf-step cur side" aria-current="step">{{ f.status|label }}<span class="sr-only"> (current, outside the standard flow)</span></li>{% endif %}
+</ol>
 
 <div class="split">
 <div class="col">
@@ -45,29 +47,33 @@
 
 {% if cross_sources is defined and cross_sources|length > 1 %}
 <div class="card" id="sources">
-  <h2>Sources <span class="meta" style="font-weight:400">{{ severity_label }}</span></h2>
+  <h2>Sources <span class="meta h2-count">{{ severity_label }}</span></h2>
   {% if cross_primary_id != f.id %}<p class="meta">Shown in the findings list as part of <a href="/engagements/{{ e.id }}/findings/{{ cross_primary_id }}">F-{{ cross_primary_id }}</a>. This row keeps its own severity, status and evidence.</p>{% else %}<p class="meta">The same issue was reported by more than one tool. Each source keeps its own severity, status and evidence.</p>{% endif %}
+  <div class="table-wrap">
   <table>
-    <tr><th>Tool</th><th>Severity</th><th>Finding</th><th>Status</th><th>Evidence</th></tr>
+    <thead><tr><th scope="col">Tool</th><th scope="col">Severity</th><th scope="col">Finding</th><th scope="col">Status</th><th scope="col">Evidence</th></tr></thead>
+    <tbody>
     {% for src in cross_sources %}<tr><td>{{ src.tool_label }}</td><td><span class="pill {{ src.severity }}">{{ src.severity_label }}</span></td><td><a href="/engagements/{{ e.id }}/findings/{{ src.finding_id }}">F-{{ src.finding_id }}</a> {{ src.title }}</td><td>{{ src.status_label }}</td><td class="mono meta">{{ src.evidence|join(" | ")|truncate(200) if src.evidence else "-" }}</td></tr>{% endfor %}
+    </tbody>
   </table>
+  </div>
 </div>
 {% endif %}
 
 <div class="card" id="evidence">
-  <h2>Proof &amp; evidence <span class="meta" style="font-weight:400">{{ (gallery.counts.total if gallery else f.evidence|length) }} item{{ "s" if (gallery.counts.total if gallery else f.evidence|length) != 1 }}</span>
+  <h2>Proof &amp; evidence <span class="meta h2-count">{{ (gallery.counts.total if gallery else f.evidence|length) }} item{{ "s" if (gallery.counts.total if gallery else f.evidence|length) != 1 }}</span>
     {% if gallery and gallery.visually_verified %}<span class="pill info" title="At least one successful application screenshot is attached">{{ "visually_verified"|label }}</span>{% endif %}
   </h2>
-  {% if f.location %}<pre class="proof" style="margin-bottom:16px">{{ f.location }}</pre>{% endif %}
+  {% if f.location %}<pre class="proof ev-location">{{ f.location }}</pre>{% endif %}
   {% if gallery and gallery.capture_failures %}
   <div class="ev-fail" role="status">
     <strong>Screenshot capture did not succeed.</strong>
-    <ul style="margin:8px 0 0;padding-left:18px">
+    <ul class="ev-fail-list">
       {% for fail in gallery.capture_failures %}
       <li class="meta">{{ fail.capture_failure_reason or fail.note or "Capture unavailable" }}{% if fail.source_tool_label %} · {{ fail.source_tool_label }}{% endif %}</li>
       {% endfor %}
     </ul>
-    <p class="meta" style="margin:8px 0 0">The finding and other evidence are unchanged. No screenshot was fabricated.</p>
+    <p class="meta ev-fail-note">The finding and other evidence are unchanged. No screenshot was fabricated.</p>
   </div>
   {% endif %}
   {% set gallery_cards = (gallery["items"] if gallery else [])|rejectattr("kind", "equalto", "capture_failure")|list %}
@@ -82,22 +88,22 @@
         {% if card.redaction_status %}<span class="chip meta">{{ card.redaction_status }}</span>{% endif %}
       </div>
       <span class="mono" title="{{ card.filename }}">{{ card.filename }}</span>
-      <span style="font-size:13.5px">{{ card.note or "-" }}</span>
+      <span class="ev-note">{{ card.note or "-" }}</span>
       {% if card.source_tool_label %}<span class="meta">Source: {{ card.source_tool_label }}</span>{% elif card.source_tool %}<span class="meta">Source: {{ card.source_tool }}</span>{% endif %}
       {% if card.parent_evidence_id %}<span class="meta">Derivative of evidence #{{ card.parent_evidence_id }}</span>{% endif %}
-      <span class="meta">{{ card.captured_by }} &middot; {{ card.captured_at|dt }}</span>
+      <span class="meta">{{ card.captured_by }} &middot; <time>{{ card.captured_at|dt }}</time></span>
       {% if can(prole, "finding.read") %}
-      <a class="btn secondary" href="/engagements/{{ e.id }}/evidence/{{ card.id }}/download" style="align-self:flex-start">Download</a>
+      <a class="btn secondary" href="/engagements/{{ e.id }}/evidence/{{ card.id }}/download" aria-label="Download {{ card.filename }}">Download</a>
       {% endif %}
       {% set preview = (text_previews or {}).get(card.id) %}
       {% if preview %}
       <details class="ev-preview">
-        <summary class="meta">Show content</summary>
-        <pre class="proof" style="margin-top:8px;max-height:280px;overflow:auto">{{ preview }}</pre>
+        <summary class="btn secondary small">Show content<span class="sr-only"> of {{ card.filename }}</span></summary>
+        <pre class="proof ev-preview-body">{{ preview }}</pre>
       </details>
       {% endif %}
       {% if replay %}
-      <div class="meta" style="margin-top:4px">
+      <div class="meta ev-replay">
         Replay:
         {% if replay.confirmed_result %}
           <span class="st fs">confirmed {{ replay.confirmed_result|label }}</span>
@@ -113,16 +119,16 @@
     {% endfor %}
   </div>
   {% elif gallery and gallery.capture_failures %}
-  <p class="meta" style="margin:0">No successful evidence items yet.</p>
+  <p class="meta empty-line">No successful evidence items yet.</p>
   {% else %}
-  <p class="meta" style="margin:0">No evidence yet.</p>
+  <p class="meta empty-line">No evidence yet.</p>
   {% endif %}
-  <p class="meta" style="margin:16px 0 0"><a href="/library?tenant_id={{ e.tenant_id }}">Apply a library writeup</a> if this finding needs a standard description.</p>
+  <p class="meta ev-library"><a href="/library?tenant_id={{ e.tenant_id }}">Apply a library writeup</a> if this finding needs a standard description.</p>
 </div>
 
 {% if observations %}
 <div class="card" id="observations">
-  <h2>Tool observations <span class="meta" style="font-weight:400">{{ observations|length }}</span></h2>
+  <h2>Tool observations <span class="meta h2-count">{{ observations|length }}</span></h2>
   <p class="meta">Individual scanner results consolidated into this finding. Original evidence is retained.</p>
   {% for o in observations %}
   <details class="obs" {{ "open" if loop.first }}>
@@ -130,14 +136,14 @@
       <span class="pill {{ o.severity }}">{{ o.severity or "-" }}</span>
       {% if o.match_rationale %}<span class="meta">{{ o.match_rationale }}</span>{% endif %}
     </summary>
-    <div class="kv" style="margin-top:8px">
+    <div class="kv obs-kv">
       <div><span class="k">Title</span><span class="v">{{ o.title or "-" }}</span></div>
       <div><span class="k">Location</span><span class="v mono">{{ o.location or "-" }}{% if o.param %} [param: {{ o.param }}]{% endif %}</span></div>
       {% if o.package %}<div><span class="k">Package</span><span class="v">{{ o.package }}{% if o.package_version %} {{ o.package_version }}{% endif %}{% if o.fixed_version %} → {{ o.fixed_version }}{% endif %}</span></div>{% endif %}
       <div><span class="k">CWE / CVE</span><span class="v">{% if o.cwe %}CWE-{{ o.cwe }}{% endif %} {{ (o.cves or [])|join(" ") or "-" }}</span></div>
-      {% if o.description %}<div style="grid-column:1/-1"><span class="k">Description</span><span class="v prose">{{ o.description }}</span></div>{% endif %}
+      {% if o.description %}<div class="kv-wide"><span class="k">Description</span><span class="v prose">{{ o.description }}</span></div>{% endif %}
       {% if o.possible_duplicate_of %}<div><span class="k">Possible duplicate of</span><span class="v">F-{{ o.possible_duplicate_of }}</span></div>{% endif %}
-      <div><span class="k">Observed</span><span class="v">{{ o.observed_at|dt }}{% if o.import_run_id %} · import {{ o.import_run_id }}{% endif %}</span></div>
+      <div><span class="k">Observed</span><span class="v"><time>{{ o.observed_at|dt }}</time>{% if o.import_run_id %} · import {{ o.import_run_id }}{% endif %}</span></div>
     </div>
   </details>
   {% endfor %}
@@ -155,7 +161,7 @@
 {% if fix and (fix.importance or fix.effort or fix.fix_steps or (snip_texts|select|list)) %}
 <div class="card" id="fix-guidance">
   <h2>How to fix</h2>
-  <p class="meta">
+  <p class="meta fix-meta">
     {% if fix.importance %}<span class="pill info">Importance: {{ fix.importance }}</span>{% endif %}
     {% if fix.effort %} &middot; <span class="pill info">Effort: {{ fix.effort }}</span>{% endif %}
   </p>
@@ -165,14 +171,14 @@
   {% endif %}
   {% if fix.snippets and (fix.snippets.values()|select|list) %}
   <h3>Config snippets</h3>
-  <nav class="tabs" aria-label="Server config snippets" id="snippet-tabs">
+  <nav class="tabs snip-tabs" aria-label="Server config snippets" id="snippet-tabs">
     {% for name, text in fix.snippets.items() if text %}
     <a href="#snip-{{ name }}" data-snip="{{ name }}" {% if loop.first %}aria-current="page"{% endif %}>{{ name }}</a>
     {% endfor %}
   </nav>
   <div class="snips">
   {% for name, text in fix.snippets.items() if text %}
-  <div class="snip-panel" id="snip-{{ name }}">
+  <div class="snip-panel" id="snip-{{ name }}" aria-label="{{ name }} snippet">
     <pre class="proof">{{ text }}</pre>
   </div>
   {% endfor %}
@@ -186,16 +192,16 @@
   <h2>Comments</h2>
   <p class="meta">Plain text only. Times shown in {{ tz_label }}.</p>
   {% if comments %}
-  <ul class="comment-list" style="list-style:none;padding:0;margin:0 0 16px">
+  <ul class="comment-list">
     {% for c in comments %}
     <li class="comment">
       <span class="avatar" aria-hidden="true">{{ (c.author_name or "?")[:2]|upper }}</span>
-      <div style="flex:1;min-width:0">
-      <div><b>{{ c.author_name }}</b> <span class="meta">&middot; {{ c.created_at|dt }}</span></div>
-      <p style="white-space:pre-wrap;margin:6px 0 0;color:var(--ink-2)">{{ c.body }}</p>
+      <div class="comment-body">
+      <div><b>{{ c.author_name }}</b> <span class="meta">&middot; <time>{{ c.created_at|dt }}</time></span></div>
+      <p class="comment-text">{{ c.body }}</p>
       {% if c.can_delete %}
-      <form method="post" action="/engagements/{{ e.id }}/findings/{{ f.id }}/comments/{{ c.id }}/delete" style="margin-top:8px">
-        <button type="submit" class="secondary">Delete</button>
+      <form method="post" action="/engagements/{{ e.id }}/findings/{{ f.id }}/comments/{{ c.id }}/delete" class="comment-del" data-confirm="Delete this comment? This cannot be undone.">
+        <button type="submit" class="secondary small">Delete</button>
       </form>
       {% endif %}
       </div>
@@ -208,7 +214,7 @@
   {% if can_add_comment %}
   <form method="post" action="/engagements/{{ e.id }}/findings/{{ f.id }}/comments">
     <div class="fields">
-      <div style="grid-column:1/-1">
+      <div>
         <label for="comment_body">Add a comment</label>
         <textarea id="comment_body" name="body" rows="3" maxlength="5000" required placeholder="Plain text, up to 5000 characters"></textarea>
       </div>
@@ -219,7 +225,7 @@
 </div>
 </div>
 
-<aside class="side">
+<aside class="side" aria-label="Finding details and actions">
   <div class="card">
     <h2>Finding</h2>
     <div class="kv">
@@ -234,19 +240,19 @@
       {% if f.dedup_rationale %}<div><span class="k">Dedup</span><span class="v meta">{{ f.dedup_rationale }}{% if f.dedup_confidence is not none %} ({{ '%.2f'|format(f.dedup_confidence) }}){% endif %}</span></div>{% endif %}
       <div><span class="k">CWE / CVE</span><span class="v">{% if f.cwe %}CWE-{{ f.cwe }}{% endif %} {{ f.cves|join(" ") }}{% if f.owasp_top10 %}<div class="meta">{{ f.owasp_top10 }}</div>{% endif %}</span></div>
       <div><span class="k">Fix by</span><span class="v">{{ f.sla_due or "-" }}</span></div>
-      <div><span class="k">First / last seen</span><span class="v">{{ f.first_seen|dt }} &middot; {{ f.last_seen|dt }}</span></div>
+      <div><span class="k">First / last seen</span><span class="v"><time>{{ f.first_seen|dt }}</time> &middot; <time>{{ f.last_seen|dt }}</time></span></div>
       {% if f.asset %}<div><span class="k">Target</span><span class="v">{{ f.asset.name or f.asset.identifier }}</span></div>{% endif %}
     </div>
   </div>
 {% if can(prole, "finding.write") %}
   <div class="card" id="assign">
     <h2>Assign</h2>
-    <p class="meta">Assign this finding to a teammate in the organization. Every change is audited.</p>
+    <p class="meta" id="assign-help">Assign this finding to a teammate in the organization. Every change is audited.</p>
     <form method="post" action="/engagements/{{ e.id }}/findings/{{ f.id }}/assign">
       <div class="fields">
-        <div style="grid-column:span 2">
+        <div>
           <label for="assignee">Assignee</label>
-          <select id="assignee" name="assignee" data-native>
+          <select id="assignee" name="assignee">
             <option value="">— Unassigned —</option>
             {% for u in assignable_users or [] %}<option value="{{ u }}" {{ "selected" if assignee == u }}>{{ u }}</option>{% endfor %}
           </select>
@@ -259,16 +265,17 @@
     <h2>Change status</h2>
     {% set nexts = transitions.get(f.status, []) %}
     {% if nexts %}
-    <form method="post" action="/engagements/{{ e.id }}/findings/{{ f.id }}/status">
+    <form method="post" action="/engagements/{{ e.id }}/findings/{{ f.id }}/status" id="status-form" novalidate>
       <div class="fields">
         <div><label for="to">Move to</label>
           <select id="to" name="to">{% for t in nexts %}<option value="{{ t }}">{{ t|label }}</option>{% endfor %}</select>
         </div>
-        <div style="grid-column:span 2"><label for="note">Reason</label>
-          <input id="note" name="note" type="text" placeholder="Needed for false positive" autocomplete="off">
+        <div><label for="note">Reason</label>
+          <input id="note" name="note" type="text" placeholder="Needed for false positive" autocomplete="off" aria-describedby="status-help">
+          <p class="field-error" id="note-error" role="alert" hidden>Type a reason before marking this finding a false positive.</p>
         </div>
       </div>
-      <p class="meta">Choosing <b>Risk accepted</b> opens the risk-acceptance form (owner, expiry, rationale) instead of a bare status change.</p>
+      <p class="meta" id="status-help">Choosing <b>Risk accepted</b> opens the risk-acceptance form (owner, expiry, rationale) instead of a bare status change.</p>
       <div class="form-actions"><button type="submit">Save status</button></div>
     </form>
     {% else %}
@@ -278,13 +285,13 @@
   {% if show_accept_risk or "risk_accepted" in transitions.get(f.status, []) %}
   <div class="card" id="accept-risk">
     <h2>Risk acceptance</h2>
-    <p class="meta">Creates a risk-acceptance record and moves the finding to risk accepted in one step.</p>
-    <form method="post" action="/engagements/{{ e.id }}/findings/{{ f.id }}/accept-risk">
+    <p class="meta" id="risk-help">Creates a risk-acceptance record and moves the finding to risk accepted in one step.</p>
+    <form method="post" action="/engagements/{{ e.id }}/findings/{{ f.id }}/accept-risk" id="risk-form" aria-describedby="risk-help">
       <div class="fields">
         <div><label for="expires_on">Expires on *</label>
           <input id="expires_on" name="expires_on" type="date" required>
         </div>
-        <div style="grid-column:span 2"><label for="rationale">Rationale *</label>
+        <div><label for="rationale">Rationale *</label>
           <input id="rationale" name="rationale" type="text" required maxlength="2000" placeholder="Why this risk is accepted and by whom" autocomplete="off">
         </div>
       </div>

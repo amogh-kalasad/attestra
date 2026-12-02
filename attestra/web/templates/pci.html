@@ -1,10 +1,11 @@
 {% extends "_layout.html" %}
 {% block title %}PCI DSS &middot; {{ e.name }} &middot; Attestra{% endblock %}
+{% block main_class %}pg-sub pg-pci{% endblock %}
 {% block main %}
 <nav class="breadcrumb" aria-label="Breadcrumb">
   <a href="/">Engagements</a><span aria-hidden="true">/</span>
   <a href="/engagements/{{ e.id }}">ENG-{{ e.id }}</a><span aria-hidden="true">/</span>
-  <span class="current">PCI DSS</span>
+  <span class="current" aria-current="page">PCI DSS</span>
 </nav>
 <div class="page-head">
   <div>
@@ -12,43 +13,56 @@
     <p class="lede">{{ e.name }} &middot; Quarterly external (ASV) scans, PCI DSS 11.3.2. Overall status: <span class="status-pill {{ cal.status }}">{{ cal.status|label }}</span></p>
   </div>
 </div>
-{% if not has_pci %}<div class="warn">This engagement doesn't include PCI DSS in its frameworks. Add it under Edit engagement if the client needs PCI reporting.</div>{% endif %}
+{% set sn_cur = "pci" %}{% include "_subpage_subnav.html" %}
+{% if not has_pci %}<div class="warn" role="note">This engagement doesn't include PCI DSS in its frameworks. Add it under Edit engagement if the client needs PCI reporting.</div>{% endif %}
 <div class="card" id="calendar">
   <h2>Quarters</h2>
+  <div class="table-wrap">
   <table>
-    <tr><th>Quarter</th><th>Due by</th><th>ASV scans</th><th>Passing</th><th>Status</th></tr>
+    <thead><tr><th scope="col">Quarter</th><th scope="col">Due by</th><th scope="col">ASV scans</th><th scope="col">Passing</th><th scope="col">Status</th></tr></thead>
+    <tbody>
     {% for q in cal.quarters %}
     <tr><td>{{ q.quarter }}</td><td>{{ q.due }}</td><td>{{ q.external_scans }}</td><td>{{ q.external_passing }}</td>
       <td><span class="status-pill {{ q.status }}{% if q.status == 'done' %} passed{% endif %}">{{ "Passed" if q.status == "done" else q.status|label }}</span>{% if q.days_left is not none %} <span class="meta">({{ q.days_left }} days left)</span>{% endif %}</td></tr>
-    {% else %}<tr><td colspan="5">No quarters to show yet.</td></tr>
+    {% else %}<tr><td colspan="5" class="empty">No quarters to show yet.</td></tr>
     {% endfor %}
+    </tbody>
   </table>
-  {% if cal.internal_overdue %}<p>Internal scan schedules overdue: {% for i in cal.internal_overdue %}{{ i.tool }} (due {{ i.next_due }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  </div>
+  {% if cal.internal_overdue %}<p class="pci-internal">Internal scan schedules overdue: {% for i in cal.internal_overdue %}{{ i.tool }} (due {{ i.next_due }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
 </div>
 <div class="card" id="asv">
   <h2>ASV scans</h2>
+  <div class="table-wrap">
   <table>
-    <tr><th>Vendor</th><th>Date</th><th>Passing</th><th>Source</th><th>Components</th><th>Failing</th><th>SHA-256</th></tr>
+    <thead><tr><th scope="col">Vendor</th><th scope="col">Date</th><th scope="col">Passing</th><th scope="col">Source</th><th scope="col">Components</th><th scope="col">Failing</th><th scope="col">SHA-256</th></tr></thead>
+    <tbody>
     {% for a in asv_scans %}
-    <tr><td>{{ a.vendor }}</td><td>{{ a.scan_date }}</td><td>{{ "Yes" if a.passing else "No" }}</td><td>{{ a.source|label }}</td><td>{{ a.item_count }}</td><td>{{ a.failing_count }}</td><td class="mono">{{ a.sha256[:16] }}&hellip;</td></tr>
-    {% else %}<tr><td colspan="7">No ASV scans yet. Import the vendor's results below.</td></tr>{% endfor %}
+    <tr><td>{{ a.vendor }}</td><td>{{ a.scan_date }}</td><td>{{ "Yes" if a.passing else "No" }}</td><td>{{ a.source|label }}</td><td>{{ a.item_count }}</td><td>{{ a.failing_count }}</td><td class="mono" title="{{ a.sha256 }}">{{ a.sha256[:16] }}&hellip;</td></tr>
+    {% else %}<tr><td colspan="7" class="empty">No ASV scans yet. Import the vendor's results below.</td></tr>{% endfor %}
+    </tbody>
   </table>
+  </div>
   <form method="post" action="/engagements/{{ e.id }}/asv/import" enctype="multipart/form-data" class="form-follow">
     <div class="fields">
-      <div><label for="asv_file">ASV results (generic CSV or JSON) *</label><input type="file" id="asv_file" name="file" required>
-        <div class="hint">Vendor, scan date and pass/fail are read from the file.</div></div>
+      <div><label for="asv_file">ASV results (generic CSV or JSON) *</label><input type="file" id="asv_file" name="file" required aria-describedby="asv_hint">
+        <div class="hint" id="asv_hint">Vendor, scan date and pass/fail are read from the file.</div></div>
     </div>
-    <button type="submit">Import ASV results</button>
+    <div class="form-actions"><button type="submit">Import ASV results</button></div>
   </form>
 </div>
 <div class="card" id="segmentation">
   <h2>Segmentation tests (PCI DSS 11.4.5)</h2>
+  <div class="table-wrap">
   <table>
-    <tr><th>Boundary</th><th>From</th><th>To</th><th>Method</th><th>Result</th><th>Tested on</th><th>Tester</th></tr>
+    <thead><tr><th scope="col">Boundary</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Method</th><th scope="col">Result</th><th scope="col">Tested on</th><th scope="col">Tester</th></tr></thead>
+    <tbody>
     {% for t in segmentation_tests %}
-    <tr><td>{{ t.boundary }}</td><td>{{ t.source_zone }}</td><td>{{ t.target_zone }}</td><td>{{ t.method }}</td><td class="st">{{ t.result|label }}</td><td>{{ t.tested_on }}</td><td>{{ t.tester }}</td></tr>
-    {% else %}<tr><td colspan="7">No segmentation tests yet. Record one below.</td></tr>{% endfor %}
+    <tr><td>{{ t.boundary }}</td><td>{{ t.source_zone }}</td><td>{{ t.target_zone }}</td><td>{{ t.method }}</td><td><span class="pill {{ 'pass' if t.result == 'pass' else 'fail' if t.result == 'fail' else 'neu' }}">{{ t.result|label }}</span></td><td>{{ t.tested_on }}</td><td>{{ t.tester }}</td></tr>
+    {% else %}<tr><td colspan="7" class="empty">No segmentation tests yet. Record one below.</td></tr>{% endfor %}
+    </tbody>
   </table>
+  </div>
   <form method="post" action="/engagements/{{ e.id }}/pci/segmentation" class="form-follow">
     <div class="fields">
       <div><label for="seg_boundary">Boundary *</label><input id="seg_boundary" name="boundary" required placeholder="CDE &middot; corporate LAN"></div>
@@ -60,7 +74,7 @@
       <div><label for="seg_tester">Tester</label><input id="seg_tester" name="tester" placeholder="Name of the tester"></div>
       <div><label for="seg_notes">Notes</label><input id="seg_notes" name="notes" placeholder="Ports tried, exceptions"></div>
     </div>
-    <button type="submit">Record segmentation test</button>
+    <div class="form-actions"><button type="submit">Record segmentation test</button></div>
   </form>
 </div>
 {% endblock %}

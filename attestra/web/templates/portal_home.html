@@ -1,14 +1,15 @@
 {% extends "_layout.html" %}
 {% block title %}{% if role == "auditor" %}Auditor view{% else %}Client portal{% endif %} &middot; Attestra{% endblock %}
+{% block main_class %}pg-portal pg-portal-home{% endblock %}
 {% block main %}
 {% include "_subscription_banner.html" %}
 {% if branding and branding.has_logo %}
-<div class="portal-brand" style="display:flex;align-items:center;gap:14px;padding:12px 16px;background:var(--card);border:1px solid var(--rule);border-radius:var(--radius);margin:0">
-  <img src="{{ branding.logo }}" alt="{{ branding.cover_title or 'Tenant' }} logo" style="max-height:40px;max-width:180px;object-fit:contain">
-  {% if branding.cover_title %}<span style="font-weight:600;font-size:15px;color:var(--ink)">{{ branding.cover_title }}</span>{% endif %}
+<div class="portal-brand">
+  <img class="portal-brand-logo" src="{{ branding.logo }}" alt="{{ branding.cover_title or 'Tenant' }} logo">
+  {% if branding.cover_title %}<span class="portal-brand-title">{{ branding.cover_title }}</span>{% endif %}
 </div>
 {% endif %}
-{% if role not in ("client_viewer", "auditor") %}<div class="warn">Preview of the client portal: this is what client viewers see for these engagements. <a href="/">Back to engagements</a></div>{% endif %}
+{% if role not in ("client_viewer", "auditor") %}<div class="flash warn portal-preview" role="status">Preview of the client portal: this is what client viewers see for these engagements. <a href="/">Back to engagements</a></div>{% endif %}
 
 {% set ns = namespace(crit=0, high=0, closed=0) %}
 {% for r in rows %}
@@ -26,7 +27,7 @@
 </div>
 
 {% if rows %}
-<div class="stat-strip" aria-label="Portal summary">
+<div class="stat-strip portal-stats" role="group" aria-label="Portal summary">
   <div class="stat-card">
     <div class="label">Shared engagements</div>
     <div class="value">{{ rows|length }}</div>
@@ -44,20 +45,20 @@
 {% endif %}
 
 <div class="card">
-  <h2>Engagements shared with you</h2>
+  <h2 data-ico="link">Engagements shared with you</h2>
   <div class="table-wrap">
   <table>
     <thead>
-    <tr><th>#</th><th>Engagement</th><th>Client</th><th>Type</th><th>Open findings</th><th>Closed</th><th></th></tr>
+    <tr><th scope="col">#</th><th scope="col">Engagement</th><th scope="col">Client</th><th scope="col">Type</th><th scope="col">Open findings</th><th scope="col">Closed</th><th scope="col"><span class="sr-only">Audit trail</span></th></tr>
     </thead>
     <tbody>
     {% for r in rows %}
     <tr>
-      <td class="meta">{{ r.e.id }}</td>
+      <td class="meta mono">{{ r.e.id }}</td>
       <td><a href="/portal/engagements/{{ r.e.id }}"><strong>{{ r.e.name }}</strong></a></td>
       <td>{{ r.e.tenant.name }}</td>
       <td>{{ r.e.type|type_label }}</td>
-      <td>{% set any_open = namespace(v=false) %}{% for s in ["critical","high","medium","low"] %}{% if r.open.get(s) %}{% set any_open.v = true %}<span class="pill {{ s }}">{{ r.open.get(s) }} {{ s }}</span> {% endif %}{% endfor %}{% if not any_open.v %}<span class="meta">None</span>{% endif %}</td>
+      <td class="sev-cell">{% set any_open = namespace(v=false) %}{% for s in ["critical","high","medium","low"] %}{% if r.open.get(s) %}{% set any_open.v = true %}<span class="pill {{ s }}">{{ r.open.get(s) }} {{ s }}</span> {% endif %}{% endfor %}{% if not any_open.v %}<span class="meta">None</span>{% endif %}</td>
       <td>{{ r.closed }}</td>
       <td>{% if role == "auditor" %}<a href="/auditor/engagements/{{ r.e.id }}">Audit trail</a>{% endif %}</td>
     </tr>

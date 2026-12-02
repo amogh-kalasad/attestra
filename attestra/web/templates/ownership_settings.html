@@ -1,5 +1,6 @@
 {% extends "_layout.html" %}
 {% block title %}Ownership settings · Attestra{% endblock %}
+{% block main_class %}pg-set pg-own{% endblock %}
 {% block main %}
 <div class="page-head">
   <div>
@@ -9,11 +10,11 @@
 </div>
 
 <div class="card">
-  <form method="post" action="/settings/ownership">
-    <div class="fields">
+  <form method="post" action="/settings/ownership" class="set-form">
+    <div class="fields own-row">
       <div>
         <label for="tenant_id">Tenant</label>
-        <select id="tenant_id" name="tenant_id" onchange="location.href='/settings/ownership?tenant_id='+this.value">
+        <select id="tenant_id" name="tenant_id" data-nav="/settings/ownership">
           {% for t in tenants %}
           <option value="{{ t.id }}" {% if t.id == tenant_id %}selected{% endif %}>{{ t.name }}</option>
           {% endfor %}
@@ -23,11 +24,11 @@
         <label for="ownership_validity_days">Validity period (days)</label>
         <input type="number" id="ownership_validity_days" name="ownership_validity_days"
                min="{{ min_days }}" max="{{ max_days }}" step="1" required
-               value="{{ ownership_validity_days }}">
-        <div class="hint">Allowed range {{ min_days }}–{{ max_days }}. Keep the published DNS TXT or site-root <code>attestra-verify.txt</code> in place; after this many days Attestra requires Check now / Verify now again.</div>
+               value="{{ ownership_validity_days }}" aria-describedby="ownership_validity_hint">
+        <div class="hint" id="ownership_validity_hint">Allowed range {{ min_days }}–{{ max_days }}. Keep the published DNS TXT or site-root <code>attestra-verify.txt</code> in place; after this many days Attestra requires Check now / Verify now again.</div>
       </div>
     </div>
-    <div class="row" style="margin-top:12px">
+    <div class="form-actions">
       <button type="submit">Save</button>
     </div>
   </form>

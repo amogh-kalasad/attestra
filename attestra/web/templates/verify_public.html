@@ -1,37 +1,39 @@
 {% extends "_public.html" %}
 {% block title %}Verify report · {{ v.kind }}{% endblock %}
 {% block main %}
-<p class="meta">Public report verification</p>
-<h1>Signed report</h1>
-<p class="meta">{{ v.engagement_name }}</p>
+<div class="pub-head">
+  <p class="eyebrow">Public report verification</p>
+  <h1>Signed report</h1>
+  <p class="meta">{{ v.engagement_name }}</p>
+</div>
 
-<div class="card">
-  <p>
+<section class="card vr-card" aria-label="Verification result">
+  <p class="vr-result {{ 'is-ok' if v.verified else 'is-bad' }}" role="status">
     {% if v.verified %}
-    <span class="ok">&#10003; Signature and hash verified</span>
+    <span class="ok"><span aria-hidden="true">&#10003;</span> Signature and hash verified</span>
     {% else %}
-    <span class="bad">&#10007; Verification failed</span>
+    <span class="bad"><span aria-hidden="true">&#10007;</span> Verification failed</span>
     {% endif %}
   </p>
-  <p><strong>Kind</strong> {{ v.kind }}{% if v.framework %} · {{ v.framework }}{% endif %} · version {{ v.version }}</p>
-  <p><strong>Signer</strong> {{ v.signer or "—" }}</p>
-  <p><strong>Signed</strong>
-    {% if v.signed_at %}{{ v.signed_at.strftime('%Y-%m-%d %H:%M UTC') }}{% else %}—{% endif %}
-  </p>
-  <p><strong>Algorithm</strong> <code>{{ v.algorithm or "—" }}</code></p>
-  <p class="meta">SHA-256 <code>{{ v.sha256 }}</code></p>
-  <p class="meta">
-    Hash {% if v.hash_matches %}<span class="ok">matches</span>{% else %}<span class="bad">mismatch</span>{% endif %}
-    · Signature {% if v.signature_valid %}<span class="ok">valid</span>{% else %}<span class="bad">invalid</span>{% endif %}
-  </p>
-</div>
+  <dl class="kv">
+    <div><dt>Kind</dt><dd>{{ v.kind }}{% if v.framework %} · {{ v.framework }}{% endif %} · version {{ v.version }}</dd></div>
+    <div><dt>Signer</dt><dd>{{ v.signer or "—" }}</dd></div>
+    <div><dt>Signed</dt><dd>{% if v.signed_at %}{{ v.signed_at.strftime('%Y-%m-%d %H:%M UTC') }}{% else %}—{% endif %}</dd></div>
+    <div><dt>Algorithm</dt><dd><code>{{ v.algorithm or "—" }}</code></dd></div>
+    <div><dt>SHA-256</dt><dd><code class="wrap-any">{{ v.sha256 }}</code></dd></div>
+    <div><dt>Checks</dt><dd>
+      Hash {% if v.hash_matches %}<span class="ok">matches</span>{% else %}<span class="bad">mismatch</span>{% endif %}
+      · Signature {% if v.signature_valid %}<span class="ok">valid</span>{% else %}<span class="bad">invalid</span>{% endif %}
+    </dd></div>
+  </dl>
+</section>
 
-<div class="card" id="verify-qr">
+<section class="card" id="verify-qr">
   <h2>Verification link</h2>
   <p class="meta">Scan the QR code or copy the link to re-check this fingerprint.</p>
-  <div style="max-width:220px;margin:12px 0">{{ v.qr_svg | safe }}</div>
-  <p><code>{{ v.verify_url }}</code></p>
-</div>
+  <div class="qr-tile">{{ v.qr_svg | safe }}</div>
+  <p class="vr-link"><code class="wrap-any">{{ v.verify_url }}</code></p>
+</section>
 
 {% if v.untested %}
 <p class="meta">This engagement has no completed scan yet. Absence of a grade here is intentional; this page never shows letter grades or scores.</p>
