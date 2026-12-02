@@ -23,6 +23,27 @@ def ping() -> dict[str, Any]:
     }
 
 
+WRITE_PROBE_COLLECTION = "_attestra_write_probe"
+
+
+def verify_writable() -> dict[str, Any]:
+    """Prove the configured database accepts writes (idempotent single-document upsert).
+
+    Used by ``attestra init`` so the one-shot migrate service fails (non-zero) when the Atlas user
+    is read-only or the cluster has no writable primary, even when no migration is pending.
+    """
+    from datetime import UTC, datetime
+    import socket
+
+    db = get_db()
+    res = db[WRITE_PROBE_COLLECTION].update_one(
+        {"_id": "migrate"},
+        {"$set": {"at": datetime.now(UTC), "host": socket.gethostname()}},
+        upsert=True,
+    )
+    return {"ok": bool(res.acknowledged), "db": db.name}
+
+
 def require_transactions_capable() -> None:
     """Raise if the deployment cannot run multi-document transactions."""
     try:

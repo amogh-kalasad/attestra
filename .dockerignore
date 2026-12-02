@@ -29,6 +29,8 @@ runtime
 reports
 *.log
 water_video
+# Local MongoDB dumps made before/after the Atlas migration (contain application data)
+.migration_backups
 # Not needed at runtime
 tests
 docs

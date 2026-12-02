@@ -12,7 +12,7 @@ DATA_DIR = Path(os.environ.get("ATTESTRA_DATA_DIR", Path.cwd() / "data")).resolv
 
 # Runtime is MongoDB only. ATTESTRA_PERSISTENCE is retained for older deploy env files.
 PERSISTENCE_BACKEND = os.environ.get("ATTESTRA_PERSISTENCE", "mongo").strip().lower() or "mongo"
-MONGODB_URI = os.environ.get("ATTESTRA_MONGODB_URI", "mongodb://127.0.0.1:27017/?replicaSet=rs0")
+MONGODB_URI = os.environ.get("ATTESTRA_MONGODB_URI", "").strip() or "mongodb://127.0.0.1:27017/?replicaSet=rs0"
 MONGODB_DB = os.environ.get("ATTESTRA_MONGODB_DB", "attestra")
 
 # Remediation SLA in days per severity. Critical within 30 days aligns with PCI DSS 6.3.3.

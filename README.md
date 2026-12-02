@@ -50,76 +50,181 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [SECURITY.md](SECURIT
 | `not_met` | Open critical or high findings, or required evidence is missing |
 | `not_assessed` | Outside what this engagement tested |
 
-## Requirements
+## First-time setup with Docker
 
-### One-command Docker (recommended)
+This is the path after a fresh clone. Docker Compose starts the API, a one-shot migrator, a scanner-image pull, and two workers. It does **not** run MongoDB — you point the stack at a MongoDB Atlas cluster.
 
-- Docker Desktop with Compose v2
-- Windows 10/11 + WSL2, or macOS (Apple Silicon or Intel)
-- Free localhost ports `8000` and `27017`
+More detail: [docs/DOCKER_DEPLOYMENT_GUIDE.md](docs/DOCKER_DEPLOYMENT_GUIDE.md) and [docs/mongodb_migration/ATLAS_MIGRATION_RUNBOOK.md](docs/mongodb_migration/ATLAS_MIGRATION_RUNBOOK.md). Every environment variable: [docs/ENVIRONMENT_CONFIGURATION.md](docs/ENVIRONMENT_CONFIGURATION.md).
 
-### Host Python (optional alternative)
+### 1. Prerequisites
 
-- Python 3.11 or newer (3.12 matches the container image)
-- A MongoDB replica set (`rs0`), or use the Compose `mongo` service alone
-- Docker still required for containerized scanners (ZAP, Nuclei, Trivy, …)
+- **Git** — [git-scm.com/downloads](https://git-scm.com/downloads)
+- **Docker Desktop** with Compose v2. Install it for your OS, start Docker Desktop, and wait until it is running:
+  - Windows: [Install Docker Desktop on Windows](https://docs.docker.com/desktop/setup/install/windows-install/). Windows 10/11 also needs [WSL 2](https://learn.microsoft.com/en-us/windows/wsl/install) (the Docker Desktop installer can enable it).
+  - macOS: [Install Docker Desktop on Mac](https://docs.docker.com/desktop/setup/install/mac-install/)
+  - Linux: [Install Docker Desktop on Linux](https://docs.docker.com/desktop/setup/install/linux/)
+- A free localhost port `8000`
+- A MongoDB Atlas cluster (step 4)
 
-## One-command deployment
-
-From the repository root, prefer the Compose install wrapper so `ATTESTRA_CREDENTIAL_FERNET_KEY` is created in host `.env` before containers start (Compose reads `.env` via `env_file`):
+Check Docker:
 
 ```bash
-# macOS / Linux
-bash scripts/compose_up.sh
+docker --version
+docker compose version
+```
 
-# Windows PowerShell
+**Python 3.11 or newer** is needed if you use `scripts/compose_up.ps1` or `scripts/compose_up.sh`. Those scripts call `scripts/ensure_env_secrets.py` (which imports Attestra and needs the `cryptography` package) and `scripts/check_mongo_uri.py`. From the repo root:
+
+```bash
+python -m venv .venv
+# Windows: .\.venv\Scripts\pip install -e .
+# macOS / Linux: .venv/bin/pip install -e .
+```
+
+You can skip Python and run `docker compose up -d --build` once `.env` has a valid Atlas URI (step 5).
+
+### 2. Clone the repository
+
+```bash
+git clone https://github.com/amogh-kalasad/attestra.git
+cd attestra
+```
+
+### 3. Create a `.env` file
+
+`.env` is git-ignored. Never commit it, and never overwrite an existing `.env` with the example.
+
+```powershell
+Copy-Item .env.example .env
+```
+
+```bash
+cp .env.example .env
+```
+
+### 4. MongoDB Atlas and required `.env` keys
+
+1. Create a cluster at [MongoDB Atlas](https://www.mongodb.com/cloud/atlas).
+2. Create a database user (password authentication). URL-encode special characters in the password (`@ : / ? # [ ] % +` and spaces), for example:
+   `python -c "import urllib.parse,getpass; print(urllib.parse.quote_plus(getpass.getpass()))"`
+3. In Atlas → Network Access, add this machine's public IP (or your server's egress IP). Avoid `0.0.0.0/0` on a shared or production cluster.
+4. In Atlas → Connect → Drivers, copy the connection string and set these keys in `.env` to match [`.env.example`](.env.example) (placeholders only). Compose refuses to start if `ATTESTRA_MONGODB_URI` is missing or empty. Do not add `directConnection=true`. `mongodb+srv` enables TLS automatically; never set `tls=false`.
+
+```dotenv
+ATTESTRA_MONGODB_URI=mongodb+srv://USERNAME:PASSWORD@CLUSTER.xxxxx.mongodb.net/?retryWrites=true&w=majority&appName=attestra
+ATTESTRA_MONGODB_DB=attestra
+ATTESTRA_PERSISTENCE=mongo
+ATTESTRA_STORAGE=mongo
+ATTESTRA_MONGODB_GRIDFS_BUCKET=attestra_artifacts
+```
+
+Optional (commented in `.env.example`; useful over the internet):
+
+```dotenv
+# ATTESTRA_MONGODB_TLS=true
+# ATTESTRA_MONGODB_SERVER_SELECTION_TIMEOUT_MS=10000
+# ATTESTRA_MONGODB_CONNECT_TIMEOUT_MS=10000
+```
+
+Leave `ATTESTRA_TEST_MONGODB_URI` as in the example (tests and CI only). Never point it at your Atlas cluster.
+
+`APP_ENV=local` is already in the example. The start script fills empty session, pepper, and Fernet values; set your own before any shared use.
+
+### 5. Start the stack
+
+From the repository root, with Docker Desktop running:
+
+```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\compose_up.ps1
 ```
 
-That runs `python scripts/ensure_env_secrets.py`, then `docker compose up -d --build`. Equivalent manual steps:
+```bash
+bash scripts/compose_up.sh
+```
+
+The scripts run, in order:
+
+1. `python scripts/ensure_env_secrets.py --local-testing` — creates `.env` from the example if it is missing; fills an empty Fernet key, session secret, and API pepper; sets `ATTESTRA_DOCKER_HOST_DATA_DIR` to this repo's `data` folder; and turns on the recommended local-testing flags (including auth-web and automated VAPT). It never overwrites a Fernet key that is already set. See [Local testing: auth-web + automated VAPT](#local-testing-auth-web--automated-vapt).
+2. `python scripts/check_mongo_uri.py --env-file .env` — checks that the URI looks like Atlas (never prints it) and refuses a localhost or `mongo:27017` value.
+3. `docker compose up -d --build`
+
+Equivalent manual commands:
 
 ```bash
-python scripts/ensure_env_secrets.py
+python scripts/ensure_env_secrets.py --local-testing
+python scripts/check_mongo_uri.py --env-file .env
 docker compose up -d --build
 ```
 
-That starts MongoDB (replica set `rs0`), the API/UI, and two workers (`worker`, `worker-2`). They share Mongo; job claims stay atomic. Each uses `ATTESTRA_WORKER_INSTANCE` so its lock file is `.lock-worker-1` or `.lock-worker-2`.
+You do not start `migrate` or `scanner-pull` yourself. `docker compose up` does that in order: the one-shot `migrate` service (`attestra init` against Atlas) must exit 0 before `api` starts; `scanner-pull` pulls the digest-pinned ZAP, Nuclei, testssl, and Naabu images; `worker` and `worker-2` start only after the API is healthy and `scanner-pull` has succeeded. There is no MongoDB container.
+
+To start without the local-testing flags, set the Atlas URI in `.env` and run only `docker compose up -d --build`.
+
+### 6. Verify
+
+```bash
+docker compose ps
+```
+
+`api`, `worker`, and `worker-2` should be healthy. `migrate` and `scanner-pull` should show `Exited (0)`.
+
+```bash
+# macOS / Linux
+curl -fsS http://127.0.0.1:8000/api/ready
+
+# Windows PowerShell (`curl` is often an alias; use curl.exe)
+curl.exe -fsS http://127.0.0.1:8000/api/ready
+```
+
+A ready API returns JSON with `"status":"ready"`. The port is published on `127.0.0.1:8000` (`http://localhost:8000` works when localhost resolves to IPv4).
 
 | Check | URL / command |
 | --- | --- |
 | UI | http://127.0.0.1:8000 |
+| Ready | http://127.0.0.1:8000/api/ready |
 | Health | http://127.0.0.1:8000/api/health |
 | OpenAPI | http://127.0.0.1:8000/docs |
-| Status | `docker compose ps` |
 
-Optional: copy `.env.example` to `.env` and set `ATTESTRA_SESSION_SECRET` / `ATTESTRA_API_KEY_PEPPER` before shared use. The ensure script creates `.env` from the example when missing and fills an empty Fernet key; it never overwrites a key that is already set.
-
-For **local automated VAPT + web auth** testing, start from this block (Fernet key is auto-generated by the install scripts — leave the line empty or omit it and run ensure). Full notes: [Local testing: auth-web + automated VAPT](#local-testing-auth-web--automated-vapt).
-
-```env
-APP_ENV=local
-ATTESTRA_AUTH_WEB_ENABLED=1
-ATTESTRA_AUTOMATED_VAPT_ENABLED=1
-# Filled automatically by scripts/ensure_env_secrets.py when empty:
-# ATTESTRA_CREDENTIAL_FERNET_KEY=
-ATTESTRA_DOCKER_HOST_DATA_DIR=<absolute-path-to-repo>/data
-ATTESTRA_INITIAL_TEST_RUN_CREDITS=10
-```
-
-After editing feature flags, recreate API/worker: `docker compose up -d --force-recreate api worker`.
-
-Create an admin user:
+Create the first admin (password at least 12 characters, 4 distinct character classes) inside the API container:
 
 ```bash
 docker compose exec api attestra user add admin --role admin --password "YourStrongPass1"
 ```
 
-Stop without deleting data: `docker compose down`.  
-**Destroy volumes (data loss):** `docker compose down -v`.
+### 7. Everyday commands
 
-Full Windows/macOS ops, scanner pins, and troubleshooting: [docs/DOCKER_DEPLOYMENT_GUIDE.md](docs/DOCKER_DEPLOYMENT_GUIDE.md). Infrastructure baseline: [docs/DOCKER_INFRASTRUCTURE_AUDIT.md](docs/DOCKER_INFRASTRUCTURE_AUDIT.md).
+```bash
+docker compose logs -f api             # API logs; add worker or worker-2 as needed
+docker compose down                    # stop containers; Atlas data is kept
+# Never use: docker compose down -v    # removes Compose volumes — only if you intend to
+git pull
+docker compose up -d --build           # rebuild and start after pulling code changes
+```
 
-Compose is for development and single hosts: its workers mount the Docker socket. For production:
+After you change feature flags in `.env`, recreate the app services: `docker compose up -d --force-recreate api worker worker-2`.
+
+### 8. Troubleshooting
+
+| Symptom | What to try |
+| --- | --- |
+| `ATTESTRA_MONGODB_URI must be configured` | Set the Atlas URI in the root `.env` and start again. |
+| `check_mongo_uri` reports localhost or `mongo` | Compose no longer runs MongoDB. Use a `mongodb+srv://…` Atlas URI. |
+| `migrate` exits 1, or `/api/health` shows `mongo.ok: false` | Allow this machine's public IP in Atlas → Network Access; URL-encode the password; allow DNS SRV lookups and outbound TCP 27017. Do not set `tls=false`. Logs include a sanitized hint (`dns`, `authentication`, `network`, `tls`, `invalid_uri`) and never the URI. |
+| `docker` / `docker compose` not found, or cannot connect to the Docker daemon | Start Docker Desktop, wait until it is ready, then run `docker --version` and `docker compose version`. |
+| Port already allocated / in use | Stop the other process on port `8000`, or `docker ps` for an old Attestra API container. |
+| Windows: `bash scripts/compose_up.sh` fails with `$'\r': command not found` | Use `.\scripts\compose_up.ps1` instead. Git's `core.autocrlf` can check out shell scripts with CRLF line endings on Windows. |
+| `ensure_env_secrets` / `compose_up` fails to import `attestra` or `cryptography` | Create a venv and `pip install -e .` from the repo root (step 1), or skip the wrapper and run `docker compose up -d --build` after setting the Atlas URI. |
+| `docker compose ps -a` still lists `mongo` / `mongo-init` | Those are leftover containers from an older Compose file. The current file does not start them. Do not pass `--remove-orphans` until you no longer need them. |
+
+Compose is a local or single-host lab: the workers mount the Docker socket. For production, see the next section.
+
+## Host Python (optional alternative)
+
+- Python 3.11 or newer (3.12 matches the container image)
+- MongoDB Atlas (the same URI as Compose) or a local MongoDB replica set (`rs0`)
+- Docker is still required for containerized scanners (ZAP, Nuclei, Trivy, …)
+
+See [Quick start (host venv)](#quick-start-host-venv) and [MongoDB setup (host install)](#mongodb-setup-host-install).
 
 ## Production deployment (AWS)
 
@@ -145,7 +250,7 @@ The image refuses to start in `APP_ENV=production` without real secrets, a repor
 
 ## MongoDB setup (host install)
 
-Attestra talks to MongoDB using `ATTESTRA_MONGODB_URI` (default `mongodb://127.0.0.1:27017/?replicaSet=rs0`) and `ATTESTRA_MONGODB_DB` (default `attestra`). Multi-document transactions need a **replica set**. Prefer Compose for local stacks; for a host `mongod`, initialise `rs0` once and harden before non-local use: [docs/mongodb_migration/SECURE_LOCAL_MONGO.md](docs/mongodb_migration/SECURE_LOCAL_MONGO.md).
+Attestra talks to MongoDB using `ATTESTRA_MONGODB_URI` (default `mongodb://127.0.0.1:27017/?replicaSet=rs0`) and `ATTESTRA_MONGODB_DB` (default `attestra`). Multi-document transactions need a **replica set** (every Atlas cluster is one). Docker Compose uses MongoDB Atlas only; for a host `mongod`, initialise `rs0` once and harden before non-local use: [docs/mongodb_migration/SECURE_LOCAL_MONGO.md](docs/mongodb_migration/SECURE_LOCAL_MONGO.md).
 
 Example credentialed URI (do not commit passwords):
 
@@ -178,7 +283,7 @@ Restore refuses a backup if the manifest hashes do not match.
 
 ## Quick start (host venv)
 
-Prefer [One-command deployment](#one-command-deployment) unless you need an editable install.
+Prefer [First-time setup with Docker](#first-time-setup-with-docker) unless you need an editable install.
 
 Windows (PowerShell), with MongoDB reachable (`replicaSet=rs0`):
 
@@ -668,7 +773,7 @@ Settings are read from environment variables (typically a `.env` file; copy `.en
 | Variable | Default (when unset) | Purpose |
 | --- | --- | --- |
 | `APP_ENV` | unset allowed if both bypasses are false | `local`, `test`, `development`, `staging`, or `production`. Bypass and some probes only in local/test/development |
-| `ATTESTRA_MONGODB_URI` | `mongodb://127.0.0.1:27017/?replicaSet=rs0` | Mongo connection URI (use credentials once auth is on) |
+| `ATTESTRA_MONGODB_URI` | host: `mongodb://127.0.0.1:27017/?replicaSet=rs0`; Compose: **required, no default** | Mongo connection URI (MongoDB Atlas `mongodb+srv://…` for Compose/production) |
 | `ATTESTRA_MONGODB_DB` | `attestra` | Database name |
 | `ATTESTRA_TEST_MONGODB_URI` | unset | Tests only; throwaway DBs must be named `attestra_test_*` |
 | `ATTESTRA_MONGODB_GRIDFS_BUCKET` | `attestra_artifacts` | GridFS bucket for artifacts |
@@ -859,7 +964,7 @@ tests/                unit, importer, lab and sample data
 `docker compose up` / `scripts/compose_up.*` is a **local lab**, not a production deploy. Before a shared or production host:
 
 - Turn off `BYPASS_TARGET_OWNERSHIP_VERIFICATION` and `BYPASS_SIGNED_AUTHORIZATION_VERIFICATION`. Set `APP_ENV` to `staging` or `production` (startup rejects those bypasses there).
-- Put Mongo behind authentication and TLS. Do not publish `27017` on a shared network. API/worker must keep an in-network URI (`mongodb://mongo:27017/?replicaSet=rs0` or your real replica-set URI), not `127.0.0.1`.
+- Use a dedicated Atlas database user, TLS (default with `mongodb+srv`), and a restricted Atlas Network Access list. API/worker need the Atlas URI, never `127.0.0.1`.
 - Remove the worker `/var/run/docker.sock` mount. Run scanners as separate jobs, not docker-out-of-Docker.
 - Keep real `ATTESTRA_SESSION_SECRET`, `ATTESTRA_API_KEY_PEPPER`, and `ATTESTRA_CREDENTIAL_FERNET_KEY` (the install script generates them once; do not commit `.env`).
 - **Control library review.** Control references and titles in `attestra/compliance/data/` are paraphrased. Check them against licensed PCI SSC, ISO and AICPA texts.

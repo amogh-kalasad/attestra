@@ -12,6 +12,10 @@ $Py = if (Test-Path ".\.venv\Scripts\python.exe") { ".\.venv\Scripts\python.exe"
 Write-Host "==> Ensuring local-testing .env (Fernet, session, pepper, auth-web, VAPT, paths)"
 & $Py .\scripts\ensure_env_secrets.py --local-testing
 
+Write-Host "==> Checking ATTESTRA_MONGODB_URI (external MongoDB Atlas; value is never printed)"
+& $Py .\scripts\check_mongo_uri.py --env-file .env
+if ($LASTEXITCODE -ne 0) { throw "ATTESTRA_MONGODB_URI check failed; see docs/mongodb_migration/ATLAS_MIGRATION_RUNBOOK.md" }
+
 $composeArgs = $args
 if (-not $composeArgs -or $composeArgs.Count -eq 0) {
     $composeArgs = @("-d", "--build")

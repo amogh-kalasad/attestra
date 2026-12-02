@@ -18,22 +18,28 @@ python-docx>=1.2.0
 openpyxl>=3.1.5
 # MongoDB persistence (pymongo + bson + gridfs).
 pymongo>=4.19.0
+# Kubernetes scanner runtime talks to the API server over HTTPS (attestra/runner/k8s_jobs.py).
+# Also listed in the [dev] extra (test client).
+httpx>=0.28.1
+# The following are also exposed as named extras (oidc/docs/s3/screenshots/temporal)
+# so existing pip install -e ".[name]" commands keep working. Code still ImportError-guards
+# several of them, but they are core [project].dependencies (same pins as pyproject.toml).
+authlib>=1.9.5
+docxtpl>=0.20.2
+weasyprint>=70.0
+boto3>=1.43.127
+Pillow>=13.0.0
+temporalio>=1.35.0
 
 # Development and tests (pyproject [dev] extra)
 pytest>=9.2.0
-httpx>=0.28.1
+pytest-xdist>=3.8.0
 httpx2>=2.16.0
 ruff>=0.17.4
 
-# Optional extras (uncomment, or: pip install -e ".[name]").
-# Code imports these behind feature flags / ImportError guards unless noted.
-# authlib>=1.9.5                                            # oidc
-# docxtpl>=0.20.2                                           # docs
-# weasyprint>=70.0                                          # docs
-# boto3>=1.43.127                                           # s3
-# Pillow>=13.0.0                                            # screenshots / annotate
-# temporalio>=1.35.0                                        # temporal worker
-# playwright>=1.65.0                                        # auth_web crawl / browser capture
+# Remaining optional extras (uncomment, or: pip install -e ".[name]").
+# Code imports these behind feature flags / ImportError guards.
+# playwright>=1.65.0                                        # playwright extra; auth_web crawl / browser capture
 # opentelemetry-api>=1.45.2                                 # observability
 # opentelemetry-sdk>=1.45.2
 # opentelemetry-instrumentation-fastapi>=0.66b2

@@ -185,8 +185,8 @@ mirrors `scanner-pull` for Garak / Promptfoo / SafeLabs. It is **not** a require
 service. Uncomment only after `.env` holds real digests; do not wire `worker`
 `depends_on` to it unless you intentionally want AI images before workers start.
 
-Default `docker compose up -d --build` behaviour is unchanged: mongo → mongo-init →
-api → scanner-pull (web) → worker / worker-2.
+Default `docker compose up -d --build` order: migrate (against external MongoDB Atlas) →
+api → scanner-pull (web) → worker / worker-2. Compose runs no MongoDB container.
 
 ---
 

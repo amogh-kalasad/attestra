@@ -48,15 +48,18 @@ def _init_identity_db() -> None:
         # @lat: [[architecture#Local Docker Compose]]
         msg = str(exc)
         if "mongo:27017" in msg or "ServerSelectionTimeoutError" in type(exc).__name__:
+            from attestra.persistence.mongo import config as mongo_config
+
             print(
-                "error: cannot reach MongoDB for user/identity commands.\n"
-                "If Attestra is running under Docker Compose, create the admin inside the API "
-                "container (Compose replica set members use hostname 'mongo', which only "
-                "resolves on the Docker network):\n"
+                "error: cannot reach MongoDB for user/identity commands "
+                f"(hint: {mongo_config.classify_connection_error(exc)}).\n"
+                "Docker Compose uses the external MongoDB Atlas URI from ATTESTRA_MONGODB_URI. "
+                "Either run the command inside the API container:\n"
                 "  docker compose exec api attestra user add admin --role admin "
                 '--password "YourStrongPass1"\n'
-                "Or from the host, set ATTESTRA_MONGODB_URI to "
-                "mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true",
+                "or set the same ATTESTRA_MONGODB_URI (mongodb+srv://...) in this shell and make "
+                "sure this machine's IP is on the Atlas Network Access list. "
+                "directConnection=true applies only to a local single-node replica set, never Atlas.",
                 file=sys.stderr,
             )
             sys.exit(2)
@@ -99,7 +102,26 @@ def cmd_init(args) -> None:
     from attestra.bootstrap import init_persistence
 
     config.validate_runtime_config()
-    backend = init_persistence(use_migrations=True)
+    try:
+        backend = init_persistence(use_migrations=True)
+        # Migrate must prove the (Atlas) database is writable and transaction-capable even when
+        # no migration is pending, so a read-only user or no writable primary exits non-zero.
+        from attestra.persistence.mongo.health import require_transactions_capable, verify_writable
+
+        verify_writable()
+        require_transactions_capable()
+    except Exception as exc:  # noqa: BLE001 - sanitized operator message, non-zero exit
+        from attestra.persistence.mongo import config as mongo_config
+
+        target = mongo_config.describe_uri()
+        print(
+            f"error: MongoDB init failed ({type(exc).__name__}): "
+            f"{mongo_config.redact_uri(str(exc))[:500]}\n"
+            f"hint: {mongo_config.classify_connection_error(exc)}; "
+            f"target scheme={target['scheme']} hosts={target['hosts']} db={mongo_config.MONGODB_DB}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
     print("MongoDB ready." if backend == "mongo" else "Database ready.")
 
 
@@ -811,8 +833,19 @@ def cmd_healthcheck(args) -> None:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=4) as resp:  # noqa: S310 - fixed local URL
             if resp.status != 200:
                 sys.exit(1)
+            raw = resp.read()
     except Exception as exc:  # noqa: BLE001 - any failure means unhealthy
         print(f"api health check failed ({type(exc).__name__})", file=sys.stderr)
+        sys.exit(1)
+    # The API answers 200 with status=degraded when MongoDB (Atlas) is unreachable; the container
+    # must not report healthy in that case (workers depend on api: service_healthy).
+    try:
+        body = json.loads(raw or b"{}")
+    except ValueError:
+        body = {}
+    mongo = body.get("mongo") if isinstance(body, dict) else None
+    if isinstance(mongo, dict) and mongo.get("ok") is False:
+        print(f"api health check failed (mongo unavailable: {mongo.get('error', 'unknown')})", file=sys.stderr)
         sys.exit(1)
 
 

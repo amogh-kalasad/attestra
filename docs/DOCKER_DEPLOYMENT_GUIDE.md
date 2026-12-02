@@ -4,30 +4,59 @@ How to run the full Attestra stack with one Compose command on Windows or macOS.
 
 ## One-command start
 
-From the repository root, with Docker Desktop running:
+MongoDB is **external**: the stack connects to a MongoDB Atlas cluster. Compose does not run a
+MongoDB server, a replica-set init container or a MongoDB volume.
+
+1. Copy `.env.example` to `.env` (only if you have no `.env` yet; never overwrite an existing one).
+2. Set `ATTESTRA_MONGODB_URI` in `.env` to your Atlas connection string (see
+   [MongoDB Atlas](#mongodb-atlas) below). Compose refuses to start without it.
+3. From the repository root, with Docker Desktop running:
 
 ```bash
-docker compose up -d --build
+python scripts/check_mongo_uri.py --env-file .env   # classification only, never prints the URI
+docker compose up -d --build                         # or: scripts/compose_up.sh / scripts/compose_up.ps1
 ```
 
-This builds the app image, starts MongoDB with replica set `rs0`, initializes the set, starts the API (after `attestra init`), runs one-shot `scanner-pull` (validates + pulls digest-pinned ZAP/Nuclei/testssl/Naabu), and starts the durable job worker.
+This builds the app image, runs the one-shot `migrate` service (`attestra init` against Atlas:
+migrations, write probe, transaction check), starts the API, runs one-shot `scanner-pull`
+(validates + pulls digest-pinned ZAP/Nuclei/testssl/Naabu), and starts the durable workers.
 
 - UI / API: http://127.0.0.1:8000  
 - OpenAPI: http://127.0.0.1:8000/docs  
-- Health: http://127.0.0.1:8000/api/health  
-- Mongo (loopback only): `mongodb://127.0.0.1:27017/?replicaSet=rs0`
+- Health: http://127.0.0.1:8000/api/health (includes the Atlas ping)  
+- Readiness: http://127.0.0.1:8000/api/ready (503 until Atlas answers as a writable primary)
 
-Copy `.env.example` to `.env` and set secrets before any shared or production use. Compose loads `.env` when present.
+Set the remaining secrets in `.env` before any shared or production use. Compose loads `.env`
+both for `${VAR}` interpolation and as the services' `env_file`.
+
+## MongoDB Atlas
+
+- `ATTESTRA_MONGODB_URI` (required): `mongodb+srv://USER:URL_ENCODED_PASSWORD@CLUSTER.xxxxx.mongodb.net/?retryWrites=true&w=majority&appName=attestra`
+  - URL-encode special characters in the password:
+    `python -c "import urllib.parse,getpass; print(urllib.parse.quote_plus(getpass.getpass()))"`
+  - Never add `directConnection=true` to an SRV URI.
+- `ATTESTRA_MONGODB_DB` (default `attestra`) and `ATTESTRA_MONGODB_GRIDFS_BUCKET` (default `attestra_artifacts`).
+- TLS: `mongodb+srv://` enables TLS automatically. `ATTESTRA_MONGODB_TLS=true` forces it;
+  `ATTESTRA_MONGODB_TLS_CA_FILE` sets a custom CA (mount the file into the containers). Never
+  disable certificate validation.
+- Atlas **Network Access**: allow the Docker host's public egress IP (or use peering/PrivateLink).
+- Atlas database user: `readWrite` + `dbAdmin` on the Attestra database.
+- Compose reads the URI from the root `.env` (interpolation) or the shell. `docker compose config`
+  without `--quiet` prints it; use `docker compose config --quiet` for validation.
+- Moving existing local data, backups, verification and decommissioning:
+  [mongodb_migration/ATLAS_MIGRATION_RUNBOOK.md](mongodb_migration/ATLAS_MIGRATION_RUNBOOK.md).
 
 ## Services
 
 | Service | Role | Ports |
 | --- | --- | --- |
-| `mongo` | MongoDB 7, `--replSet rs0`, named volume | `127.0.0.1:27017` |
-| `mongo-init` | One-shot idempotent `rs.initiate` | none |
-| `api` | FastAPI + UI; runs `attestra init` then `serve` | `127.0.0.1:8000` |
+| `migrate` | One-shot `attestra init` against Atlas (idempotent, lease-locked migrations + write probe) | none |
+| `api` | FastAPI + UI `serve`; starts after `migrate` exits 0 | `127.0.0.1:8000` |
 | `scanner-pull` | One-shot: refuse placeholder digests and `docker pull` ZAP/Nuclei/testssl/Naabu | none |
-| `worker` | Durable scan job worker (waits for `scanner-pull`) | none (Docker socket mounted for scanner `docker run`) |
+| `worker`, `worker-2` | Durable scan job workers (wait for healthy `api` and `scanner-pull`) | none (Docker socket mounted for scanner `docker run`) |
+
+MongoDB Atlas is external to Compose; `migrate`, `api`, `worker` and `worker-2` all receive the
+same `ATTESTRA_MONGODB_URI` / `ATTESTRA_MONGODB_DB`.
 
 Scanner digest defaults live in `compose.yaml` and `docker/scanner-digests.env` (`ATTESTRA_IMAGE_ZAP` / `NUCLEI` / `TESTSSL` / `NAABU`). Override in root `.env` when you need newer pins. `webcheck` needs no image.
 
@@ -38,8 +67,8 @@ Automated VAPT stays **disabled** (`ATTESTRA_AUTOMATED_VAPT_ENABLED=false`).
 ### Windows
 
 - Windows 10/11 with Docker Desktop and WSL2 backend  
-- Enough disk for images and Mongo/app volumes  
-- Ports `8000` and `27017` free on localhost  
+- Enough disk for images and the `./data` bind mount  
+- Port `8000` free on localhost; outbound TCP 27017 + DNS SRV lookups to Atlas allowed  
 
 ### macOS
 
@@ -54,8 +83,8 @@ docker compose ps               # status / health
 docker compose logs -f api      # API logs
 docker compose logs -f worker   # worker logs
 docker compose restart worker   # restart one service
-docker compose down             # stop; keep volumes (data preserved)
-docker compose down -v          # stop AND delete volumes (DESTROYS Mongo/app data)
+docker compose down             # stop (database data lives in Atlas; ./data is a bind mount)
+docker compose exec api attestra healthcheck --role api   # exit 0 only when /api/health reports mongo.ok
 ```
 
 Create an admin user (password ≥12 chars, ≥4 distinct) **inside the API container**:
@@ -64,14 +93,12 @@ Create an admin user (password ≥12 chars, ≥4 distinct) **inside the API cont
 docker compose exec api attestra user add admin --role admin --password "YourStrongPass1"
 ```
 
-Do not run `attestra user add` on the Windows/macOS host against Compose Mongo unless
-`ATTESTRA_MONGODB_URI` includes `directConnection=true` (see root `.env`). The Compose
-replica set advertises hostname `mongo`, which only resolves on the Docker network; a
-host CLI without `directConnection=true` times out and the user is never written.
+Running `attestra user add` on the host also works when the host venv uses the same Atlas
+`ATTESTRA_MONGODB_URI` and the host IP is on the Atlas Network Access list.
 
 ## Environment
 
-See `.env.example` for the full list. Compose overrides Mongo to `mongodb://mongo:27017/?replicaSet=rs0` on the internal network.
+See `.env.example` for the full list. Compose passes `ATTESTRA_MONGODB_URI` (required, no default) and `ATTESTRA_MONGODB_DB` (default `attestra`) from `.env`/shell to every application service.
 
 Scanner containers need real digest pins:
 
@@ -98,15 +125,17 @@ Keep `ATTESTRA_AASI=off` unless you intentionally enable the separate AI-securit
 
 ## Health checks
 
-- API / image: HTTP `GET /api/health` (includes Mongo ping)  
-- Mongo: `mongosh` ping  
-- Worker: Python import of `attestra` (no HTTP port)  
+- API container: `attestra healthcheck --role api` → `GET /api/health`; unhealthy when the
+  response reports `mongo.ok: false` (Atlas unreachable), so workers do not start against a
+  broken database. `/api/ready` returns 503 unless Atlas answers as a writable primary.  
+- Worker: `attestra healthcheck --role worker` (job-loop heartbeat age; no HTTP port)  
+- `migrate`: exits non-zero when Atlas is unreachable, read-only, or not transaction-capable.  
 
 Worker instance locks survive container restart (PID-namespace-aware steal in `InstanceLock`).
 
 ## Security notes
 
-- Mongo is published on loopback only, without auth in the default local Compose profile. Harden before any non-local use (`docs/mongodb_migration/SECURE_LOCAL_MONGO.md`).  
+- The Atlas URI is a secret: keep it in `.env` (git-ignored) or a secret manager; never print it (`docker compose config --quiet`, `scripts/check_mongo_uri.py`). Health responses and errors never include it.  
 - Worker mounts the host Docker socket for scanner runs. That is a **dev/compose tradeoff**; do not copy it blindly into production. Production path is digest-pinned Kubernetes Jobs (Helm chart under `deploy/helm/attestra`).  
 - Do not enable ownership/authorization bypasses outside `APP_ENV=local|test|development`.  
 - Keep `ATTESTRA_AUTOMATED_VAPT_ENABLED` false unless you intentionally enable it.
@@ -116,7 +145,9 @@ Worker instance locks survive container restart (PID-namespace-aware steal in `I
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | Build fails on `.[postgres]` | Stale Dockerfile | Use current root `Dockerfile` (`pip wheel "."`) |
-| API unhealthy, mongo.ok false | Replica set not primary | Check `docker compose logs mongo-init`; recreate mongo volume only if empty/dev |
+| `ATTESTRA_MONGODB_URI must be configured` | URI missing/empty in `.env` and shell | Set the Atlas URI in root `.env` |
+| `migrate` exits 1 / API unhealthy, `mongo.ok` false | Atlas DNS, auth, TLS or IP allowlist | `docker compose logs migrate` shows a sanitized hint (`dns`, `authentication`, `network`, `tls`, `invalid_uri`); see the runbook troubleshooting table |
+| Containers try `127.0.0.1:27017` | Old localhost URI still in `.env` | Replace it with the Atlas URI (`scripts/check_mongo_uri.py` flags this) |
 | Worker exits “another worker holds the instance lock” | Stale lock (pre-fix images) | Rebuild images; or `docker compose exec api rm -f /data/.lock-worker` then restart worker |
 | Scans stay Queued | Worker down | `docker compose ps` / `logs worker` |
 | Scanner refuses image | Placeholder digest | Set `ATTESTRA_IMAGE_<TOOL>` to a real `@sha256:` pin |
@@ -133,5 +164,6 @@ Worker instance locks survive container restart (PID-namespace-aware steal in `I
 - Baseline audit: `docs/DOCKER_INFRASTRUCTURE_AUDIT.md`  
 - Specialist audits: `docs/audit/`  
 - Helm / k8s: `deploy/README.md`  
-- Secure Mongo: `docs/mongodb_migration/SECURE_LOCAL_MONGO.md`  
+- Atlas migration runbook: `docs/mongodb_migration/ATLAS_MIGRATION_RUNBOOK.md`  
+- Secure local Mongo (host-venv development only): `docs/mongodb_migration/SECURE_LOCAL_MONGO.md`  
 - AI Narratives: `docs/AI_NARRATIVES.md`  

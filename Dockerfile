@@ -9,7 +9,7 @@
 #   docker build -t attestra:dev .                         # production image
 #   docker build --target app-docker-cli -t attestra:dev-cli .
 # Scanners are NOT bundled; they are separate digest-pinned images.
-# MongoDB (replica set) is required; schema init/migrations live in the package (`attestra init`).
+# MongoDB (a replica set; Compose uses external MongoDB Atlas) is required at runtime. The URI is not baked in; schema init/migrations live in the package (`attestra init`).
 # Supported CPU architectures: linux/amd64 and linux/arm64 (Graviton). requirements.lock is
 # resolved for both (scripts/lock_requirements.py).
 

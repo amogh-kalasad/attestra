@@ -38,15 +38,14 @@ docker buildx build --platform linux/arm64 -t attestra:<sha>-arm64 .
 
 `compose.yaml` runs these services:
 
-- `mongo`, then `mongo-init` (replica set initialisation);
-- `migrate` (one-shot `attestra init`);
+- `migrate` (one-shot `attestra init` against MongoDB Atlas);
 - `api`;
 - `scanner-pull`;
 - `worker` and `worker-2`.
 
 ```bash
 docker compose up -d --build
-docker compose ps            # all services healthy / migrate + mongo-init "exited (0)"
+docker compose ps            # api/workers healthy; migrate + scanner-pull "exited (0)"
 docker compose logs -f api
 docker compose stop          # SIGTERM; API stops <30 s, workers re-queue jobs <60 s
 ```
@@ -57,7 +56,9 @@ Compose is **not** the production path:
 - the development secrets default in when `.env` does not set them;
 - `APP_ENV=local`.
 
-MongoDB and the API publish only on `127.0.0.1`.
+MongoDB is external (MongoDB Atlas); Compose runs no database server. Set
+`ATTESTRA_MONGODB_URI` in the root `.env` (Compose fails fast when it is missing). The API
+publishes only on `127.0.0.1`. See `docs/mongodb_migration/ATLAS_MIGRATION_RUNBOOK.md`.
 
 ## Smoke test (also run in CI)
 

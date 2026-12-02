@@ -1,5 +1,9 @@
 ﻿# Securing the local MongoDB (attestra-mongo-test)
 
+> Scope: host-venv development and the local test replica set (`ATTESTRA_TEST_MONGODB_URI`)
+> only. The Docker Compose runtime no longer runs MongoDB; it uses MongoDB Atlas
+> (see [ATLAS_MIGRATION_RUNBOOK.md](ATLAS_MIGRATION_RUNBOOK.md)).
+
 Status on 04 Nov 2026 (checked read-only):
 
 | Item | Current state | Risk |

@@ -65,8 +65,20 @@ def init_mongo(
     close_client()
     _client = _build_client(uri)
     _db_name = db_name or mongo_config.MONGODB_DB
-    # Fail fast if the server is unreachable.
-    _client.admin.command("ping")
+    # Fail fast if the server is unreachable. Log a sanitized diagnostic (never the URI/password).
+    try:
+        _client.admin.command("ping")
+    except PyMongoError as exc:
+        log.error(
+            "mongo_connect_failed",
+            extra={
+                "error_type": type(exc).__name__,
+                "hint": mongo_config.classify_connection_error(exc),
+                "target": mongo_config.describe_uri(uri),
+            },
+        )
+        close_client()
+        raise
     db = _client[_db_name]
     if apply_migrations:
         from attestra.persistence.mongo.migrations import apply_pending

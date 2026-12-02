@@ -16,6 +16,9 @@ fi
 echo "==> Ensuring local-testing .env (Fernet, session, pepper, auth-web, VAPT, paths)"
 "$PY" scripts/ensure_env_secrets.py --local-testing
 
+echo "==> Checking ATTESTRA_MONGODB_URI (external MongoDB Atlas; value is never printed)"
+"$PY" scripts/check_mongo_uri.py --env-file .env
+
 if [[ "$#" -eq 0 ]]; then
   set -- -d --build
 fi

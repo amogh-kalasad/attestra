@@ -1,6 +1,7 @@
 #!/bin/sh
 # Pull digest-pinned scanner images for local Compose (docker-out-of-Docker).
-# Used by the compose `scanner-pull` one-shot service.
+# Optional host helper. The compose scanner-pull service inlines this same logic
+# (so Windows CRLF checkouts cannot break docker compose up).
 set -eu
 
 pull_one() {

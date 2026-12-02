@@ -28,11 +28,13 @@ When `APP_ENV` is unset (a plain local run), the development defaults are accept
 | Variable | Required | Description | Example / placeholder | Secret |
 |---|---|---|---|---|
 | `APP_ENV` | Production: yes | `local`, `test`, `development`, `staging` or `production`. Staging and production turn on the fail-closed guards. | `production` | No |
-| `ATTESTRA_MONGODB_URI` | Yes | MongoDB replica-set URI. Use an authenticated user and TLS in production. | `mongodb://attestra_app:<password>@<host>:27017/attestra?replicaSet=rs0&tls=true` | **Yes** |
+| `ATTESTRA_MONGODB_URI` | Yes | MongoDB Atlas (or other replica-set) URI. Docker Compose requires it (no default; `${ATTESTRA_MONGODB_URI:?}`) and passes it to migrate, api, worker and worker-2. URL-encode the password; no `directConnection=true` with `mongodb+srv`. | `mongodb+srv://attestra_app:<url-encoded-password>@<cluster>.mongodb.net/?retryWrites=true&w=majority` | **Yes** |
+| `ATTESTRA_TEST_MONGODB_URI` | Tests only | Disposable replica set for `attestra_test_*` databases. Never the production cluster. | `mongodb://127.0.0.1:27017/?replicaSet=rs0` | No |
+| `ATTESTRA_MONGODB_GRIDFS_BUCKET` | No | GridFS bucket for artifacts (default `attestra_artifacts`). | `attestra_artifacts` | No |
 | `ATTESTRA_MONGODB_DB` | No | Database name (default `attestra`). | `attestra` | No |
 | `ATTESTRA_MONGODB_TLS` / `_TLS_CA_FILE` | No | Force TLS and set a custom CA bundle path (for example the AWS RDS/DocumentDB or Atlas CA). | `1`, `/etc/ssl/mongo-ca.pem` | No |
 | `ATTESTRA_MONGODB_MAX_POOL_SIZE` | No | Connection pool size per process. | `50` | No |
-| `ATTESTRA_MONGODB_SERVER_SELECTION_TIMEOUT_MS` / `_CONNECT_TIMEOUT_MS` / `_SOCKET_TIMEOUT_MS` | No | Driver timeouts. | `5000` / `5000` / `30000` | No |
+| `ATTESTRA_MONGODB_SERVER_SELECTION_TIMEOUT_MS` / `_CONNECT_TIMEOUT_MS` / `_SOCKET_TIMEOUT_MS` | No | Driver timeouts (code defaults `5000` / `5000` / `30000`; `10000` / `10000` / `30000` recommended for Atlas over the internet). | `10000` / `10000` / `30000` | No |
 | `ATTESTRA_API_KEY_PEPPER` | Production: yes | HMAC pepper for API key hashes. **Changing it invalidates every API key.** | `<64 random chars>` | **Yes** |
 | `ATTESTRA_SESSION_SECRET` | Production: yes | HMAC key for web session cookies. Rotating it signs everyone out. | `<64 random chars>` | **Yes** |
 | `ATTESTRA_REPORT_SIGNING_KEY` / `_FILE` | Production: yes | Ed25519 private key (PEM or base64 seed) that signs reports. Generate with `attestra signing-key generate`. | `<PEM from secret store>` | **Yes** |
