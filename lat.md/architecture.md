@@ -77,6 +77,11 @@ Root `compose.yaml` runs migrate, API, two workers and scanner-pull against an e
 
 `migrate`, `api`, `worker` and `worker-2` all take `ATTESTRA_MONGODB_URI` from `${ATTESTRA_MONGODB_URI:?…}` (root `.env` or shell; Compose fails when it is missing) and `ATTESTRA_MONGODB_DB` (default `attestra`). Ordering: `migrate` ([[attestra/cli.py#cmd_init]]: migrations, write probe, transaction check) → `api` (healthy only when `/api/health` reports `mongo.ok`, [[attestra/cli.py#cmd_healthcheck]]) → workers (also wait for `scanner-pull`). Create the first admin with `docker compose exec api attestra user add …` ([[attestra/cli.py#cmd_user_add]]). Connection failures log a sanitized hint via [[attestra/persistence/mongo/config.py#classify_connection_error]]; [[scripts/check_mongo_uri.py]] preflights the URI without printing it. Data move and decommissioning: `docs/mongodb_migration/ATLAS_MIGRATION_RUNBOOK.md`.
 
+## EC2 Docker Compose production
+
+Dedicated single-host production uses [[compose.yaml]] plus overlay [[compose.prod.yaml]] on one EC2 against Atlas.
+
+Start with `docker compose -f compose.yaml -f compose.prod.yaml up -d --build`. The overlay requires `APP_ENV`, report signing key, pepper, session secret, Fernet key, `ATTESTRA_PUBLIC_URL`, and absolute `ATTESTRA_DOCKER_HOST_DATA_DIR` (typically `/opt/attestra/data`); it sets the API to `read_only` with `tmpfs /tmp` and keeps `127.0.0.1:8000` plus worker Docker sockets for scanners. Operator runbook: `docs/EC2_DOCKER_PRODUCTION.md`. Lab stays on plain `compose.yaml` (`docs/DOCKER_DEPLOYMENT_GUIDE.md`). Multi-tenant path remains EKS/Helm (`docs/AWS_DEPLOYMENT_ARCHITECTURE.md`).
 
 ## Engagement flow
 
@@ -105,7 +110,7 @@ Capabilities intentionally left for later phases (see `docs/GAP_ANALYSIS_CURRENT
 - Client portal polish, ticket sync, extra scanners (Phase 7)
 - External pentest / GA (Phase 8)
 
-Helm chart and root Docker Compose for api+workers against external MongoDB Atlas are implemented (see [[architecture#Local Docker Compose]] and `deploy/README.md`).
+Helm chart and root Docker Compose for api+workers against external MongoDB Atlas are implemented (see [[architecture#Local Docker Compose]], [[architecture#EC2 Docker Compose production]], and `deploy/README.md`).
 
 ## World-class security testing audit (Phase 1)
 

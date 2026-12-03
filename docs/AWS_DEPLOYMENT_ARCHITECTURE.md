@@ -22,7 +22,7 @@ None of these resources has been provisioned by this repository. Everything here
 | **EKS** | **Chosen** | The repository already ships a Helm chart, NetworkPolicies and a Kubernetes scanner-Job runtime with namespaced RBAC. Per-scan network isolation is enforced by Kubernetes NetworkPolicy, which needs a CNI with policy support (for example the VPC CNI with network policy enabled). |
 | ECS Fargate | Not chosen | The worker must launch short-lived, network-isolated scanner containers on demand. Fargate has no Docker socket, and launching tasks from the worker would need a new ECS runtime adapter plus per-task security groups that only allow the pinned target IP. That is feasible but is new code, while the EKS path exists and is tested. |
 | ECS on EC2 | Not chosen | Would need either the host Docker socket in the worker (rejected for security) or the same new adapter as Fargate. |
-| EC2 + Docker Compose | Development or single host only | `compose.yaml` mounts the Docker socket into the worker so it can launch scanners. That gives the worker root-equivalent control of the host, which is acceptable for a developer machine but not for a multi-tenant production service. |
+| EC2 + Docker Compose | Dedicated single-host production (optional) | `compose.yaml` + `compose.prod.yaml` on one hardened EC2 with Atlas. Workers mount the Docker socket to launch scanners (root-equivalent on that host). Acceptable for a **dedicated** Attestra VM; not for multi-tenant isolation. Operator runbook: [EC2_DOCKER_PRODUCTION.md](EC2_DOCKER_PRODUCTION.md). |
 | App Runner | Not suitable | No background workers, no persistent volume, no way to launch scanner containers. |
 
 ## Network layout

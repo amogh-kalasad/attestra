@@ -1,0 +1,69 @@
+# EC2 / single-host production overlay for Attestra.
+#
+# Use with the base stack (do not replace compose.yaml):
+#   docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+#
+# Requires a root `.env` with production values. See:
+#   docs/EC2_DOCKER_PRODUCTION.md
+#   .env.production.example
+#
+# This overlay:
+# - fails compose render if APP_ENV, report signing key, or host data path are missing
+# - keeps API on 127.0.0.1:8000 (put nginx/ALB in front)
+# - keeps worker Docker socket mounts from compose.yaml (required for scanners on EC2)
+# - hardens the API filesystem (read-only root + tmpfs /tmp)
+#
+# Do not use this overlay for the local Windows/macOS lab; keep plain `compose.yaml` there.
+
+services:
+  migrate:
+    environment:
+      APP_ENV: ${APP_ENV:?APP_ENV must be set (use production)}
+      ATTESTRA_REPORT_SIGNING_KEY: ${ATTESTRA_REPORT_SIGNING_KEY:?ATTESTRA_REPORT_SIGNING_KEY is required}
+      ATTESTRA_API_KEY_PEPPER: ${ATTESTRA_API_KEY_PEPPER:?ATTESTRA_API_KEY_PEPPER is required}
+      ATTESTRA_SESSION_SECRET: ${ATTESTRA_SESSION_SECRET:?ATTESTRA_SESSION_SECRET is required}
+      ATTESTRA_CREDENTIAL_FERNET_KEY: ${ATTESTRA_CREDENTIAL_FERNET_KEY:?ATTESTRA_CREDENTIAL_FERNET_KEY is required}
+      ATTESTRA_LOG_JSON: ${ATTESTRA_LOG_JSON:-1}
+
+  api:
+    environment:
+      APP_ENV: ${APP_ENV:?APP_ENV must be set (use production)}
+      ATTESTRA_REPORT_SIGNING_KEY: ${ATTESTRA_REPORT_SIGNING_KEY:?ATTESTRA_REPORT_SIGNING_KEY is required}
+      ATTESTRA_API_KEY_PEPPER: ${ATTESTRA_API_KEY_PEPPER:?ATTESTRA_API_KEY_PEPPER is required}
+      ATTESTRA_SESSION_SECRET: ${ATTESTRA_SESSION_SECRET:?ATTESTRA_SESSION_SECRET is required}
+      ATTESTRA_CREDENTIAL_FERNET_KEY: ${ATTESTRA_CREDENTIAL_FERNET_KEY:?ATTESTRA_CREDENTIAL_FERNET_KEY is required}
+      ATTESTRA_PUBLIC_URL: ${ATTESTRA_PUBLIC_URL:?ATTESTRA_PUBLIC_URL must be the external https URL}
+      ATTESTRA_FORWARDED_ALLOW_IPS: ${ATTESTRA_FORWARDED_ALLOW_IPS:-}
+      ATTESTRA_COOKIE_SECURE: ${ATTESTRA_COOKIE_SECURE:-1}
+      ATTESTRA_LOG_JSON: ${ATTESTRA_LOG_JSON:-1}
+      ATTESTRA_LOG_LEVEL: ${ATTESTRA_LOG_LEVEL:-INFO}
+    # Writable: bind-mounted /data and tmpfs /tmp only.
+    read_only: true
+    tmpfs:
+      - /tmp:uid=10001,gid=10001,mode=1777
+    # Keep base ports: 127.0.0.1:8000:8000 — do not publish 8000 publicly.
+
+  worker:
+    environment:
+      APP_ENV: ${APP_ENV:?APP_ENV must be set (use production)}
+      ATTESTRA_REPORT_SIGNING_KEY: ${ATTESTRA_REPORT_SIGNING_KEY:?ATTESTRA_REPORT_SIGNING_KEY is required}
+      ATTESTRA_API_KEY_PEPPER: ${ATTESTRA_API_KEY_PEPPER:?ATTESTRA_API_KEY_PEPPER is required}
+      ATTESTRA_SESSION_SECRET: ${ATTESTRA_SESSION_SECRET:?ATTESTRA_SESSION_SECRET is required}
+      ATTESTRA_CREDENTIAL_FERNET_KEY: ${ATTESTRA_CREDENTIAL_FERNET_KEY:?ATTESTRA_CREDENTIAL_FERNET_KEY is required}
+      ATTESTRA_DOCKER_HOST_DATA_DIR: ${ATTESTRA_DOCKER_HOST_DATA_DIR:?ATTESTRA_DOCKER_HOST_DATA_DIR must be an absolute host path (e.g. /opt/attestra/data)}
+      ATTESTRA_PUBLIC_URL: ${ATTESTRA_PUBLIC_URL:?ATTESTRA_PUBLIC_URL must be the external https URL}
+      ATTESTRA_LOG_JSON: ${ATTESTRA_LOG_JSON:-1}
+      ATTESTRA_LOG_LEVEL: ${ATTESTRA_LOG_LEVEL:-INFO}
+    # Docker socket remains from compose.yaml — required for ZAP/Nuclei/testssl/Naabu on EC2.
+
+  worker-2:
+    environment:
+      APP_ENV: ${APP_ENV:?APP_ENV must be set (use production)}
+      ATTESTRA_REPORT_SIGNING_KEY: ${ATTESTRA_REPORT_SIGNING_KEY:?ATTESTRA_REPORT_SIGNING_KEY is required}
+      ATTESTRA_API_KEY_PEPPER: ${ATTESTRA_API_KEY_PEPPER:?ATTESTRA_API_KEY_PEPPER is required}
+      ATTESTRA_SESSION_SECRET: ${ATTESTRA_SESSION_SECRET:?ATTESTRA_SESSION_SECRET is required}
+      ATTESTRA_CREDENTIAL_FERNET_KEY: ${ATTESTRA_CREDENTIAL_FERNET_KEY:?ATTESTRA_CREDENTIAL_FERNET_KEY is required}
+      ATTESTRA_DOCKER_HOST_DATA_DIR: ${ATTESTRA_DOCKER_HOST_DATA_DIR:?ATTESTRA_DOCKER_HOST_DATA_DIR must be an absolute host path (e.g. /opt/attestra/data)}
+      ATTESTRA_PUBLIC_URL: ${ATTESTRA_PUBLIC_URL:?ATTESTRA_PUBLIC_URL must be the external https URL}
+      ATTESTRA_LOG_JSON: ${ATTESTRA_LOG_JSON:-1}
+      ATTESTRA_LOG_LEVEL: ${ATTESTRA_LOG_LEVEL:-INFO}

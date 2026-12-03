@@ -261,7 +261,7 @@ HTTP and process controls added for container deployments behind a load balancer
 - Docker-runtime scanners are confined by [[attestra/runner/scanners/base.py#harden_docker_run]] (`--cap-drop ALL`, pids/memory/CPU limits via `ATTESTRA_DOCKER_SCANNER_*`).
 - `attestra healthcheck` ([[attestra/cli.py#cmd_healthcheck]]) is the role-aware container health check; the worker touches [[attestra/jobs/pool.py#heartbeat_path]] every loop pass.
 - Staging/production refuse to start without an explicit `ATTESTRA_MONGODB_URI` ([[attestra/config.py#validate_production_endpoints]]).
-- Deployment guides: `docs/AWS_DEPLOYMENT_ARCHITECTURE.md`, `docs/ENVIRONMENT_CONFIGURATION.md`, `docs/DOCKER_PRODUCTION_GUIDE.md`.
+- Deployment guides: `docs/AWS_DEPLOYMENT_ARCHITECTURE.md`, `docs/ENVIRONMENT_CONFIGURATION.md`, `docs/DOCKER_PRODUCTION_GUIDE.md`, `docs/EC2_DOCKER_PRODUCTION.md` ([[architecture#EC2 Docker Compose production]], [[compose.prod.yaml]]).
 
 ### Credential Fernet install bootstrap
 
