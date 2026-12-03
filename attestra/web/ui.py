@@ -387,6 +387,7 @@ _STATIC_TYPES = {
     ".pdf": "application/pdf",
     ".jpg": "image/jpeg",
     ".png": "image/png",
+    ".svg": "image/svg+xml",
 }
 _STATIC_FILES = {
     "attestra.css": _STATIC_DIR / "attestra.css",
@@ -403,6 +404,7 @@ _STATIC_FILES = {
     # Login page artwork and logo (2026-12-03)
     "login-shield-blue.jpg": _STATIC_DIR / "login-shield-blue.jpg",
     "login-logo-a.png": _STATIC_DIR / "login-logo-a.png",
+    "login-logo-a.svg": _STATIC_DIR / "login-logo-a.svg",
 }
 # APP-004: only advertise the demo authorization PDF when it is actually shipped.
 templates.env.globals["sample_authorization_available"] = lambda: _STATIC_FILES[

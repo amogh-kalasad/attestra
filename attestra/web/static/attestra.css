@@ -2807,8 +2807,8 @@ body.pg-login .lg-brand > * { position: relative; z-index: 1; }
 body.pg-login .lg-brand::after { content: ""; position: absolute; z-index: 0; right: 0; top: 50%; transform: translateY(-50%);
   width: 50%; aspect-ratio: 670 / 890; pointer-events: none;
   background: url("/static/login-shield-blue.jpg") center / cover no-repeat;
-  -webkit-mask-image: radial-gradient(ellipse 62% 62% at 50% 50%, #000 50%, transparent 100%);
-  mask-image: radial-gradient(ellipse 62% 62% at 50% 50%, #000 50%, transparent 100%); }
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 48%, #000 55%, transparent 100%);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 48%, #000 55%, transparent 100%); }
 body.pg-login .lg-logo.lg-logo-a { width: 64px; height: 52px; background: transparent; box-shadow: none; border-radius: 0; padding: 0; }
 body.pg-login .lg-logo.lg-logo-a img { width: 64px; height: 52px; object-fit: contain; display: block; }
 body.pg-login .lg-name { font-size: 30px; font-weight: 700; color: #111B27; letter-spacing: -.01em; line-height: 1; }
