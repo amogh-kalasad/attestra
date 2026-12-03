@@ -3,9 +3,15 @@
 # Use with the base stack (do not replace compose.yaml):
 #   docker compose -f compose.yaml -f compose.prod.yaml up -d --build
 #
-# Requires a root `.env` with production values. See:
+# Requires a root `.env` with production values. Prefer copying
+# `.env.production.example` on the EC2 host (canonical data path
+# ATTESTRA_DOCKER_HOST_DATA_DIR=/opt/attestra/data). See:
 #   docs/EC2_DOCKER_PRODUCTION.md
 #   .env.production.example
+#
+# Host data path (keep separate from the Windows/macOS lab `.env`):
+#   Lab Desktop:  absolute repo path, e.g. C:\Github\attestra\data
+#   EC2 prod:     /opt/attestra/data  (required below for migrate/api/workers)
 #
 # This overlay:
 # - fails compose render if APP_ENV, report signing key, or host data path are missing
@@ -23,6 +29,7 @@ services:
       ATTESTRA_API_KEY_PEPPER: ${ATTESTRA_API_KEY_PEPPER:?ATTESTRA_API_KEY_PEPPER is required}
       ATTESTRA_SESSION_SECRET: ${ATTESTRA_SESSION_SECRET:?ATTESTRA_SESSION_SECRET is required}
       ATTESTRA_CREDENTIAL_FERNET_KEY: ${ATTESTRA_CREDENTIAL_FERNET_KEY:?ATTESTRA_CREDENTIAL_FERNET_KEY is required}
+      ATTESTRA_DOCKER_HOST_DATA_DIR: ${ATTESTRA_DOCKER_HOST_DATA_DIR:?ATTESTRA_DOCKER_HOST_DATA_DIR must be an absolute host path eg /opt/attestra/data}
       ATTESTRA_LOG_JSON: ${ATTESTRA_LOG_JSON:-1}
 
   api:
@@ -32,6 +39,7 @@ services:
       ATTESTRA_API_KEY_PEPPER: ${ATTESTRA_API_KEY_PEPPER:?ATTESTRA_API_KEY_PEPPER is required}
       ATTESTRA_SESSION_SECRET: ${ATTESTRA_SESSION_SECRET:?ATTESTRA_SESSION_SECRET is required}
       ATTESTRA_CREDENTIAL_FERNET_KEY: ${ATTESTRA_CREDENTIAL_FERNET_KEY:?ATTESTRA_CREDENTIAL_FERNET_KEY is required}
+      ATTESTRA_DOCKER_HOST_DATA_DIR: ${ATTESTRA_DOCKER_HOST_DATA_DIR:?ATTESTRA_DOCKER_HOST_DATA_DIR must be an absolute host path eg /opt/attestra/data}
       ATTESTRA_PUBLIC_URL: ${ATTESTRA_PUBLIC_URL:?ATTESTRA_PUBLIC_URL must be the external https URL}
       ATTESTRA_FORWARDED_ALLOW_IPS: ${ATTESTRA_FORWARDED_ALLOW_IPS:-}
       ATTESTRA_COOKIE_SECURE: ${ATTESTRA_COOKIE_SECURE:-1}
@@ -50,7 +58,7 @@ services:
       ATTESTRA_API_KEY_PEPPER: ${ATTESTRA_API_KEY_PEPPER:?ATTESTRA_API_KEY_PEPPER is required}
       ATTESTRA_SESSION_SECRET: ${ATTESTRA_SESSION_SECRET:?ATTESTRA_SESSION_SECRET is required}
       ATTESTRA_CREDENTIAL_FERNET_KEY: ${ATTESTRA_CREDENTIAL_FERNET_KEY:?ATTESTRA_CREDENTIAL_FERNET_KEY is required}
-      ATTESTRA_DOCKER_HOST_DATA_DIR: ${ATTESTRA_DOCKER_HOST_DATA_DIR:?ATTESTRA_DOCKER_HOST_DATA_DIR must be an absolute host path (e.g. /opt/attestra/data)}
+      ATTESTRA_DOCKER_HOST_DATA_DIR: ${ATTESTRA_DOCKER_HOST_DATA_DIR:?ATTESTRA_DOCKER_HOST_DATA_DIR must be an absolute host path eg /opt/attestra/data}
       ATTESTRA_PUBLIC_URL: ${ATTESTRA_PUBLIC_URL:?ATTESTRA_PUBLIC_URL must be the external https URL}
       ATTESTRA_LOG_JSON: ${ATTESTRA_LOG_JSON:-1}
       ATTESTRA_LOG_LEVEL: ${ATTESTRA_LOG_LEVEL:-INFO}
@@ -63,7 +71,7 @@ services:
       ATTESTRA_API_KEY_PEPPER: ${ATTESTRA_API_KEY_PEPPER:?ATTESTRA_API_KEY_PEPPER is required}
       ATTESTRA_SESSION_SECRET: ${ATTESTRA_SESSION_SECRET:?ATTESTRA_SESSION_SECRET is required}
       ATTESTRA_CREDENTIAL_FERNET_KEY: ${ATTESTRA_CREDENTIAL_FERNET_KEY:?ATTESTRA_CREDENTIAL_FERNET_KEY is required}
-      ATTESTRA_DOCKER_HOST_DATA_DIR: ${ATTESTRA_DOCKER_HOST_DATA_DIR:?ATTESTRA_DOCKER_HOST_DATA_DIR must be an absolute host path (e.g. /opt/attestra/data)}
+      ATTESTRA_DOCKER_HOST_DATA_DIR: ${ATTESTRA_DOCKER_HOST_DATA_DIR:?ATTESTRA_DOCKER_HOST_DATA_DIR must be an absolute host path eg /opt/attestra/data}
       ATTESTRA_PUBLIC_URL: ${ATTESTRA_PUBLIC_URL:?ATTESTRA_PUBLIC_URL must be the external https URL}
       ATTESTRA_LOG_JSON: ${ATTESTRA_LOG_JSON:-1}
       ATTESTRA_LOG_LEVEL: ${ATTESTRA_LOG_LEVEL:-INFO}

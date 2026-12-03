@@ -81,7 +81,7 @@ Root `compose.yaml` runs migrate, API, two workers and scanner-pull against an e
 
 Dedicated single-host production uses [[compose.yaml]] plus overlay [[compose.prod.yaml]] on one EC2 against Atlas.
 
-Start with `docker compose -f compose.yaml -f compose.prod.yaml up -d --build`. The overlay requires `APP_ENV`, report signing key, pepper, session secret, Fernet key, `ATTESTRA_PUBLIC_URL`, and absolute `ATTESTRA_DOCKER_HOST_DATA_DIR` (typically `/opt/attestra/data`); it sets the API to `read_only` with `tmpfs /tmp` and keeps `127.0.0.1:8000` plus worker Docker sockets for scanners. Operator runbook: `docs/EC2_DOCKER_PRODUCTION.md`. Lab stays on plain `compose.yaml` (`docs/DOCKER_DEPLOYMENT_GUIDE.md`). Multi-tenant path remains EKS/Helm (`docs/AWS_DEPLOYMENT_ARCHITECTURE.md`).
+Start with `docker compose -f compose.yaml -f compose.prod.yaml up -d --build`. The overlay requires `APP_ENV`, report signing key, pepper, session secret, Fernet key, `ATTESTRA_PUBLIC_URL`, and absolute `ATTESTRA_DOCKER_HOST_DATA_DIR` on migrate/api/workers. Keep host data paths separate: lab Desktop uses an absolute repo `data/` path in root `.env`; EC2 production uses `/opt/attestra/data` from [[.env.production.example]]. The overlay sets the API to `read_only` with `tmpfs /tmp` and keeps `127.0.0.1:8000` plus worker Docker sockets for scanners. Operator runbook: `docs/EC2_DOCKER_PRODUCTION.md`. Lab stays on plain `compose.yaml` (`docs/DOCKER_DEPLOYMENT_GUIDE.md`). Multi-tenant path remains EKS/Helm (`docs/AWS_DEPLOYMENT_ARCHITECTURE.md`).
 
 ## Engagement flow
 

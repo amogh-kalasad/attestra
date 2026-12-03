@@ -43,6 +43,8 @@ services:
       ATTESTRA_SESSION_SECRET: ${ATTESTRA_SESSION_SECRET:-attestra-dev-session-change-me}
       ATTESTRA_CREDENTIAL_FERNET_KEY: ${ATTESTRA_CREDENTIAL_FERNET_KEY:-}
     volumes:
+      # Lab: absolute Windows/macOS/Linux Desktop path to repo data/.
+      # EC2 prod (.env.production.example): /opt/attestra/data — keep those envs separate.
       - ${ATTESTRA_DOCKER_HOST_DATA_DIR:-./data}:/data
     command: ["attestra", "init"]
     restart: "no"
