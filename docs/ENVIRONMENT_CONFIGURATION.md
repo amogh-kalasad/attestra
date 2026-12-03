@@ -68,7 +68,7 @@ When `APP_ENV` is unset (a plain local run), the development defaults are accept
 | `ATTESTRA_IMAGE_ZAP` / `_NUCLEI` / `_TESTSSL` / `_NAABU` | For the tools you use | Digest-pinned scanner images. | `ghcr.io/zaproxy/zaproxy@sha256:<digest>` | No |
 | `ATTESTRA_K8S_NAMESPACE`, `ATTESTRA_K8S_DATA_PVC`, `ATTESTRA_K8S_INSTANCE`, `ATTESTRA_K8S_SCANNER_NODE` | Set by the chart | Where scanner Jobs run and which volume they share. | (chart) | No |
 | `ATTESTRA_K8S_SCANNER_CPU_*` / `_MEMORY_*`, `ATTESTRA_K8S_JOB_TTL_S`, `ATTESTRA_K8S_SCANNER_NETWORK_POLICY` | No | Scanner Job resources, cleanup and per-scan egress policy. | `2` / `2Gi` / `600` / `1` | No |
-| `ATTESTRA_DOCKER_HOST_DATA_DIR` | Docker runtime | Host path of the data bind mount, for nested `docker run -v`. | `/srv/attestra/data` | No |
+| `ATTESTRA_DOCKER_HOST_DATA_DIR` | Docker runtime | Host path of the data bind mount, for nested `docker run -v`. Lab: absolute repo `data/` path. EC2 prod: `/opt/attestra/data` (see `.env.production.example`). | `/opt/attestra/data` | No |
 
 ## Features and integrations
 
