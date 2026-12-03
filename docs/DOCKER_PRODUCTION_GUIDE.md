@@ -50,11 +50,19 @@ docker compose logs -f api
 docker compose stop          # SIGTERM; API stops <30 s, workers re-queue jobs <60 s
 ```
 
-Compose is **not** the production path:
+Plain Compose is the **local lab** path:
 
 - the workers mount the host Docker socket, which gives them root-equivalent control of the host;
 - the development secrets default in when `.env` does not set them;
 - `APP_ENV=local`.
+
+For a **dedicated EC2 + Docker** production host, use the production overlay and runbook:
+
+```bash
+docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+```
+
+See [EC2_DOCKER_PRODUCTION.md](EC2_DOCKER_PRODUCTION.md). That overlay requires production secrets in `.env`, keeps the API on `127.0.0.1:8000`, and keeps the Docker socket (required for scanners on that VM). Multi-tenant Kubernetes remains the EKS/Helm path in [AWS_DEPLOYMENT_ARCHITECTURE.md](AWS_DEPLOYMENT_ARCHITECTURE.md).
 
 MongoDB is external (MongoDB Atlas); Compose runs no database server. Set
 `ATTESTRA_MONGODB_URI` in the root `.env` (Compose fails fast when it is missing). The API

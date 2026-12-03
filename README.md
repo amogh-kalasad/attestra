@@ -243,6 +243,7 @@ The image refuses to start in `APP_ENV=production` without real secrets, a repor
 | Architecture and runtime choice | [docs/AWS_DEPLOYMENT_ARCHITECTURE.md](docs/AWS_DEPLOYMENT_ARCHITECTURE.md) |
 | Account and cluster setup, secrets, Helm values | [docs/AWS_INFRASTRUCTURE_SETUP.md](docs/AWS_INFRASTRUCTURE_SETUP.md) |
 | Image, Compose and smoke test | [docs/DOCKER_PRODUCTION_GUIDE.md](docs/DOCKER_PRODUCTION_GUIDE.md) |
+| EC2 + Docker Compose production (single host) | [docs/EC2_DOCKER_PRODUCTION.md](docs/EC2_DOCKER_PRODUCTION.md) |
 | Every environment variable | [docs/ENVIRONMENT_CONFIGURATION.md](docs/ENVIRONMENT_CONFIGURATION.md) |
 | Releases, health checks, logs, troubleshooting | [docs/PRODUCTION_OPERATIONS.md](docs/PRODUCTION_OPERATIONS.md) |
 | Rollback, backups, disaster recovery | [docs/ROLLBACK_AND_RECOVERY.md](docs/ROLLBACK_AND_RECOVERY.md) |

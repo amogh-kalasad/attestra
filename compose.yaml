@@ -5,10 +5,12 @@
 # interpolation) or export it in the shell. It is mandatory: `docker compose` refuses to
 # render/start the stack when it is missing or empty. Never commit the real value.
 #   ATTESTRA_MONGODB_URI=mongodb+srv://USER:URL_ENCODED_PASSWORD@CLUSTER.mongodb.net/?retryWrites=true&w=majority
-# Start:  docker compose up -d --build
+# Start (lab):  docker compose up -d --build
+# Start (EC2 production): docker compose -f compose.yaml -f compose.prod.yaml up -d --build
 # Stop:   docker compose down          (never `down -v` unless you mean to drop ./data volumes)
 # API:    http://127.0.0.1:8000
-# Docs:   docs/DOCKER_DEPLOYMENT_GUIDE.md, docs/mongodb_migration/ATLAS_MIGRATION_RUNBOOK.md
+# Docs:   docs/DOCKER_DEPLOYMENT_GUIDE.md, docs/EC2_DOCKER_PRODUCTION.md,
+#         docs/mongodb_migration/ATLAS_MIGRATION_RUNBOOK.md
 #
 # Scanner digests (ZAP/Nuclei/testssl/Naabu): defaults match docker/scanner-digests.env.
 # Override via root `.env`. One-shot `scanner-pull` validates + pulls them on up.
