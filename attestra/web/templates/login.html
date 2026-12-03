@@ -4,41 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in &middot; Attestra</title>
-<link rel="stylesheet" href="/static/attestra.css?v=24">
+<link rel="stylesheet" href="/static/attestra.css?v=30">
 <script src="/static/attestra.js?v=24" defer></script>
 </head>
 <body class="is-auth cm-public pg-login">
+<div class="lg-lang"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><select aria-label="Language" data-native><option selected>English</option></select><svg class="lg-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></div>
 <main class="lg-page" id="main">
   <section class="lg-brand" aria-labelledby="lg-headline">
     <div class="lg-logo-row">
-      <span class="lg-logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
-      <div class="lg-wordmark"><span class="lg-name">Attestra</span><span class="lg-sub">Assess &middot; Secure &middot; Comply</span></div>
+      <span class="lg-logo lg-logo-a" aria-hidden="true"><img src="/static/login-logo-a.png" alt="" width="64" height="52"></span>
+      <div class="lg-wordmark"><span class="lg-name">Attestra<sup class="lg-tm">&trade;</sup></span><span class="lg-sub">Assess &middot; Secure &middot; Comply</span></div>
     </div>
     <h2 id="lg-headline" class="lg-headline">Advanced Security Assessment Platform</h2>
     <p class="lg-tagline">Automate. Assess. Mitigate.</p>
-    <p class="lg-desc">Run and import security scans, triage findings, map them to compliance frameworks and issue sealed, four-eyes-signed reports.</p>
+    <p class="lg-desc">Comprehensive cybersecurity assessment, risk management and compliance solution for modern enterprises.</p>
     <ul class="lg-features" role="list">
-      <li><span class="lg-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span><span>Identify and assess risks</span></li>
-      <li><span class="lg-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><span>Map findings to compliance frameworks</span></li>
-      <li><span class="lg-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v4h-4"/></svg></span><span>Track remediation and retests</span></li>
-      <li><span class="lg-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 14l2 2 4-4"/></svg></span><span>Sealed, four-eyes-signed reports</span></li>
+      <li><span class="lg-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span><span>Identify and Assess Risks</span></li>
+      <li><span class="lg-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 12l2 2 4-4"/></svg></span><span>Ensure Compliance</span></li>
+      <li><span class="lg-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></span><span>Reduce Security Exposure</span></li>
+      <li><span class="lg-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M7 11l3-3 3 2 4-4M3 13l4 4a2 2 0 0 0 3 0l1-1M21 13l-4 4a2 2 0 0 1-3 0"/></svg></span><span>Build a More Secure Future</span></li>
     </ul>
-    {% if login_frameworks %}<p class="lg-fw">Frameworks in the library: {% for f in login_frameworks[:4] %}<span class="lg-fw-i">{{ f }}</span>{% if not loop.last %}, {% endif %}{% endfor %}{% if login_frameworks|length > 4 %} and {{ login_frameworks|length - 4 }} more{% endif %}.</p>{% endif %}
-    <svg class="lg-art" viewBox="0 0 400 400" aria-hidden="true" focusable="false">
-      <path class="a-arc" d="M30 330A190 190 0 0 1 30 70"/>
-      <path class="a-arc" d="M370 70A190 190 0 0 1 370 330"/>
-      <g class="a-trace">
-        <path d="M70 140H40L24 124M70 200H18M70 255H44L28 271M95 300H60L48 312"/>
-        <path d="M330 140H360L376 124M330 200H382M330 255H356L372 271M305 300H340L352 312"/>
-      </g>
-      <g class="a-node"><circle cx="24" cy="124" r="4"/><circle cx="18" cy="200" r="4"/><circle cx="28" cy="271" r="4"/><circle cx="48" cy="312" r="4"/><circle cx="376" cy="124" r="4"/><circle cx="382" cy="200" r="4"/><circle cx="372" cy="271" r="4"/><circle cx="352" cy="312" r="4"/></g>
-      <path class="a-shield" d="M200 40L330 90V200C330 285 275 345 200 370C125 345 70 285 70 200V90Z"/>
-      <path class="a-shield-in" d="M200 72L304 110V200C304 266 262 316 200 338C138 316 96 266 96 200V110Z"/>
-      <path class="a-shackle" d="M180 192V174a20 20 0 0 1 40 0V192"/>
-      <rect class="a-lock" x="166" y="190" width="68" height="56" rx="9"/>
-      <circle class="a-key" cx="200" cy="214" r="7"/>
-      <rect class="a-key" x="197.5" y="216" width="5" height="16" rx="2"/>
-    </svg>
+    <div class="lg-trust"><p class="lg-trust-t">Trusted by leading organizations worldwide</p><div class="lg-trust-row" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 10l9-6 9 6M5 10v8M9 10v8M15 10v8M19 10v8M3 21h18"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 21V5l8-2v18M12 7l8 3v11M8 8v1M8 12v1M8 16v1M16 13v1M16 17v1M2 21h20"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 21V11l5 3V11l5 3V7l8 4v10zM2 21h20"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></div></div>
   </section>
 
   <section class="lg-panel">
@@ -52,10 +38,10 @@
 
       <form method="post" action="/login" id="login-form" class="lg-form">
         <div class="lg-field">
-          <label for="username">Username <span class="req" aria-hidden="true">*</span><span class="sr-only"> (required)</span></label>
+          <label for="username">Email Address <span class="req" aria-hidden="true">*</span><span class="sr-only"> (required)</span></label>
           <div class="lg-input">
-            <svg class="lg-in-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
-            <input class="field" id="username" name="username" type="text" required autocomplete="username" autofocus placeholder="Enter your username">
+            <svg class="lg-in-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
+            <input class="field" id="username" name="username" type="text" required autocomplete="username" autofocus placeholder="Enter your email address">
           </div>
         </div>
         <div class="lg-field">
@@ -70,29 +56,20 @@
           </div>
         </div>
         <input type="hidden" name="next" value="{{ next_url or '/' }}">
-        <p class="lg-help">Forgot your password? Ask your organisation's lead or admin for a reset link.</p>
-        <button type="submit" class="primary block lg-submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg><span>Sign in</span></button>
+        <div class="lg-row"><label class="lg-check"><input type="checkbox" name="remember" value="1"> Remember me</label><a href="#" class="lg-forgot" title="Ask your organisation's lead or admin for a reset link.">Forgot your password?</a></div>
+        <button type="submit" class="primary block lg-submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg><span>Sign In</span></button>
+        <div class="lg-or" aria-hidden="true"><span>or</span></div>
+        <button type="button" class="lg-ms" disabled title="Microsoft sign-in is coming soon"><svg viewBox="0 0 21 21" aria-hidden="true" focusable="false"><rect x="1" y="1" width="9" height="9" fill="#F25022"/><rect x="11" y="1" width="9" height="9" fill="#7FBA00"/><rect x="1" y="11" width="9" height="9" fill="#00A4EF"/><rect x="11" y="11" width="9" height="9" fill="#FFB900"/></svg><span>Sign in with Microsoft</span></button>
       </form>
 
-      {% if self_service_registration %}
-      <div class="lg-or" aria-hidden="true"><span>or</span></div>
-      <p class="lg-note">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6"/></svg>
-        <span><a href="/register">Create a customer organization account</a></span>
-      </p>
-      {% else %}
-      <p class="lg-note">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-        <span>There is no open sign-up. Ask a lead to send you an invite link.</span>
-      </p>
-      {% endif %}
-      <p class="lg-support">Need help? Contact your Attestra administrator.<br>API client? <a href="/docs">Use an API key</a></p>
+      {% if self_service_registration %}<p class="lg-support"><a href="/register">Create a customer organization account</a></p>{% endif %}
+      <p class="lg-support">Need help? <a href="/docs">Contact Support</a></p>
     </div>
   </section>
 </main>
 <footer class="lg-foot">
-  <span>&copy; {{ current_year() }} Attestra &middot; v{{ version }}</span>
-  <a href="/docs">API documentation</a>
+  <span>&copy; {{ current_year() }} Attestra. All rights reserved.</span>
+  <nav class="lg-foot-links"><a href="#">Privacy Policy</a><span>|</span><a href="#">Terms of Use</a><span>|</span><a href="/docs">Support</a></nav>
 </footer>
 </body>
 </html>

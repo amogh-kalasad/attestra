@@ -385,6 +385,8 @@ _STATIC_TYPES = {
     ".js": "application/javascript; charset=utf-8",
     ".woff2": "font/woff2",
     ".pdf": "application/pdf",
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
 }
 _STATIC_FILES = {
     "attestra.css": _STATIC_DIR / "attestra.css",
@@ -398,6 +400,9 @@ _STATIC_FILES = {
     "fonts/Manrope-VF.woff2": _STATIC_DIR / "fonts" / "Manrope-VF.woff2",
     "fonts/JetBrainsMono-VF.woff2": _STATIC_DIR / "fonts" / "JetBrainsMono-VF.woff2",
     "samples/anthive-signed-authorization.pdf": _STATIC_DIR / "samples" / "anthive-signed-authorization.pdf",
+    # Login page artwork and logo (2026-12-03)
+    "login-shield-blue.jpg": _STATIC_DIR / "login-shield-blue.jpg",
+    "login-logo-a.png": _STATIC_DIR / "login-logo-a.png",
 }
 # APP-004: only advertise the demo authorization PDF when it is actually shipped.
 templates.env.globals["sample_authorization_available"] = lambda: _STATIC_FILES[
