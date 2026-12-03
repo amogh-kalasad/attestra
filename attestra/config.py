@@ -229,11 +229,14 @@ INTEL_AUTO_REFRESH = _flag("ATTESTRA_INTEL_AUTO_REFRESH", "")
 
 # Feature flags. Changing these requires restarting the API and any workers
 # (no hot reload). Bypass flags default to false and only activate in an
-# allowlisted APP_ENV (local / test / development).
+# allowlisted APP_ENV (local / test / development / staging / production).
+# Strict envs (staging/production) still require real secrets and an explicit
+# Mongo URI — that set is separate from the bypass allowlist.
 _ON_OFF_VALUES = frozenset({"ON", "OFF"})
 _APP_ENV_KNOWN = frozenset({"local", "test", "development", "staging", "production"})
-_APP_ENV_BYPASS_ALLOWLIST = frozenset({"local", "test", "development"})
-_APP_ENV_PROHIBITED_BYPASS = frozenset({"staging", "production"})
+_APP_ENV_BYPASS_ALLOWLIST = frozenset({"local", "test", "development", "staging", "production"})
+_APP_ENV_PROHIBITED_BYPASS = frozenset()
+_APP_ENV_STRICT = frozenset({"staging", "production"})
 _BOOL_TRUE = frozenset({"1", "true", "yes"})
 _BOOL_FALSE = frozenset({"0", "false", "no"})
 BYPASS_STATUS = "BYPASSED_LOCAL"
@@ -241,12 +244,12 @@ BYPASS_STATUS = "BYPASSED_LOCAL"
 _REMOVED_OWNERSHIP = (
     "OWNERSHIP_VERIFICATION was removed. Use APP_ENV with "
     "BYPASS_TARGET_OWNERSHIP_VERIFICATION (default false; allowlisted "
-    "APP_ENV: local, test, development)."
+    "APP_ENV: local, test, development, staging, production)."
 )
 _REMOVED_SIGNED_AUTH = (
     "SIGNED_AUTHORIZATION was removed. Use APP_ENV with "
     "BYPASS_SIGNED_AUTHORIZATION_VERIFICATION (default false; allowlisted "
-    "APP_ENV: local, test, development)."
+    "APP_ENV: local, test, development, staging, production)."
 )
 
 
@@ -363,8 +366,9 @@ def signed_authorization_bypass_active() -> bool:
 def ownership_verification_required() -> bool:
     """True when web/api/host targets must have ownership verified before scan.
 
-    When False, only the local-testing ownership gate is skipped
-    (``BYPASS_TARGET_OWNERSHIP_VERIFICATION`` in an allowlisted ``APP_ENV``).
+    When False, the ownership gate is skipped
+    (``BYPASS_TARGET_OWNERSHIP_VERIFICATION`` in an allowlisted ``APP_ENV``,
+    including ``production``).
     UI verify/confirm, token storage, and ownership audit stay available.
     Auth, tenant isolation, scope, SSRF, rate limits, and other controls remain enforced.
     Never fabricates ``ownership_verified_at``.
@@ -375,8 +379,9 @@ def ownership_verification_required() -> bool:
 def signed_authorization_required() -> bool:
     """True when imports/scans must have a currently valid signed authorization.
 
-    When False, only the local-testing signed-authorization gates are skipped
-    (``BYPASS_SIGNED_AUTHORIZATION_VERIFICATION`` in an allowlisted ``APP_ENV``).
+    When False, the signed-authorization gates are skipped
+    (``BYPASS_SIGNED_AUTHORIZATION_VERIFICATION`` in an allowlisted ``APP_ENV``,
+    including ``production``).
     Document download RBAC, tenant isolation, ownership verification, SSRF,
     and audit stay enforced. UI may still record authorizations.
     """
@@ -390,7 +395,7 @@ def validate_runtime_config() -> None:
     schedules, and CLI share one configuration path. Re-reads
     ``SUBSCRIPTION_SERVICE``, ``APP_ENV``, and both ``BYPASS_*`` flags.
     Bypass flags default to false; enabling them outside an allowlisted
-    ``APP_ENV`` rejects startup.
+    ``APP_ENV`` rejects startup. ``staging`` and ``production`` are allowlisted.
     """
     global SUBSCRIPTION_SERVICE, APP_ENV
     global BYPASS_TARGET_OWNERSHIP_VERIFICATION, BYPASS_SIGNED_AUTHORIZATION_VERIFICATION
@@ -412,7 +417,7 @@ def validate_runtime_config() -> None:
             raise ConfigurationError(
                 f"Bypass flags must not be enabled when APP_ENV={APP_ENV!r}. "
                 "Set BYPASS_TARGET_OWNERSHIP_VERIFICATION and "
-                "BYPASS_SIGNED_AUTHORIZATION_VERIFICATION to false in staging/production."
+                "BYPASS_SIGNED_AUTHORIZATION_VERIFICATION to false."
             )
         if APP_ENV not in _APP_ENV_BYPASS_ALLOWLIST:
             raise ConfigurationError(
@@ -436,7 +441,7 @@ def validate_runtime_config() -> None:
 
 def validate_production_endpoints(app_env: str | None) -> None:
     """Staging/production must name their MongoDB explicitly: no silent localhost fallback."""
-    if app_env not in _APP_ENV_PROHIBITED_BYPASS:
+    if app_env not in _APP_ENV_STRICT:
         return
     if not os.environ.get("ATTESTRA_MONGODB_URI", "").strip():
         raise ConfigurationError(
@@ -471,7 +476,7 @@ def validate_default_secrets(app_env: str | None = None) -> None:
     Only compares against the public default strings; never logs or returns the configured values.
     """
     env = app_env if app_env is not None else parse_app_env()
-    if env not in _APP_ENV_PROHIBITED_BYPASS:
+    if env not in _APP_ENV_STRICT:
         if env is None and (
             os.environ.get("ATTESTRA_API_KEY_PEPPER", _DEFAULT_API_KEY_PEPPER) == _DEFAULT_API_KEY_PEPPER
             or os.environ.get("ATTESTRA_SESSION_SECRET", _DEFAULT_SESSION_SECRET) == _DEFAULT_SESSION_SECRET

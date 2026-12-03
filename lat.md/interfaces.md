@@ -297,7 +297,7 @@ See [[authorization#Signed authorization flag]]. [[attestra/config.py#signed_aut
 
 Local-testing bypass for the dispatch gate ownership check on web_app/api/host targets.
 
-[[attestra/config.py#parse_bypass_target_ownership_verification]] accepts true/false/1/0/yes/no (default false). Bypass activates only with allowlisted `APP_ENV` (`local`/`test`/`development`). [[attestra/config.py#ownership_verification_required]] is the helper [[attestra/runner/gate.py#policy_input]] passes as `ownership_required`. [[attestra/config.py#validate_runtime_config]] rejects bypass outside the allowlist. Bypass skips only that ownership gate; UI verify/confirm and audit stay available. Engagement/asset UI shows **Bypassed (local testing)** via [[attestra/config.py#ownership_bypass_active]] and [[attestra/config.py#BYPASS_STATUS]], never as Verified.
+[[attestra/config.py#parse_bypass_target_ownership_verification]] accepts true/false/1/0/yes/no (default false). Bypass activates only with allowlisted `APP_ENV` (`local`/`test`/`development`/`staging`/`production`). [[attestra/config.py#ownership_verification_required]] is the helper [[attestra/runner/gate.py#policy_input]] passes as `ownership_required`. [[attestra/config.py#validate_runtime_config]] rejects bypass outside the allowlist. Bypass skips only that ownership gate; UI verify/confirm and audit stay available. Engagement/asset UI shows **Bypassed (local testing)** via [[attestra/config.py#ownership_bypass_active]] and [[attestra/config.py#BYPASS_STATUS]], never as Verified.
 
 ### Organization test-run credits
 

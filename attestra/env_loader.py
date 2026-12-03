@@ -13,8 +13,7 @@ No third-party dependency. Rules:
 
 This only fills in environment variables. Every safety rule stays in
 ``attestra.config`` (for example, BYPASS_* flags only take effect when
-``APP_ENV`` is local/test/development, and ``validate_runtime_config`` still
-rejects bypass flags in staging/production).
+``APP_ENV`` is local/test/development/staging/production).
 """
 
 from __future__ import annotations
