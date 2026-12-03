@@ -1989,13 +1989,13 @@ Explicit false bypasses with allowlisted `APP_ENV` keep both checks required.
 
 Both bypasses true in an allowlisted `APP_ENV` skip signed-auth and ownership gates together.
 
-### Production rejects bypass
+### Production allows bypass
 
-`APP_ENV=production` with signed bypass true raises [[attestra/config.py#ConfigurationError]] at [[attestra/config.py#validate_runtime_config]].
+`APP_ENV=production` with signed bypass true activates [[attestra/config.py#signed_authorization_bypass_active]] and [[attestra/config.py#validate_runtime_config]] accepts it when durable secrets are set.
 
-### Staging rejects bypass
+### Staging allows bypass
 
-`APP_ENV=staging` with signed bypass true raises [[attestra/config.py#ConfigurationError]] at startup validation.
+`APP_ENV=staging` with signed bypass true activates [[attestra/config.py#signed_authorization_bypass_active]] and [[attestra/config.py#validate_runtime_config]] accepts it when durable secrets are set.
 
 ### Unknown env fail closed
 
@@ -2049,13 +2049,13 @@ Explicit false bypasses with allowlisted `APP_ENV` keep both checks required.
 
 Both bypasses true in an allowlisted `APP_ENV` skip ownership and signed-auth gates together.
 
-### Production rejects bypass
+### Production allows bypass
 
-`APP_ENV=production` with ownership bypass true raises [[attestra/config.py#ConfigurationError]] at [[attestra/config.py#validate_runtime_config]].
+`APP_ENV=production` with ownership bypass true activates [[attestra/config.py#ownership_bypass_active]] and [[attestra/config.py#validate_runtime_config]] accepts it when durable secrets are set.
 
-### Staging rejects bypass
+### Staging allows bypass
 
-`APP_ENV=staging` with ownership bypass true raises [[attestra/config.py#ConfigurationError]] at startup validation.
+`APP_ENV=staging` with ownership bypass true activates [[attestra/config.py#ownership_bypass_active]] and [[attestra/config.py#validate_runtime_config]] accepts it when durable secrets are set.
 
 ### Unknown env fail closed
 

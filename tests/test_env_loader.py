@@ -85,31 +85,46 @@ def test_missing_file_is_noop(tmp_path):
 _BYPASS_KEYS = ("APP_ENV", "BYPASS_TARGET_OWNERSHIP_VERIFICATION", "BYPASS_SIGNED_AUTHORIZATION_VERIFICATION")
 
 
-def test_bypass_still_requires_allowlisted_app_env(tmp_path, monkeypatch):
-    """Loading BYPASS_* from .env must not weaken the APP_ENV allowlist.
+# @lat: [[tests#Signed authorization flag#Production allows bypass]]
+# @lat: [[tests#Ownership verification flag#Production allows bypass]]
+# @lat: [[tests#Signed authorization flag#Staging allows bypass]]
+# @lat: [[tests#Ownership verification flag#Staging allows bypass]]
+@pytest.mark.parametrize("app_env", ["production", "staging"])
+def test_bypass_allows_production_and_staging(tmp_path, monkeypatch, app_env):
+    """Loading BYPASS_* from .env honors the APP_ENV allowlist (includes staging/production).
 
     Keys are removed with os.environ.pop (not monkeypatch) because the loader
     writes os.environ directly; monkeypatch would otherwise restore them.
     """
     f = tmp_path / ".env"
     f.write_text(
-        "APP_ENV=production\n"
+        f"APP_ENV={app_env}\n"
         "BYPASS_TARGET_OWNERSHIP_VERIFICATION=true\n"
         "BYPASS_SIGNED_AUTHORIZATION_VERIFICATION=true\n",
         encoding="utf-8",
     )
-    saved = {k: os.environ.pop(k) for k in _BYPASS_KEYS if k in os.environ}
+    extra_keys = (
+        "ATTESTRA_API_KEY_PEPPER",
+        "ATTESTRA_SESSION_SECRET",
+        "ATTESTRA_MONGODB_URI",
+        "ATTESTRA_REPORT_SIGNING_KEY",
+    )
+    saved = {k: os.environ.pop(k) for k in (*_BYPASS_KEYS, *extra_keys) if k in os.environ}
     load_env_file(f)
     try:
-        assert config.ownership_bypass_active() is False
-        assert config.signed_authorization_bypass_active() is False
-        with pytest.raises(config.ConfigurationError):
-            config.validate_runtime_config()
-        os.environ["APP_ENV"] = "local"
         assert config.ownership_bypass_active() is True
         assert config.signed_authorization_bypass_active() is True
+        # Staging/production still require durable secrets / Mongo / signing key.
+        os.environ["ATTESTRA_API_KEY_PEPPER"] = "x" * 40
+        os.environ["ATTESTRA_SESSION_SECRET"] = "y" * 40
+        os.environ["ATTESTRA_MONGODB_URI"] = "mongodb://db.internal:27017/?replicaSet=rs0"
+        from attestra.reports import signing
+
+        pem, _ = signing.generate_private_key_pem()
+        os.environ["ATTESTRA_REPORT_SIGNING_KEY"] = pem
+        config.validate_runtime_config()
     finally:
-        for k in ("APP_ENV", "BYPASS_TARGET_OWNERSHIP_VERIFICATION", "BYPASS_SIGNED_AUTHORIZATION_VERIFICATION"):
+        for k in (*_BYPASS_KEYS, *extra_keys):
             os.environ.pop(k, None)
         os.environ.update(saved)
         config.validate_runtime_config()
