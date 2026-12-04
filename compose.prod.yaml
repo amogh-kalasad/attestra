@@ -14,9 +14,11 @@
 #   EC2 prod:     /opt/attestra/data  (required below for migrate/api/workers)
 #
 # This overlay:
-# - fails compose render if APP_ENV, report signing key, or host data path are missing
+# - fails compose render if APP_ENV, report signing key, host data path, or
+#   ATTESTRA_DOCKER_SOCK_GID (host docker.sock GID) are missing
 # - keeps API on 127.0.0.1:8000 (put nginx/ALB in front)
 # - keeps worker Docker socket mounts from compose.yaml (required for scanners on EC2)
+# - requires ATTESTRA_DOCKER_SOCK_GID on workers (replaces base group_add default 0)
 # - hardens the API filesystem (read-only root + tmpfs /tmp)
 #
 # Do not use this overlay for the local Windows/macOS lab; keep plain `compose.yaml` there.
@@ -61,6 +63,9 @@ services:
     # Keep base ports: 127.0.0.1:8000:8000 — do not publish 8000 publicly.
 
   worker:
+    # Replaces compose.yaml group_add default 0 — EC2 sockets are usually root:docker.
+    group_add:
+      - "${ATTESTRA_DOCKER_SOCK_GID:?ATTESTRA_DOCKER_SOCK_GID must be the host docker.sock GID (stat -c %g /var/run/docker.sock)}"
     environment:
       APP_ENV: ${APP_ENV:?APP_ENV must be set (use production)}
       ATTESTRA_REPORT_SIGNING_KEY: ${ATTESTRA_REPORT_SIGNING_KEY:?ATTESTRA_REPORT_SIGNING_KEY is required}
@@ -75,9 +80,11 @@ services:
       ATTESTRA_S3_OBJECT_LOCK: ${ATTESTRA_S3_OBJECT_LOCK:-0}
       ATTESTRA_LOG_JSON: ${ATTESTRA_LOG_JSON:-1}
       ATTESTRA_LOG_LEVEL: ${ATTESTRA_LOG_LEVEL:-INFO}
-    # Docker socket remains from compose.yaml — required for ZAP/Nuclei/testssl/Naabu on EC2.
+    # Docker socket volume remains from compose.yaml — required for ZAP/Nuclei/testssl/Naabu on EC2.
 
   worker-2:
+    group_add:
+      - "${ATTESTRA_DOCKER_SOCK_GID:?ATTESTRA_DOCKER_SOCK_GID must be the host docker.sock GID (stat -c %g /var/run/docker.sock)}"
     environment:
       APP_ENV: ${APP_ENV:?APP_ENV must be set (use production)}
       ATTESTRA_REPORT_SIGNING_KEY: ${ATTESTRA_REPORT_SIGNING_KEY:?ATTESTRA_REPORT_SIGNING_KEY is required}
