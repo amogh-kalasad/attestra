@@ -186,17 +186,14 @@ def _read_bytes(path_str: str) -> bytes | None:
         return None
     try:
         p = Path(path_str)
-        if p.is_file():
-            data = p.read_bytes()
-            # GridFS sidecar: tiny file holding ``mongo://<key>``; follow it (lazy import: cycle).
-            if data.startswith(b"mongo://") and len(data) < 1024 and b"\n" not in data.strip():
-                from attestra.storage.mongo import MongoStorage
+        if not p.is_file():
+            return None
+        # Follow mongo:// / s3:// / local:// sidecars (lazy import: cycle with services).
+        from attestra.services import read_stored_bytes
 
-                return MongoStorage().get(data.decode("utf-8").strip())
-            return data
-    except Exception:  # unreadable file or unreachable/missing GridFS record: treat as no data
+        return read_stored_bytes(p)
+    except Exception:  # unreadable file or missing storage object: treat as no data
         return None
-    return None
 
 
 def end_date_from_testssl_raw(raw: bytes) -> date | None:

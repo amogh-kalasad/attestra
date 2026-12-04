@@ -23,7 +23,7 @@ from attestra.persistence.mongo.repositories.identity import (
 )
 from attestra.persistence.mongo.repositories.ops import AuditRepository
 from attestra.persistence.mongo.serialization import ensure_utc, utcnow
-from attestra.persistence.mongo.tenant import TenantIds
+from attestra.persistence.mongo.tenant import SYSTEM_SCOPE, TenantIds
 from attestra.users.service import (
     _EMAIL,
     _USERNAME,
@@ -41,17 +41,21 @@ from attestra.users.service import (
 
 
 def _audit(db, actor, action, entity, entity_id, **details) -> None:
-    AuditRepository(db).record(actor, action, entity, entity_id, **details)
+    # Platform audit append: explicit SYSTEM_SCOPE (K-01 / TENANT_STRICT).
+    AuditRepository(db, tenant_ids=SYSTEM_SCOPE).record(actor, action, entity, entity_id, **details)
 
 
 def allowed_tenants(db, principal) -> TenantIds:
     from attestra.persistence.mongo.service_bridge import tenant_ids_for_principal
 
-    return tenant_ids_for_principal(SimpleNamespace(db=db), principal)
+    got = tenant_ids_for_principal(SimpleNamespace(db=db), principal)
+    # Admins / unrestricted staff: map None → SYSTEM_SCOPE so TENANT_STRICT stays open.
+    return SYSTEM_SCOPE if got is None else got
 
 
 def _users(db, principal=None) -> UserAdminRepository:
-    return UserAdminRepository(db, tenant_ids=allowed_tenants(db, principal) if principal is not None else None)
+    scope = allowed_tenants(db, principal) if principal is not None else SYSTEM_SCOPE
+    return UserAdminRepository(db, tenant_ids=scope)
 
 
 def _get_user(db, principal, user_id: int) -> dict:
@@ -159,7 +163,7 @@ def create_reset(db, principal, user_id: int) -> tuple[dict, str]:
         raise UserAdminError("SSO users reset their password in the identity provider")
     if not user.get("active"):
         raise UserAdminError("enable the user before resetting the password")
-    invites = InviteRepository(db)
+    invites = InviteRepository(db, tenant_ids=allowed_tenants(db, principal))
     invites.revoke_open_for_user(user["id"], purpose="reset")
     raw = secrets.token_urlsafe(32)
     inv = invites.create(purpose="reset", email="", role=user["role"], tenant_id=user.get("tenant_id"),
@@ -182,7 +186,7 @@ def revoke_invite(db, principal, invite_id: int) -> None:
 
 
 def _valid(db, raw: str, purpose: str) -> dict:
-    inv = InviteRepository(db).get_by_token_hash(hash_token(raw or ""))
+    inv = InviteRepository(db, tenant_ids=SYSTEM_SCOPE).get_by_token_hash(hash_token(raw or ""))
     if inv is None or inv["purpose"] != purpose:
         raise UserAdminError("link is invalid")
     if inv.get("used_at") is not None:
@@ -205,11 +209,11 @@ def accept_invite(db, raw: str, *, username: str, password: str, display_name: s
     username = (username or "").strip().lower()
     if not _USERNAME.match(username):
         raise UserAdminError("username must be 3-100 characters: letters, digits, . _ @ -")
-    users = UserAdminRepository(db)
+    users = UserAdminRepository(db, tenant_ids=SYSTEM_SCOPE)
     if users.find_by_username(username):
         raise UserAdminError("username is taken")
     validate_password(password, username)
-    invites = InviteRepository(db)
+    invites = InviteRepository(db, tenant_ids=SYSTEM_SCOPE)
     if not invites.consume(inv["id"]):  # claim first: single use under concurrency
         raise UserAdminError("link has already been used")
     from pymongo.errors import DuplicateKeyError
@@ -223,7 +227,7 @@ def accept_invite(db, raw: str, *, username: str, password: str, display_name: s
         raise UserAdminError("username is taken") from None
     db[C.USER_INVITES].update_one({"_id": inv["id"]}, {"$set": {"user_id": user["id"]}})
     if inv.get("tenant_id") is not None and inv["role"] not in ("client_viewer", "auditor"):
-        MembershipRepository(db).ensure(user["id"], int(inv["tenant_id"]), inv["role"])
+        MembershipRepository(db, tenant_ids=SYSTEM_SCOPE).ensure(user["id"], int(inv["tenant_id"]), inv["role"])
     _audit(db, username, "user.invite_accept", "user", user["id"], invite_id=inv["id"], role=inv["role"],
            tenant_id=inv.get("tenant_id"), engagement_id=inv.get("engagement_id"))
     return user
@@ -231,12 +235,12 @@ def accept_invite(db, raw: str, *, username: str, password: str, display_name: s
 
 def complete_reset(db, raw: str, *, password: str) -> dict:
     inv = _valid(db, raw, "reset")
-    users = UserAdminRepository(db)
+    users = UserAdminRepository(db, tenant_ids=SYSTEM_SCOPE)
     user = users.get_visible(int(inv["user_id"])) if inv.get("user_id") else None
     if user is None or not user.get("active"):
         raise UserAdminError("link is invalid")
     validate_password(password, user["username"])
-    if not InviteRepository(db).consume(inv["id"]):
+    if not InviteRepository(db, tenant_ids=SYSTEM_SCOPE).consume(inv["id"]):
         raise UserAdminError("link has already been used")
     user = users.update_fields(user["id"], password_hash=hash_password(password))
     _audit(db, user["username"], "user.password_reset", "user", user["id"], invite_id=inv["id"])
@@ -245,7 +249,7 @@ def complete_reset(db, raw: str, *, password: str) -> dict:
 
 def set_password(db, username: str, password: str, *, actor: str) -> dict:
     """Operator path (CLI)."""
-    users = UserAdminRepository(db)
+    users = UserAdminRepository(db, tenant_ids=SYSTEM_SCOPE)
     user = users.find_by_username(username)
     if user is None:
         raise LookupError(f"user {(username or '').strip()!r} not found")
@@ -253,7 +257,7 @@ def set_password(db, username: str, password: str, *, actor: str) -> dict:
         raise UserAdminError("SSO users reset their password in the identity provider")
     validate_password(password, user["username"])
     user = users.update_fields(user["id"], password_hash=hash_password(password))
-    InviteRepository(db).revoke_open_for_user(user["id"], purpose="reset")
+    InviteRepository(db, tenant_ids=SYSTEM_SCOPE).revoke_open_for_user(user["id"], purpose="reset")
     _audit(db, actor, "user.password_set", "user", user["id"], via="cli")
     return user
 
@@ -289,13 +293,13 @@ def set_active(db, principal, user_id: int, active: bool) -> dict:
         raise UserAdminError("cannot disable the last admin")
     user = users.update_fields(user["id"], active=bool(active))
     if not active:
-        InviteRepository(db).revoke_open_for_user(user["id"])
+        InviteRepository(db, tenant_ids=SYSTEM_SCOPE).revoke_open_for_user(user["id"])
     _audit(db, principal.actor, "user.enable" if active else "user.disable", "user", user["id"])
     return user
 
 
 def disable_by_username(db, principal, username: str) -> dict:
-    user = UserAdminRepository(db).find_by_username(username)
+    user = UserAdminRepository(db, tenant_ids=SYSTEM_SCOPE).find_by_username(username)
     if user is None:
         raise LookupError(f"user {(username or '').strip()!r} not found")
     return set_active(db, principal, user["id"], False)
@@ -330,7 +334,7 @@ def create_user(db, *, username: str, role: str, password: str, display_name: st
         raise ValueError("username required")
     if role not in ROLES:
         raise ValueError(f"role must be one of {ROLES}")
-    users = UserAdminRepository(db)
+    users = UserAdminRepository(db, tenant_ids=SYSTEM_SCOPE)
     if users.find_by_username(username):
         raise ValueError(f"user {username!r} already exists")
     return users.create(username, password_hash=hash_password(password), role=role,
@@ -339,17 +343,17 @@ def create_user(db, *, username: str, role: str, password: str, display_name: st
 
 def create_api_key(db, user: dict) -> tuple[dict, str]:
     raw = generate_api_key()
-    row = ApiKeyAdminRepository(db).create(int(user["id"]), hash_api_key(raw), raw[:8])
+    row = ApiKeyAdminRepository(db, tenant_ids=SYSTEM_SCOPE).create(int(user["id"]), hash_api_key(raw), raw[:8])
     row.pop("key_hash", None)
     return row, raw
 
 
 def list_api_keys(db, *, username: str | None = None) -> list[dict[str, Any]]:
-    return ApiKeyAdminRepository(db).list_public(username=username)
+    return ApiKeyAdminRepository(db, tenant_ids=SYSTEM_SCOPE).list_public(username=username)
 
 
 def revoke_api_key(db, key_id: int, *, actor: str = "cli") -> dict:
-    repo = ApiKeyAdminRepository(db)
+    repo = ApiKeyAdminRepository(db, tenant_ids=SYSTEM_SCOPE)
     existing = db[C.API_KEYS].find_one({"_id": int(key_id)})
     if not existing:
         raise LookupError(f"api key {key_id} not found")
@@ -363,7 +367,7 @@ def revoke_api_key(db, key_id: int, *, actor: str = "cli") -> dict:
 def authenticate_api_key(db, raw_key: str) -> Principal | None:
     if not raw_key or not raw_key.strip():
         return None
-    repo = ApiKeyAdminRepository(db)
+    repo = ApiKeyAdminRepository(db, tenant_ids=SYSTEM_SCOPE)
     row = repo.get_by_hash(hash_api_key(raw_key.strip()))
     if row is None or row.get("revoked_at") is not None:
         return None
@@ -375,7 +379,7 @@ def authenticate_api_key(db, raw_key: str) -> Principal | None:
 
 
 def authenticate_password(db, username: str, password: str) -> Principal | None:
-    users = UserAdminRepository(db)
+    users = UserAdminRepository(db, tenant_ids=SYSTEM_SCOPE)
     user = db[C.USERS].find_one({"username": (username or "").strip().lower()})
     if user is None or not user.get("active"):
         return None

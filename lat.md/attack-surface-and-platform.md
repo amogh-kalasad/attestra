@@ -8,7 +8,9 @@ Strict tenant mode makes a repository built without an explicit tenant scope fai
 
 [[attestra/persistence/mongo/tenant.py#effective_scope]] resolves the scope a repository receives. `SYSTEM_SCOPE` is an explicit "all tenants" sentinel for system jobs and platform admins; plain `None` keeps the legacy unscoped behaviour while `TENANT_STRICT` is off, and becomes an empty scope plus a warning when it is on. [[attestra/persistence/mongo/repositories/base.py]] applies it in the constructor, so every repository inherits the rule. The sentinel is an empty frozenset subclass, so code that treats it as a plain set still matches nothing.
 
-Call sites that pass `None` today (`services.tenant_ids_for`, the membership bridge, admin principals) must move to `SYSTEM_SCOPE` before the flag is flipped (see `attestra_plan/WIRING_WP4.md`).
+Platform and worker helpers pass `SYSTEM_SCOPE` (or an explicit tenant frozenset) instead of bare `None`. [[attestra/persistence/mongo/adapters.py]] scopes credit helpers to `frozenset({tenant_id})` and job/audit helpers to `SYSTEM_SCOPE`. [[attestra/users/mongo_service.py]] and login/OIDC paths use `SYSTEM_SCOPE` for username lookup and password auth. [[attestra/web/data_access.py#session]] maps unrestricted principals to `SYSTEM_SCOPE` (via `principal=` or `bind_principal`), and [[attestra/db.py#tenant_scope]] preserves the sentinel so it is not collapsed to an empty set. UI home credits catch ledger failures so a credit miss does not 500 the page.
+
+Webhook emit/deliver/dispatch use an explicit tenant frozenset or `SYSTEM_SCOPE` ([[attestra/webhooks/mongo_service.py#emit]], [[attestra/webhooks/mongo_service.py#dispatch_due]]); webhook API routes map unrestricted `tenant_ids_for` → `SYSTEM_SCOPE` ([[attestra/webhooks/routes.py#_call]]). [[attestra/subscriptions/repository.py#CheckoutSessionRepository]] forces `SYSTEM_SCOPE` like other billing ledger repos. [[attestra/web/data_access.py#tenants_for_principal]] and credits renewal/header helpers include membership tenants, not only the home `tenant_id`.
 
 ## Tenant isolation and action matrix tests
 

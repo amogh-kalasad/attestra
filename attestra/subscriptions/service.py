@@ -333,7 +333,7 @@ def start_checkout(tenant_id: int, *, plan_id: str, interval: str, actor: str, d
         raise SubscriptionError("your organization has an administrator-granted subscription; contact support to change it")
     prov = billing.provider()
     now = utcnow()
-    sessions = CheckoutSessionRepository(db, tenant_ids=SYSTEM_SCOPE)
+    sessions = CheckoutSessionRepository(db)
     for open_s in sessions.open_for(tenant_id, now=now):
         if open_s.get("plan_id") == plan["plan_id"] and open_s.get("plan_version") == plan["version"] \
                 and open_s.get("interval") == interval and open_s.get("url"):
@@ -373,7 +373,7 @@ def confirm_checkout_return(tenant_id: int, session_id: str, *, db=None) -> dict
         prov = billing.provider()
     except billing.NotConfigured:
         return {"state": "unknown"}
-    sessions = CheckoutSessionRepository(db, tenant_ids=SYSTEM_SCOPE)
+    sessions = CheckoutSessionRepository(db)
     row = sessions.by_session(prov.name, session_id) if session_id else None
     if row is None or int(row["tenant_id"]) != int(tenant_id):
         return {"state": "unknown"}

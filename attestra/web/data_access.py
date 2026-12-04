@@ -6,16 +6,23 @@ can be switched here in one place.
 
 Backend: MongoDB only. ``session()`` yields ``db.session()`` (a ``MongoSession``) for the
 domain services; identity/settings data and audit events are read from Mongo directly.
+
+When ``principal`` is passed (or set via :func:`bind_principal`), unrestricted operators
+open the unit of work under ``SYSTEM_SCOPE`` so ``ATTESTRA_TENANT_STRICT=1`` does not deny
+platform reads/writes that already passed RBAC.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from types import SimpleNamespace
 from typing import Any
 
 from attestra import db
+
+_bound_principal: ContextVar[Any] = ContextVar("attestra_web_principal", default=None)
 
 
 def _mdb():
@@ -49,12 +56,39 @@ def _find(collection: str, query: dict, *, sort: list | None = None, limit: int 
     return [_row(d) for d in cur]
 
 
+def bind_principal(principal: Any) -> None:
+    """Remember the request principal so bare ``session()`` calls inherit tenant scope."""
+    _bound_principal.set(principal)
+
+
+def _scope_for(principal: Any):
+    """Tenant frozenset, ``SYSTEM_SCOPE`` for unrestricted, or None when no principal."""
+    if principal is None:
+        return None
+    from attestra import services
+    from attestra.persistence.mongo.tenant import SYSTEM_SCOPE
+
+    allowed = services.tenant_ids_for(None, principal)
+    return SYSTEM_SCOPE if allowed is None else frozenset(int(t) for t in allowed)
+
+
 # ------------------------------------------------------------------ unit of work
 @contextmanager
-def session() -> Iterator[Any]:
-    """Unit of work for one request: ``db.session()`` (``MongoSession``)."""
-    with db.session() as s:
-        yield s
+def session(principal: Any | None = None) -> Iterator[Any]:
+    """Unit of work for one request: ``db.session()`` (``MongoSession``).
+
+    Pass ``principal`` (or call :func:`bind_principal` first) so unrestricted admins
+    get ``SYSTEM_SCOPE`` under ``ATTESTRA_TENANT_STRICT=1``.
+    """
+    who = principal if principal is not None else _bound_principal.get()
+    scope = _scope_for(who)
+    if scope is None:
+        with db.session() as s:
+            yield s
+        return
+    with db.tenant_scope(scope):
+        with db.session() as s:
+            yield s
 
 
 def commit(s) -> None:
@@ -99,14 +133,18 @@ def authenticate_password(s, username: str, password: str):
 
 
 def tenants_for_principal(s, principal) -> list:
-    """Admin: all tenants by name. Others: their home tenant only."""
+    """Tenants the principal may see: admin/unrestricted → all; else home + memberships."""
+    from attestra import services
     from attestra.persistence.mongo import collections as C
 
     if principal.role == "admin":
         return _find(C.TENANTS, {}, sort=[("name", 1)])
-    if principal.tenant_id:
-        return _find(C.TENANTS, {"_id": int(principal.tenant_id)})
-    return []
+    allowed = services.tenant_ids_for(s, principal)
+    if allowed is None:
+        return _find(C.TENANTS, {}, sort=[("name", 1)])
+    if not allowed:
+        return []
+    return _find(C.TENANTS, {"_id": {"$in": sorted(int(t) for t in allowed)}}, sort=[("name", 1)])
 
 
 # ------------------------------------------------------------------ engagements / single rows (services getters)
@@ -173,14 +211,14 @@ def scoped_report(s, rid: int, principal):
 
 # ------------------------------------------------------------------ evidence bytes
 def evidence_bytes(path, tenant_id: int) -> bytes:
-    """Tenant-checked evidence bytes (local file or ``mongo://`` GridFS sidecar); LookupError."""
+    """Tenant-checked evidence bytes (local file or ``mongo://`` / ``s3://`` sidecar); LookupError."""
     from attestra import services
 
     return services.read_evidence_bytes(path, int(tenant_id))
 
 
 def stored_bytes(path) -> bytes:
-    """Bytes behind a stored path, following ``mongo://`` sidecars (no tenant check)."""
+    """Bytes behind a stored path, following ``mongo://`` / ``s3://`` sidecars (no tenant check)."""
     from attestra import services
 
     return services.read_stored_bytes(path)

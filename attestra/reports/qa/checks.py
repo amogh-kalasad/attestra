@@ -419,8 +419,9 @@ def check_evidence_availability(ctx: QaContext) -> None:
 
 
 def check_evidence_integrity(ctx: QaContext) -> None:
-    """When sha256 is set and path is readable, file bytes must match (skip mongo://)."""
+    """When sha256 is set and path is readable, resolved bytes must match (follows storage sidecars)."""
     from attestra import services
+    from attestra.storage.resolve import parse_sidecar_uri
 
     seen: set[int] = set()
     for f in ctx.reportable:
@@ -435,7 +436,8 @@ def check_evidence_integrity(ctx: QaContext) -> None:
                 continue
             path_raw = getattr(ev, "path", None) or ""
             path_s = str(path_raw)
-            if path_s.startswith("mongo://"):
+            # Bare URI in the path column (legacy) — skip; rows use filesystem sidecars.
+            if path_s.startswith(("mongo://", "s3://", "local://")):
                 continue
             path = Path(path_s)
             if not path_s or not path.exists():
@@ -447,7 +449,8 @@ def check_evidence_integrity(ctx: QaContext) -> None:
                     data = services.read_stored_bytes(path)
                 except (OSError, LookupError, ValueError):
                     continue
-            if isinstance(data, (bytes, bytearray)) and data.startswith(b"mongo://"):
+            # Unresolved sidecar text would fail the hash check; skip instead of false critical.
+            if parse_sidecar_uri(data if isinstance(data, (bytes, bytearray)) else b""):
                 continue
             actual = hashlib.sha256(data).hexdigest()
             if actual != expected:
@@ -699,7 +702,7 @@ def check_missing_screenshots(ctx: QaContext) -> None:
                 )
             elif kind == "screenshot" and capture == "success":
                 path_s = str(getattr(ev, "path", "") or "")
-                if path_s and not path_s.startswith("mongo://") and not Path(path_s).is_file():
+                if path_s and not path_s.startswith(("mongo://", "s3://", "local://")) and not Path(path_s).is_file():
                     ctx.add(
                         "screenshot_not_embedded",
                         "info",

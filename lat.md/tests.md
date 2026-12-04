@@ -4784,6 +4784,10 @@ Five failed sign-ins for one username block further attempts, even with the righ
 
 Cookies are `Secure`, `HttpOnly` and time-limited over HTTPS, HSTS is sent, and after logout a copied session cookie is rejected.
 
+### Access and refresh cookies
+
+Portal login sets a short-lived access cookie and a rotating refresh cookie; refresh reuse revokes the family, expired access renews via refresh, and logout invalidates both (`tests/auth/test_session_refresh.py`).
+
 ### Oversized bodies are rejected early
 
 Requests above `ATTESTRA_MAX_REQUEST_BYTES` get 413 before any endpoint buffers them, including chunked bodies with no Content-Length.

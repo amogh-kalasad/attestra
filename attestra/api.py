@@ -25,7 +25,7 @@ from attestra.api_security import (
 )
 from attestra.auth.keys import Principal
 from attestra.auth.roles import has_permission
-from attestra.auth.session import COOKIE_NAME, read_session
+from attestra.auth.session import SessionCookieMiddleware, resolve_browser_session
 from attestra.compliance import load_library
 from attestra.models import (
     ASSET_KINDS,
@@ -62,6 +62,7 @@ app = FastAPI(title="Attestra", version=__version__, description="From findings 
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(BodySizeLimitMiddleware)  # SEC-004
+app.add_middleware(SessionCookieMiddleware)  # access/refresh Set-Cookie after transparent renew
 app.add_middleware(RequestIdMiddleware)  # OBS-002: outermost, so every response carries X-Request-ID
 if observability.METRICS_ENABLED:
     app.add_middleware(observability.MetricsMiddleware)
@@ -83,7 +84,7 @@ def get_principal(request: Request) -> Principal:
                 principal = authenticate_bearer_jwt(s, auth[7:].strip())
             if principal:
                 return principal
-        data = read_session(request.cookies.get(COOKIE_NAME))
+        data = resolve_browser_session(request)
         if data and data.get("uid"):
             principal = data_access.principal_for_uid(s, int(data["uid"]))
             if principal:
@@ -1375,7 +1376,11 @@ def framework_pack(eid: int, framework: str, principal: Principal = Depends(requ
 
 
 def _report_file(s, rid: int, principal: Principal) -> tuple[Report, Path]:
-    """The report row and its sealed file path, after the tenant scope and data-folder checks."""
+    """The report row and its sealed file path, after the tenant scope and data-folder checks.
+
+    Local working copy is preferred. When the file is missing after a data-volume
+    rebuild, callers may still resolve bytes via Mongo ``html_uri`` / sidecar.
+    """
     from attestra import config as cfg
 
     r = data_access.scoped_report(s, rid, principal)
@@ -1392,15 +1397,22 @@ def _report_file(s, rid: int, principal: Principal) -> tuple[Report, Path]:
         if "tenants" in parts:
             idx = parts.index("tenants")
             candidate = (cfg.DATA_DIR.joinpath(*parts[idx:])).resolve()
-            if services.path_under_roots(candidate, [tenant_root]) and candidate.is_file():
+            if services.path_under_roots(candidate, [tenant_root]):
                 path = candidate
             else:
                 raise HTTPException(404, "report not found")
         else:
             raise HTTPException(404, "report not found")
-    if not path.is_file():
-        raise HTTPException(404, "report not found")
-    return r, path
+    if path.is_file():
+        return r, path
+    # Allow resolve via html_uri when the local sealed copy was lost (S3 dual-write).
+    doc = getattr(r, "_doc", None)
+    html_uri = ""
+    if isinstance(doc, dict):
+        html_uri = str(doc.get("html_uri") or "")
+    if html_uri.startswith(("mongo://", "s3://", "local://")):
+        return r, path
+    raise HTTPException(404, "report not found")
 
 
 _REPORT_EXPORT_TYPES = {
@@ -1433,7 +1445,12 @@ def download_report(
     as_attachment = (save or "").strip().lower() in ("1", "true", "yes", "download", "save")
     with data_access.session() as s:
         r, path = _report_file(s, rid, principal)
-        sealed = path.read_bytes()
+        from attestra.storage.report_bytes import resolve_report_bytes
+
+        try:
+            sealed = resolve_report_bytes(r, field="path")
+        except FileNotFoundError:
+            sealed = path.read_bytes()
         if plain:
             from attestra.reports.plain import plain_banner_html, strip_report_branding
 
@@ -1525,10 +1542,33 @@ def download_report_export(rid: int, fmt: str, principal: Principal = Depends(re
 @app.get("/reports/{rid}/sealed")
 def download_sealed_report(rid: int, principal: Principal = Depends(require("report.read"))):
     """The sealed report file, byte for byte, exactly as it was hashed and signed."""
+    from fastapi.responses import Response
+
+    from attestra.storage.report_bytes import resolve_report_bytes
+
     with data_access.session() as s:
         r, path = _report_file(s, rid, principal)
         audit.record(s, principal.actor, "report.download", "report", r.id, sealed=True)
-    return FileResponse(path, media_type="text/html", filename=path.name)
+        # Prefer local working copy; fall back to html_uri / sidecar when DATA_DIR was rebuilt.
+        if path.is_file():
+            data = path.read_bytes()
+            from attestra.storage.resolve import parse_sidecar_uri
+
+            if parse_sidecar_uri(data) is None:
+                return FileResponse(path, media_type="text/html", filename=path.name)
+        try:
+            body = resolve_report_bytes(r, field="path")
+        except FileNotFoundError:
+            raise HTTPException(404, "report not found") from None
+        name = path.name if path.name else f"eng{r.engagement_id}-{r.kind}-v{r.version}.html"
+        return Response(
+            content=body,
+            media_type="text/html; charset=utf-8",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": f'attachment; filename="{name}"',
+            },
+        )
 
 
 @app.get("/api/evidence/{eid}/download")
@@ -1687,9 +1727,13 @@ def start_scan(eid: int, body: ScanIn, principal: Principal = Depends(require("s
 
 
 def _credits_tenant_allowed(principal: Principal, tenant_id: int) -> bool:
+    """Admin and unrestricted staff: any tenant. Others: home tenant or memberships."""
     if principal.role == "admin":
         return True
-    return principal.tenant_id == tenant_id
+    allowed = services.tenant_ids_for(None, principal)
+    if allowed is None:
+        return True
+    return int(tenant_id) in allowed
 
 
 @app.get("/api/tenants/{tenant_id}/credits")
@@ -1770,13 +1814,28 @@ def list_renewal_requests_api(
 
     if tenant_id is not None and not _credits_tenant_allowed(principal, tenant_id):
         raise HTTPException(403, "cross-tenant credit access denied")
+    # Non-admin: pin to home + memberships (or a single requested tenant already checked).
+    allowed_ids: set[int] | None = None
     if principal.role != "admin":
-        tenant_id = principal.tenant_id
-        if tenant_id is None:
-            return []
+        allowed = services.tenant_ids_for(None, principal)
+        if allowed is not None:
+            if not allowed:
+                return []
+            if tenant_id is not None:
+                allowed_ids = {int(tenant_id)}
+            else:
+                allowed_ids = {int(t) for t in allowed}
+        elif tenant_id is None and principal.tenant_id is not None:
+            tenant_id = principal.tenant_id
 
     def fn(s):
-        rows = list_renewal_requests(s, tenant_id=tenant_id, status=status)
+        if allowed_ids is not None:
+            rows: list = []
+            for tid in sorted(allowed_ids):
+                rows.extend(list_renewal_requests(s, tenant_id=tid, status=status))
+            rows.sort(key=lambda r: int(r.id), reverse=True)
+        else:
+            rows = list_renewal_requests(s, tenant_id=tenant_id, status=status)
         return [
             {
                 "id": r.id,

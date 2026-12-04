@@ -54,6 +54,11 @@ STORAGE_BACKEND = os.environ.get("ATTESTRA_STORAGE", _STORAGE_DEFAULT)
 S3_BUCKET = os.environ.get("ATTESTRA_S3_BUCKET", "")
 S3_ENDPOINT = os.environ.get("ATTESTRA_S3_ENDPOINT", "")
 S3_OBJECT_LOCK = os.environ.get("ATTESTRA_S3_OBJECT_LOCK", "").lower() in ("1", "true", "yes")
+# Dual-write sealed reports to get_storage() and set html_uri/pdf_uri/docx_uri (default off until resolve is live).
+REPORTS_TO_STORAGE = os.environ.get("ATTESTRA_REPORTS_TO_STORAGE", "").strip().lower() in ("1", "true", "yes", "on")
+# After successful scan import, upload primary raw (+ known logs) to storage; path becomes s3:// sidecar.
+RAW_UPLOAD = os.environ.get("ATTESTRA_RAW_UPLOAD", "").strip().lower() in ("1", "true", "yes", "on")
+RAW_PRUNE_LOCAL = os.environ.get("ATTESTRA_RAW_PRUNE_LOCAL", "").strip().lower() in ("1", "true", "yes", "on")
 
 # CISA KEV and FIRST EPSS feed URLs (VERIFY periodically)
 KEV_URL = os.environ.get(

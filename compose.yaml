@@ -36,7 +36,15 @@ services:
       ATTESTRA_MONGODB_URI: ${ATTESTRA_MONGODB_URI:?ATTESTRA_MONGODB_URI must be configured}
       ATTESTRA_MONGODB_DB: ${ATTESTRA_MONGODB_DB:-attestra}
       ATTESTRA_PERSISTENCE: mongo
-      ATTESTRA_STORAGE: mongo
+      # mongo (GridFS default) | s3 | local. S3 needs ATTESTRA_S3_BUCKET + EC2 instance role.
+      ATTESTRA_STORAGE: ${ATTESTRA_STORAGE:-mongo}
+      ATTESTRA_S3_BUCKET: ${ATTESTRA_S3_BUCKET:-}
+      ATTESTRA_S3_ENDPOINT: ${ATTESTRA_S3_ENDPOINT:-}
+      ATTESTRA_S3_OBJECT_LOCK: ${ATTESTRA_S3_OBJECT_LOCK:-0}
+      # Dual-write reports / post-import raw upload (default off; flip after dual-read verify).
+      ATTESTRA_REPORTS_TO_STORAGE: ${ATTESTRA_REPORTS_TO_STORAGE:-0}
+      ATTESTRA_RAW_UPLOAD: ${ATTESTRA_RAW_UPLOAD:-0}
+      ATTESTRA_RAW_PRUNE_LOCAL: ${ATTESTRA_RAW_PRUNE_LOCAL:-0}
       ATTESTRA_DATA_DIR: /data
       APP_ENV: ${APP_ENV:-local}
       ATTESTRA_API_KEY_PEPPER: ${ATTESTRA_API_KEY_PEPPER:-attestra-dev-pepper-change-me}
@@ -64,7 +72,15 @@ services:
       ATTESTRA_MONGODB_URI: ${ATTESTRA_MONGODB_URI:?ATTESTRA_MONGODB_URI must be configured}
       ATTESTRA_MONGODB_DB: ${ATTESTRA_MONGODB_DB:-attestra}
       ATTESTRA_PERSISTENCE: mongo
-      ATTESTRA_STORAGE: mongo
+      # mongo (GridFS default) | s3 | local. S3 needs ATTESTRA_S3_BUCKET + EC2 instance role.
+      ATTESTRA_STORAGE: ${ATTESTRA_STORAGE:-mongo}
+      ATTESTRA_S3_BUCKET: ${ATTESTRA_S3_BUCKET:-}
+      ATTESTRA_S3_ENDPOINT: ${ATTESTRA_S3_ENDPOINT:-}
+      ATTESTRA_S3_OBJECT_LOCK: ${ATTESTRA_S3_OBJECT_LOCK:-0}
+      # Dual-write reports / post-import raw upload (default off; flip after dual-read verify).
+      ATTESTRA_REPORTS_TO_STORAGE: ${ATTESTRA_REPORTS_TO_STORAGE:-0}
+      ATTESTRA_RAW_UPLOAD: ${ATTESTRA_RAW_UPLOAD:-0}
+      ATTESTRA_RAW_PRUNE_LOCAL: ${ATTESTRA_RAW_PRUNE_LOCAL:-0}
       # Defaults stay off. scripts/compose_up.* --local-testing turns these on in `.env`.
       ATTESTRA_AUTOMATED_VAPT_ENABLED: ${ATTESTRA_AUTOMATED_VAPT_ENABLED:-false}
       ATTESTRA_AUTOMATED_VAPT_MUTATION: ${ATTESTRA_AUTOMATED_VAPT_MUTATION:-0}
@@ -97,6 +113,11 @@ services:
       APP_ENV: ${APP_ENV:-local}
       # Insecure default for local compose only; override via .env / shell.
       ATTESTRA_SESSION_SECRET: ${ATTESTRA_SESSION_SECRET:-attestra-dev-session-change-me}
+      # Portal OAuth-style cookies: short access + rotating refresh (hashed in Atlas).
+      ATTESTRA_ACCESS_TOKEN_TTL_S: ${ATTESTRA_ACCESS_TOKEN_TTL_S:-900}
+      ATTESTRA_REFRESH_TOKEN_TTL_S: ${ATTESTRA_REFRESH_TOKEN_TTL_S:-604800}
+      # Empty = auto (Secure when staging/production or https ATTESTRA_PUBLIC_URL).
+      ATTESTRA_COOKIE_SECURE: ${ATTESTRA_COOKIE_SECURE:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -166,7 +187,15 @@ services:
       ATTESTRA_MONGODB_URI: ${ATTESTRA_MONGODB_URI:?ATTESTRA_MONGODB_URI must be configured}
       ATTESTRA_MONGODB_DB: ${ATTESTRA_MONGODB_DB:-attestra}
       ATTESTRA_PERSISTENCE: mongo
-      ATTESTRA_STORAGE: mongo
+      # mongo (GridFS default) | s3 | local. S3 needs ATTESTRA_S3_BUCKET + EC2 instance role.
+      ATTESTRA_STORAGE: ${ATTESTRA_STORAGE:-mongo}
+      ATTESTRA_S3_BUCKET: ${ATTESTRA_S3_BUCKET:-}
+      ATTESTRA_S3_ENDPOINT: ${ATTESTRA_S3_ENDPOINT:-}
+      ATTESTRA_S3_OBJECT_LOCK: ${ATTESTRA_S3_OBJECT_LOCK:-0}
+      # Dual-write reports / post-import raw upload (default off; flip after dual-read verify).
+      ATTESTRA_REPORTS_TO_STORAGE: ${ATTESTRA_REPORTS_TO_STORAGE:-0}
+      ATTESTRA_RAW_UPLOAD: ${ATTESTRA_RAW_UPLOAD:-0}
+      ATTESTRA_RAW_PRUNE_LOCAL: ${ATTESTRA_RAW_PRUNE_LOCAL:-0}
       # Defaults stay off. scripts/compose_up.* --local-testing turns these on in `.env`.
       ATTESTRA_AUTOMATED_VAPT_ENABLED: ${ATTESTRA_AUTOMATED_VAPT_ENABLED:-false}
       ATTESTRA_AUTOMATED_VAPT_MUTATION: ${ATTESTRA_AUTOMATED_VAPT_MUTATION:-0}
@@ -248,7 +277,15 @@ services:
       ATTESTRA_MONGODB_URI: ${ATTESTRA_MONGODB_URI:?ATTESTRA_MONGODB_URI must be configured}
       ATTESTRA_MONGODB_DB: ${ATTESTRA_MONGODB_DB:-attestra}
       ATTESTRA_PERSISTENCE: mongo
-      ATTESTRA_STORAGE: mongo
+      # mongo (GridFS default) | s3 | local. S3 needs ATTESTRA_S3_BUCKET + EC2 instance role.
+      ATTESTRA_STORAGE: ${ATTESTRA_STORAGE:-mongo}
+      ATTESTRA_S3_BUCKET: ${ATTESTRA_S3_BUCKET:-}
+      ATTESTRA_S3_ENDPOINT: ${ATTESTRA_S3_ENDPOINT:-}
+      ATTESTRA_S3_OBJECT_LOCK: ${ATTESTRA_S3_OBJECT_LOCK:-0}
+      # Dual-write reports / post-import raw upload (default off; flip after dual-read verify).
+      ATTESTRA_REPORTS_TO_STORAGE: ${ATTESTRA_REPORTS_TO_STORAGE:-0}
+      ATTESTRA_RAW_UPLOAD: ${ATTESTRA_RAW_UPLOAD:-0}
+      ATTESTRA_RAW_PRUNE_LOCAL: ${ATTESTRA_RAW_PRUNE_LOCAL:-0}
       ATTESTRA_AUTOMATED_VAPT_ENABLED: ${ATTESTRA_AUTOMATED_VAPT_ENABLED:-false}
       ATTESTRA_AUTOMATED_VAPT_MUTATION: ${ATTESTRA_AUTOMATED_VAPT_MUTATION:-0}
       # Upgrade flags (WP1-WP4 + INT). Defaults off; override via `.env`.

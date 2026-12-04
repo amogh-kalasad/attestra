@@ -444,6 +444,13 @@ def _run_one_job(s: Session, job: Job, *, cancel: threading.Event | None = None)
         run.status = "done"
         run.ended_at = utcnow()
         complete_job(s, job)
+        # After import success: optional durable put of primary raw (+ known logs).
+        try:
+            _maybe_upload_raw_artifact(s, run, result.raw_path, sha)
+        except Exception:
+            logging.getLogger("attestra.jobs.durable").exception(
+                "raw upload soft-fail scan_run=%s", run.id
+            )
         from attestra.webhooks.service import safe_emit_scan
 
         safe_emit_scan(s, run, "scan.finished", actor=run.requested_by)
@@ -519,6 +526,86 @@ def _hash_file(path: Path, chunk: int = 1024 * 1024) -> str:
                 break
             h.update(block)
     return h.hexdigest()
+
+
+def _maybe_upload_raw_artifact(s: Session, run: ScanRun, raw_path: Path, sha: str) -> None:
+    """When ATTESTRA_RAW_UPLOAD=1, put primary raw to storage, verify, then write sidecar.
+
+    ``run.raw_artifact_uri`` stays a filesystem path (KD-9). After verify, the file
+    content becomes the ``s3://`` / ``mongo://`` URI text so dual-read follows it.
+    Known companions (``checks.json``, ``*-stderr.log`` / ``*-stdout.log``) upload too.
+    """
+    if not getattr(config, "RAW_UPLOAD", False):
+        return
+    from attestra.storage import get_storage
+    from attestra.storage.local import LocalStorage
+    from attestra.subscriptions.entitlements import tenant_for_engagement
+
+    store = get_storage()
+    if isinstance(store, LocalStorage):
+        return
+    tenant_id = int(tenant_for_engagement(run.engagement_id))
+    log = logging.getLogger("attestra.jobs.durable")
+
+    def _put_and_sidecar(path: Path, expected_sha: str | None) -> bool:
+        if not path.is_file():
+            return False
+        data = path.read_bytes()
+        # Already a tiny URI sidecar — nothing to upload.
+        if len(data) < 1024 and b"\n" not in data.strip():
+            try:
+                text = data.decode("utf-8").strip()
+            except UnicodeDecodeError:
+                text = ""
+            if text.startswith(("mongo://", "s3://", "local://")):
+                return True
+        actual = hashlib.sha256(data).hexdigest()
+        if expected_sha and actual != expected_sha:
+            log.warning("raw upload skipped hash mismatch path=%s", path)
+            return False
+        if expected_sha:
+            key = f"tenants/{tenant_id}/raw/{expected_sha[:16]}_{path.name}"
+        else:
+            key = f"tenants/{tenant_id}/raw/{actual[:16]}_{path.name}"
+        uri = store.put(key, data)
+        fetched = store.get(uri)
+        if hashlib.sha256(fetched).hexdigest() != actual:
+            log.error("raw upload verify failed uri=%s", uri)
+            return False
+        # Replace primary bytes with URI sidecar; path string on the run stays the same.
+        try:
+            path.chmod(0o666)
+        except OSError:
+            pass
+        path.write_text(uri, encoding="utf-8")
+        if getattr(config, "RAW_PRUNE_LOCAL", False):
+            # Sidecar already replaced payload; prune flag is reserved for future
+            # companion cleanup (primary must remain as the URI pointer).
+            pass
+        return True
+
+    if not _put_and_sidecar(raw_path, sha):
+        return
+    companions: list[Path] = []
+    checks = raw_path.parent / "checks.json"
+    if checks.is_file():
+        companions.append(checks)
+    try:
+        for p in raw_path.parent.iterdir():
+            if not p.is_file() or p == raw_path or p == checks:
+                continue
+            name = p.name.lower()
+            if name.endswith(("-stderr.log", "-stdout.log")) or (
+                name.endswith(".log") and ("stderr" in name or "stdout" in name)
+            ):
+                companions.append(p)
+    except OSError:
+        pass
+    for companion in companions:
+        try:
+            _put_and_sidecar(companion, None)
+        except Exception:
+            log.exception("raw companion upload soft-fail path=%s", companion)
 
 
 def new_worker_id() -> str:

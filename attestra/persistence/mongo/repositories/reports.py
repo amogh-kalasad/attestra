@@ -9,6 +9,7 @@ from attestra.persistence.mongo.repositories.base import BaseRepository
 from attestra.persistence.mongo.repositories.core import EngagementRepository
 from attestra.persistence.mongo.repositories.ops import AuditRepository
 from attestra.persistence.mongo.serialization import utcnow, with_id
+from attestra.persistence.mongo.tenant import SYSTEM_SCOPE
 
 VALID = {
     "draft": {"submitted", "rejected"},
@@ -121,7 +122,7 @@ class ReportRepository(BaseRepository):
             )
             if new_doc is None:
                 raise ValueError("report changed concurrently - refusing workflow transition")
-            AuditRepository(self.db).append(
+            AuditRepository(self.db, tenant_ids=SYSTEM_SCOPE).append(
                 session, actor, f"report.{to_status}", "report", int(report_id), note=note, from_status=current
             )
             return new_doc

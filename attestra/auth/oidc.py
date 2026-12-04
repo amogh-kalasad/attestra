@@ -190,9 +190,10 @@ def _principal_from_claims_mongo(claims: dict[str, Any], username: str, role: st
     from attestra.persistence.mongo import collections as C
     from attestra.persistence.mongo.adapters import _db
     from attestra.persistence.mongo.repositories.identity import UserAdminRepository
+    from attestra.persistence.mongo.tenant import SYSTEM_SCOPE
 
     db = _db()
-    users = UserAdminRepository(db)
+    users = UserAdminRepository(db, tenant_ids=SYSTEM_SCOPE)
     user = users.find_by_username(username)
     if user is None:
         if not config.OIDC_AUTO_PROVISION:

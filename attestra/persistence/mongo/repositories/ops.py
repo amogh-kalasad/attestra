@@ -11,7 +11,7 @@ from pymongo import ReturnDocument
 from attestra.persistence.mongo import collections as C
 from attestra.persistence.mongo.repositories.base import BaseRepository
 from attestra.persistence.mongo.serialization import utcnow, with_id
-from attestra.persistence.mongo.tenant import require_tenant_access, tenant_filter
+from attestra.persistence.mongo.tenant import SYSTEM_SCOPE, require_tenant_access, tenant_filter
 from attestra.persistence.mongo.transactions import with_transaction
 
 GENESIS = "0" * 64
@@ -144,7 +144,9 @@ class JobRepository(BaseRepository):
             return_document=ReturnDocument.AFTER,
         )
         if doc:
-            AuditRepository(self.db).record(worker_id or doc.get("worker_id") or "worker", "job.complete", "job", int(job_id))
+            AuditRepository(self.db, tenant_ids=SYSTEM_SCOPE).record(
+                worker_id or doc.get("worker_id") or "worker", "job.complete", "job", int(job_id)
+            )
         return with_id(doc) if doc else None
 
     def fail(
@@ -170,7 +172,7 @@ class JobRepository(BaseRepository):
             return_document=ReturnDocument.AFTER,
         )
         if doc:
-            AuditRepository(self.db).record(
+            AuditRepository(self.db, tenant_ids=SYSTEM_SCOPE).record(
                 worker_id or job.get("worker_id") or "worker",
                 "job.fail",
                 "job",
@@ -197,7 +199,7 @@ class JobRepository(BaseRepository):
         )
         if not doc:
             raise LookupError(f"job {job_id} not found")
-        AuditRepository(self.db).record("system", "job.cancel_requested", "job", int(job_id))
+        AuditRepository(self.db, tenant_ids=SYSTEM_SCOPE).record("system", "job.cancel_requested", "job", int(job_id))
         return with_id(doc)
 
     def recover_stale(self, *, stale_before, exclude_worker_id: str | None = None) -> int:
@@ -210,7 +212,7 @@ class JobRepository(BaseRepository):
                 {"_id": job["_id"], "status": "running"},
                 {"$set": {"status": "queued", "worker_id": "", "lease_token": None}},
             )
-            AuditRepository(self.db).record("system", "job.recover", "job", int(job["_id"]))
+            AuditRepository(self.db, tenant_ids=SYSTEM_SCOPE).record("system", "job.recover", "job", int(job["_id"]))
             n += 1
         return n
 
@@ -339,7 +341,7 @@ class CreditRepository(BaseRepository):
                 "The organization has exhausted its available test-run credits. "
                 "Request additional credits or ask a Super Admin to allocate more."
             ) from exc
-        AuditRepository(self.db).record(
+        AuditRepository(self.db, tenant_ids=SYSTEM_SCOPE).record(
             actor,
             "credits.consume",
             "credit_transaction",
@@ -406,7 +408,7 @@ class CreditRepository(BaseRepository):
             return with_id(tx)
 
         tx = with_transaction(_txn)
-        AuditRepository(self.db).record(
+        AuditRepository(self.db, tenant_ids=SYSTEM_SCOPE).record(
             actor,
             "credits.allocate",
             "credit_transaction",
@@ -439,7 +441,7 @@ class CreditRepository(BaseRepository):
             engagement_id=engagement_id,
             scan_run_id=scan_run_id,
         )
-        AuditRepository(self.db).record(
+        AuditRepository(self.db, tenant_ids=SYSTEM_SCOPE).record(
             actor,
             "credits.refund",
             "credit_transaction",
@@ -465,11 +467,14 @@ class ArtifactRepository(BaseRepository):
         uri: str,
         sha256: str,
         *,
-        gridfs_id: Any,
+        gridfs_id: Any = None,
         tenant_id: int | None = None,
         content_type: str = "application/octet-stream",
         key: str = "",
         size: int = 0,
+        backend: str = "",
+        etag: str = "",
+        bucket: str = "",
     ) -> dict[str, Any]:
         if tenant_id is not None:
             require_tenant_access(tenant_id, self.tenant_ids)
@@ -478,16 +483,21 @@ class ArtifactRepository(BaseRepository):
             if existing.get("sha256") != sha256:
                 raise ValueError(f"refusing overwrite of existing artifact: {uri}")
             return existing
-        return self.insert_with_id(
-            {
-                "uri": uri,
-                "sha256": sha256,
-                "gridfs_id": gridfs_id,
-                "tenant_id": tenant_id,
-                "content_type": content_type,
-                "key": key,
-                "size": int(size),
-                "immutable": True,
-                "created_at": utcnow(),
-            }
-        )
+        doc: dict[str, Any] = {
+            "uri": uri,
+            "sha256": sha256,
+            "gridfs_id": gridfs_id,
+            "tenant_id": tenant_id,
+            "content_type": content_type,
+            "key": key,
+            "size": int(size),
+            "immutable": True,
+            "created_at": utcnow(),
+        }
+        if backend:
+            doc["backend"] = backend
+        if etag:
+            doc["etag"] = etag
+        if bucket:
+            doc["bucket"] = bucket
+        return self.insert_with_id(doc)

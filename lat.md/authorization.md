@@ -47,11 +47,11 @@ Asset matching for imported locations: [[attestra/services.py#match_asset]] (hos
 
 ## Identity
 
-Bearer API keys and signed session cookies identify callers; roles gate every route.
+Bearer API keys and signed portal session cookies identify callers; roles gate every route.
 
-[[attestra/api.py#get_principal]] resolves `Authorization: Bearer` via [[attestra/auth/keys.py#authenticate_api_key]] or the `attestra_session` cookie via [[attestra/auth/session.py#read_session]]. [[attestra/api.py#require]] checks [[attestra/auth/roles.py#has_permission]] against the six roles in [[attestra/auth/roles.py#ROLES]]. Share links use `share.create` and `share.manage` (admin, lead, tester); see [[interfaces#Share links]]. Portal remediation uses narrow `portal.evidence` and `portal.retest_request` (admin, lead, tester, client_viewer) without granting `finding.write` to clients; see [[interfaces#Client remediation portal]].
+[[attestra/api.py#get_principal]] resolves `Authorization: Bearer` via [[attestra/auth/keys.py#authenticate_api_key]] or the browser session via [[attestra/auth/session.py#resolve_browser_session]] (short-lived `attestra_session` access cookie, with transparent renew from `attestra_refresh`). [[attestra/api.py#require]] checks [[attestra/auth/roles.py#has_permission]] against the six roles in [[attestra/auth/roles.py#ROLES]]. Share links use `share.create` and `share.manage` (admin, lead, tester); see [[interfaces#Share links]]. Portal remediation uses narrow `portal.evidence` and `portal.retest_request` (admin, lead, tester, client_viewer) without granting `finding.write` to clients; see [[interfaces#Client remediation portal]].
 
-UI login: [[attestra/web/ui.py#login]]. Passwords use scrypt ([[attestra/auth/keys.py#hash_password]]). Report workflow enforces distinct author / QA / signer user ids ([[attestra/reports/render.py#sign_report]]).
+UI login: [[attestra/web/ui.py#login]] issues an access + refresh pair via [[attestra/auth/session.py#issue_session_pair]]. Passwords use scrypt ([[attestra/auth/keys.py#hash_password]]). Report workflow enforces distinct author / QA / signer user ids ([[attestra/reports/render.py#sign_report]]).
 
 Optional Keycloak OIDC sits behind `ATTESTRA_OIDC_ENABLED` ([[attestra/auth/oidc.py#oidc_enabled]], [[attestra/auth/oidc.py#validate_id_token_claims]]).
 

@@ -137,3 +137,178 @@ def test_repository_legacy_none_still_unrestricted_when_flag_off(db, lax):
     repo = WidgetRepo(db, tenant_ids=None)
     assert repo.tenant_ids is None
     assert repo.get_raw(2)["name"] == "b"
+
+
+def test_adapters_credit_repo_scoped_under_strict(strict, monkeypatch):
+    """Home/credits helpers must pass an explicit tenant set (K-01 wiring)."""
+    from attestra.persistence.mongo import adapters as A
+
+    captured: list = []
+
+    class FakeCreditRepo:
+        def __init__(self, db, *, tenant_ids=None):
+            captured.append(tenant_ids)
+
+        def ensure_account(self, tenant_id):
+            return {"id": tenant_id, "tenant_id": tenant_id, "balance": 3, "grant_total": 3}
+
+        def allocate(self, *a, **k):
+            return {"id": 1}
+
+        def consume_for_scan_admit(self, *a, **k):
+            return {"id": 1}
+
+        def refund(self, *a, **k):
+            return {"id": 1}
+
+    monkeypatch.setattr(A, "_db", lambda: object())
+    monkeypatch.setattr(A, "CreditRepository", FakeCreditRepo)
+    A.mongo_credit_account(42)
+    assert captured[-1] == frozenset({42})
+
+
+def test_adapters_job_repo_uses_system_scope_under_strict(strict, monkeypatch):
+    from attestra.persistence.mongo import adapters as A
+
+    captured: list = []
+
+    class FakeJobRepo:
+        def __init__(self, db, *, tenant_ids=None):
+            captured.append(tenant_ids)
+
+        def claim(self, *a, **k):
+            return None
+
+    monkeypatch.setattr(A, "_db", lambda: object())
+    monkeypatch.setattr(A, "JobRepository", FakeJobRepo)
+    A.mongo_claim_job("worker-1")
+    assert captured[-1] is T.SYSTEM_SCOPE
+
+
+def test_db_tenant_scope_preserves_system_scope(strict):
+    from attestra import db as dbmod
+
+    with dbmod.tenant_scope(T.SYSTEM_SCOPE):
+        assert dbmod.current_tenant_ids.get() is T.SYSTEM_SCOPE
+    with dbmod.tenant_scope(frozenset({9})):
+        assert dbmod.current_tenant_ids.get() == frozenset({9})
+
+
+def test_data_access_scope_for_maps_admin_to_system_scope(strict, monkeypatch):
+    from attestra.auth.keys import Principal
+    from attestra.web import data_access
+
+    admin = Principal(user_id=1, username="admin", display_name="A", role="admin", tenant_id=None)
+    assert data_access._scope_for(admin) is T.SYSTEM_SCOPE
+    assert data_access._scope_for(None) is None
+
+    scoped = Principal(user_id=2, username="t", display_name="T", role="tester", tenant_id=7)
+    monkeypatch.setattr("attestra.services.tenant_ids_for", lambda s, p: {7})
+    assert data_access._scope_for(scoped) == frozenset({7})
+
+
+def test_webhook_emit_scopes_repos_to_tenant(strict, monkeypatch):
+    """emit must not construct webhook repos with bare None under TENANT_STRICT."""
+    from attestra.webhooks import mongo_service as mwh
+
+    captured: list[tuple[str, object]] = []
+
+    class FakeEpRepo:
+        def __init__(self, db, *, tenant_ids=None):
+            captured.append(("ep", tenant_ids))
+
+        def list(self, **kw):
+            return []
+
+        def get(self, *a, **k):
+            return None
+
+    class FakeDelRepo:
+        def __init__(self, db, *, tenant_ids=None):
+            captured.append(("del", tenant_ids))
+
+        def queue(self, *a, **k):
+            return {"id": 1}
+
+    class FakeRuleRepo:
+        def __init__(self, db, *, tenant_ids=None):
+            captured.append(("rule", tenant_ids))
+
+        def list(self, **kw):
+            return []
+
+    monkeypatch.setattr(mwh, "WebhookEndpointRepository", FakeEpRepo)
+    monkeypatch.setattr(mwh, "WebhookDeliveryRepository", FakeDelRepo)
+    monkeypatch.setattr(mwh, "WorkflowRuleRepository", FakeRuleRepo)
+    assert mwh.emit(object(), "finding.created", tenant_id=42, data={}) == []
+    assert captured
+    assert all(scope == frozenset({42}) for _, scope in captured)
+
+
+def test_webhook_dispatch_due_maps_none_to_system_scope(strict, monkeypatch):
+    from attestra.webhooks import mongo_service as mwh
+
+    captured: list = []
+
+    class FakeDelRepo:
+        def __init__(self, db, *, tenant_ids=None):
+            captured.append(tenant_ids)
+
+        def claim_due(self, **kw):
+            return []
+
+    monkeypatch.setattr(mwh, "WebhookDeliveryRepository", FakeDelRepo)
+    assert mwh.dispatch_due(object(), tenant_ids=None) == []
+    assert captured == [T.SYSTEM_SCOPE]
+
+
+def test_checkout_session_repo_forces_system_scope(strict):
+    from attestra.subscriptions.repository import CheckoutSessionRepository
+
+    repo = CheckoutSessionRepository(FakeDB())
+    assert repo.requested_tenant_ids is T.SYSTEM_SCOPE
+    assert repo.tenant_ids is None
+
+
+def test_tenants_for_principal_uses_memberships(strict, monkeypatch):
+    from attestra.auth.keys import Principal
+    from attestra.web import data_access
+
+    rows = [
+        {"_id": 10, "name": "Acme"},
+        {"_id": 20, "name": "Beta"},
+        {"_id": 30, "name": "Other"},
+    ]
+
+    class FakeCur:
+        def __init__(self, docs):
+            self._docs = list(docs)
+
+        def sort(self, *a, **k):
+            return self
+
+        def limit(self, n):
+            self._docs = self._docs[: int(n)]
+            return self
+
+        def __iter__(self):
+            return iter(self._docs)
+
+    class FakeCol:
+        def find(self, q):
+            if "_id" in q and isinstance(q["_id"], dict) and "$in" in q["_id"]:
+                wanted = set(q["_id"]["$in"])
+                return FakeCur(r for r in rows if r["_id"] in wanted)
+            if "_id" in q:
+                return FakeCur(r for r in rows if r["_id"] == q["_id"])
+            return FakeCur(rows)
+
+    class FakeDBMap(dict):
+        def __getitem__(self, key):
+            return FakeCol()
+
+    monkeypatch.setattr(data_access, "_mdb", lambda: FakeDBMap())
+    monkeypatch.setattr("attestra.services.tenant_ids_for", lambda s, p: {10, 20})
+    principal = Principal(user_id=9, username="m", display_name="M", role="tester", tenant_id=None)
+    got = data_access.tenants_for_principal(None, principal)
+    assert {t.id for t in got} == {10, 20}

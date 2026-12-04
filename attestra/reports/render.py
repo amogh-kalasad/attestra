@@ -1573,15 +1573,25 @@ def generate_report(
     path.chmod(0o444)
 
     from attestra.persistence.mongo import report_store
+    from attestra.storage.report_bytes import put_report_object
 
     try:
-        return report_store.create(
+        report = report_store.create(
             engagement_id=engagement_id, kind=kind, framework=framework, version=version,
             path=str(path), sha256=sha, generated_by=actor, generated_by_user_id=user_id, actor=actor,
             audit_details={"kind": kind, "framework": framework, "version": version, "sha256": sha},
         )
     except report_store.ReportConflict as exc:
         raise services.ServiceError(str(exc)) from exc
+
+    # Dual-write sealed HTML to active storage (S3/GridFS); keep local path primary for signing.
+    html_uri = put_report_object(tenant_id=int(eng.tenant_id), relative_name=path.name, data=html)
+    if html_uri:
+        report_store.set_fields(report.id, {"html_uri": html_uri})
+        doc = getattr(report, "_doc", None)
+        if isinstance(doc, dict):
+            doc["html_uri"] = html_uri
+    return report
 
 
 def _next_version(s: Session, engagement_id: int, kind: str, framework: str) -> int:

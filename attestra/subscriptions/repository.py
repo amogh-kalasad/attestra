@@ -289,7 +289,12 @@ class BillingEventRepository(BaseRepository):
 
 
 class CheckoutSessionRepository(BaseRepository):
+    """Hosted checkout sessions. Platform billing path; always ``SYSTEM_SCOPE``."""
+
     collection_name = C.CHECKOUT_SESSIONS
+
+    def __init__(self, db: Database):
+        super().__init__(db, tenant_ids=SYSTEM_SCOPE)  # provider webhook + checkout; never caller-scoped
 
     def open_for(self, tenant_id: int, *, now: datetime) -> list[dict[str, Any]]:
         q = {"tenant_id": int(tenant_id), "status": "open", "expires_at": {"$gt": now}}

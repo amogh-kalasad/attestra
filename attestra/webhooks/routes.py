@@ -20,11 +20,18 @@ def _require(permission: str):
 
 
 def _call(mongo_fn, principal):
-    """Run ``mongo_fn(db, tenant_ids)`` with HTTP error mapping."""
+    """Run ``mongo_fn(db, tenant_ids)`` with HTTP error mapping.
+
+    Unrestricted principals (``tenant_ids_for`` → ``None``) get ``SYSTEM_SCOPE`` so
+    ``ATTESTRA_TENANT_STRICT=1`` does not deny admin/lead webhook management.
+    """
     from attestra.persistence.mongo.secrets_codec import SecretCodecError
+    from attestra.persistence.mongo.tenant import SYSTEM_SCOPE
 
     try:
-        return mongo_fn(data_access.mongo_db(), services.tenant_ids_for(None, principal))
+        allowed = services.tenant_ids_for(None, principal)
+        scope = SYSTEM_SCOPE if allowed is None else frozenset(int(t) for t in allowed)
+        return mongo_fn(data_access.mongo_db(), scope)
     except SecretCodecError as e:
         raise HTTPException(503, f"webhook secret encryption unavailable: {e}") from e
     except LookupError as e:

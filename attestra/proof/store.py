@@ -79,7 +79,7 @@ def load_pair(s: Session, evidence_id: int, finding: Finding) -> HttpPair:
     ev = s.get(Evidence, evidence_id)
     if not ev or ev.finding_id != finding.id or ev.kind != "http_pair":
         raise LookupError(f"http_pair evidence {evidence_id} not found on finding {finding.id}")
-    data = Path(ev.path).read_bytes()
+    data = services.read_stored_bytes(Path(ev.path))
     if services._sha256(data) != ev.sha256:
         raise services.ServiceError("evidence hash mismatch; refusing to replay tampered proof")
     doc = json.loads(data.decode("utf-8", "replace"))

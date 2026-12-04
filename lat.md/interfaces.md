@@ -71,7 +71,7 @@ Command-line entrypoint sharing the same services layer.
 
 ## Web dashboard
 
-Server-rendered UI served alongside the API. Login at `/login` ([[attestra/web/ui.py#login]]); session cookie replaces the old free-text actor bar.
+Server-rendered UI served alongside the API. Login at `/login` ([[attestra/web/ui.py#login]]) sets access + refresh cookies ([[attestra/auth/session.py#issue_session_pair]]); replaces the old free-text actor bar.
 
 [[attestra/web/ui.py]] — server-rendered UI mounted with the API. Form POSTs redirect via [[attestra/web/ui.py#_back]], which appends `msg`/`error` with `?` or `&` so existing query strings (for example `tenant_id`) stay intact.
 
@@ -234,8 +234,8 @@ Environment variables and on-disk data layout.
 
 - `ATTESTRA_DATA_DIR` — evidence/imports/reports/keys/feeds (default `./data`)
 - `ATTESTRA_DATABASE_URL` — SQLite by default; PostgreSQL via `postgresql+psycopg://…`
-- `ATTESTRA_STORAGE` — `local` (default) or `s3` ([[attestra/storage/__init__.py#get_storage]])
-- `ATTESTRA_S3_BUCKET` / `ATTESTRA_S3_ENDPOINT` / `ATTESTRA_S3_OBJECT_LOCK` — S3 backend
+- `ATTESTRA_STORAGE` — `mongo` (GridFS, Compose default), `s3`, or `local` ([[attestra/storage/__init__.py#get_storage]]); Compose passes `${ATTESTRA_STORAGE:-mongo}` plus `ATTESTRA_S3_*`
+- `ATTESTRA_S3_BUCKET` / `ATTESTRA_S3_ENDPOINT` / `ATTESTRA_S3_OBJECT_LOCK` — S3 backend (EC2: instance IAM role; example bucket `attestra-prod-s3`); see `docs/EC2_DOCKER_PRODUCTION.md`
 - `ATTESTRA_KEV_URL` / `ATTESTRA_EPSS_URL` — feed URLs for `enrich --refresh`
 - `ATTESTRA_GSB_ENABLED` — `1`/`true`/`yes` turns on Google Safe Browsing in webcheck (off by default)
 - `ATTESTRA_GSB_API_KEY` — Safe Browsing API key; required with the flag; never logged or stored in reports
@@ -252,7 +252,7 @@ Template: `.env.example`. Recommended local auth-web + automated VAPT `.env` blo
 HTTP and process controls added for container deployments behind a load balancer; see [[tests#Production hardening]].
 
 - Login throttle: [[attestra/web/ui.py#login]] counts failed sign-ins per IP and per username (`ATTESTRA_LOGIN_FAILS_PER_IP`, `ATTESTRA_LOGIN_FAILS_PER_USER`, `ATTESTRA_LOGIN_FAIL_WINDOW_S`).
-- Sessions: tokens carry a `sid`; [[attestra/auth/session.py#revoke_session]] records it in `revoked_sessions` (TTL) on logout. [[attestra/auth/session.py#cookie_secure]] marks cookies `Secure` and enables HSTS in staging/production, with an https public URL, or with `ATTESTRA_COOKIE_SECURE`.
+- Sessions (OAuth-style portal cookies): short-lived access cookie `attestra_session` (`ATTESTRA_ACCESS_TOKEN_TTL_S`, default 900s) plus rotating refresh cookie `attestra_refresh` (`ATTESTRA_REFRESH_TOKEN_TTL_S`, default 7d). Refresh hashes live in Atlas collection `refresh_sessions` via `ATTESTRA_MONGODB_URI` (same pool as the rest of the app: [[attestra/persistence/mongo/client.py#init_mongo]]). [[attestra/auth/session.py#issue_session_pair]] mints both and raises [[attestra/auth/session.py#SessionStoreError]] if Atlas cannot store the refresh row (login fails closed). [[attestra/auth/session.py#rotate_refresh]] rotates the refresh token (reuse of a rotated token revokes the family; store failure rolls the claim back). [[attestra/auth/session.py#resolve_browser_session]] renews transparently; [[attestra/auth/session.py#SessionCookieMiddleware]] applies queued Set-Cookie headers. Logout via [[attestra/auth/session.py#revoke_session]] / [[attestra/auth/session.py#revoke_refresh_token]] clears both cookies. [[attestra/auth/session.py#cookie_secure]] marks cookies `Secure` and enables HSTS in staging/production, with an https public URL, or with `ATTESTRA_COOKIE_SECURE`. Explicit renew: `POST /auth/refresh`. Compose wires the TTL and cookie-secure vars on the `api` service ([[compose.yaml]], [[compose.prod.yaml]]); EC2 checklist: [[.env.production.example]].
 - [[attestra/api_security.py#BodySizeLimitMiddleware]] caps request bodies (`ATTESTRA_MAX_REQUEST_BYTES`, default 64 MiB). [[attestra/api_security.py#RequestIdMiddleware]] propagates `X-Request-ID` into JSON logs.
 - `/api/ready` is the readiness probe (503 without a writable MongoDB primary); `/api/health` stays a liveness/info endpoint.
 - [[attestra/cli.py#serve_proxy_options]]: uvicorn trusts `X-Forwarded-*` only from `ATTESTRA_FORWARDED_ALLOW_IPS`.
@@ -303,7 +303,7 @@ Local-testing bypass for the dispatch gate ownership check on web_app/api/host t
 
 Shared per-tenant balance consumed once at successful scan admission.
 
-[[attestra/credits/service.py#ensure_account]] grants [[attestra/config.py#INITIAL_TEST_RUN_CREDITS]] (default 3) when a tenant is first created. [[attestra/services.py#create_engagement]] does not debit. [[attestra/services.py#request_scan]] is the only charging point (API, UI, CLI, and schedules all call it): after the runner gate accepts, [[attestra/credits/service.py#consume_for_scan_admit]] atomically decrements with optional idempotency; queue/dispatch failure refunds when [[attestra/config.py#CREDIT_REFUND_ON_PRE_START_FAILURE]] is on. Exhausted balance raises [[attestra/services.py#ServiceError]] (HTTP 402) only when enforcement is on. UI header and `/credits` show [[attestra/credits/service.py#balance_view]]; renewal requests and Super Admin (`admin`) allocation live in [[attestra/credits/service.py#request_renewal]] / [[attestra/credits/service.py#allocate_credits]] (no payment gateway). Schema: migration `0023_subscription_credits`.
+[[attestra/credits/service.py#ensure_account]] grants [[attestra/config.py#INITIAL_TEST_RUN_CREDITS]] (default 3) when a tenant is first created; under Mongo it goes through [[attestra/persistence/mongo/adapters.py#mongo_credit_account]], which builds [[attestra/persistence/mongo/repositories/ops.py#CreditRepository]] with `frozenset({tenant_id})` so [[attack-surface-and-platform#Tenant strict mode]] does not deny the home header. [[attestra/services.py#create_engagement]] does not debit. [[attestra/services.py#request_scan]] is the only charging point (API, UI, CLI, and schedules all call it): after the runner gate accepts, [[attestra/credits/service.py#consume_for_scan_admit]] atomically decrements with optional idempotency; queue/dispatch failure refunds when [[attestra/config.py#CREDIT_REFUND_ON_PRE_START_FAILURE]] is on. Exhausted balance raises [[attestra/services.py#ServiceError]] (HTTP 402) only when enforcement is on. UI header and `/credits` show [[attestra/credits/service.py#balance_view]]; renewal requests and Super Admin (`admin`) allocation live in [[attestra/credits/service.py#request_renewal]] / [[attestra/credits/service.py#allocate_credits]] (no payment gateway). Schema: migration `0023_subscription_credits`.
 
 ## Product marketing page
 

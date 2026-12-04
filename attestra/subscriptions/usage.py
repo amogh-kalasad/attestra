@@ -97,9 +97,10 @@ def grant_period_credits(sub: dict[str, Any], plan: dict[str, Any] | None, *, ac
         return None
     from attestra.persistence.mongo.repositories.ops import CreditRepository
 
+    tid = int(sub["tenant_id"])
     key = f"{REASON_PERIOD_GRANT}:{sub['id']}:{start.isoformat()}"
-    return CreditRepository(_db()).allocate(
-        int(sub["tenant_id"]), int(amount), actor=actor, reason=REASON_PERIOD_GRANT, idempotency_key=key,
+    return CreditRepository(_db(), tenant_ids=frozenset({tid})).allocate(
+        tid, int(amount), actor=actor, reason=REASON_PERIOD_GRANT, idempotency_key=key,
         note=f"Included credits: plan {plan['plan_id']} v{plan['version']}, period starting {start.date()}",
     )
 

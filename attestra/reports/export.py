@@ -179,7 +179,11 @@ def to_docx(report: Report, html_path: Path | None = None) -> tuple[Path, str]:
     sha = hashlib.sha256(data).hexdigest()
     out = src.with_suffix(".docx")
     _atomic_write_readonly(out, data)
-    _set_export_fields(report, docx_path=str(out), docx_sha256=sha)
+    fields: dict = {"docx_path": str(out), "docx_sha256": sha}
+    uri = _maybe_put_export(report, out.name, data)
+    if uri:
+        fields["docx_uri"] = uri
+    _set_export_fields(report, **fields)
     return out, sha
 
 
@@ -201,8 +205,39 @@ def to_pdf(report: Report, html_path: Path | None = None) -> tuple[Path, str]:
     sha = hashlib.sha256(data).hexdigest()
     out = src.with_suffix(".pdf")
     _atomic_write_readonly(out, data)
-    _set_export_fields(report, pdf_path=str(out), pdf_sha256=sha)
+    fields: dict = {"pdf_path": str(out), "pdf_sha256": sha}
+    uri = _maybe_put_export(report, out.name, data)
+    if uri:
+        fields["pdf_uri"] = uri
+    _set_export_fields(report, **fields)
     return out, sha
+
+
+def _maybe_put_export(report, relative_name: str, data: bytes) -> str | None:
+    """Best-effort dual-write of PDF/DOCX when ATTESTRA_REPORTS_TO_STORAGE is on."""
+    from attestra.storage.report_bytes import put_report_object
+
+    tenant_id = _export_tenant_id(report)
+    if tenant_id is None:
+        return None
+    return put_report_object(tenant_id=tenant_id, relative_name=relative_name, data=data)
+
+
+def _export_tenant_id(report) -> int | None:
+    eng = getattr(report, "engagement", None)
+    if eng is not None and getattr(eng, "tenant_id", None) is not None:
+        return int(eng.tenant_id)
+    # DocView / path-derived fallback: .../tenants/<id>/reports/...
+    path = str(getattr(report, "path", "") or "")
+    parts = Path(path).parts
+    if "tenants" in parts:
+        idx = parts.index("tenants")
+        if idx + 1 < len(parts):
+            try:
+                return int(parts[idx + 1])
+            except ValueError:
+                return None
+    return None
 
 
 def export_report_formats(report: Report, html_path: Path | None = None) -> dict:

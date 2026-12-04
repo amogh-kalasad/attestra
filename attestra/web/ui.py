@@ -1,6 +1,7 @@
 """Server-rendered dashboard: clients, engagements, scope and targets, test plan, imports.
 
-Identity is a signed session cookie (``attestra_session``) established via ``/login``.
+Identity is an OAuth-style browser session: short-lived ``attestra_session`` access
+cookie plus rotating ``attestra_refresh`` cookie, established via ``/login``.
 Every write is attributed to the authenticated username in the audit log.
 """
 
@@ -13,7 +14,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from attestra import __version__, ai_narratives, audit, config, services
@@ -211,27 +212,39 @@ def _actor(request: Request) -> str | None:
 
 
 def _principal(request: Request):
-    from attestra.auth.session import read_session
+    from attestra.auth.session import resolve_browser_session
 
-    data = read_session(request.cookies.get(COOKIE))
+    data = resolve_browser_session(request)
     if not data or not data.get("uid"):
+        data_access.bind_principal(None)
         return None
     with data_access.identity_session() as s:
-        return data_access.principal_for_uid(s, int(data["uid"]))
+        principal = data_access.principal_for_uid(s, int(data["uid"]))
+    data_access.bind_principal(principal)
+    return principal
 
 
 def _org_credits_for(principal, s, tenant_id: int | None = None) -> dict | None:
     """Server-sourced organization credit balance for the header and scan UI."""
     if principal is None or not has_permission(principal.role, "credits.read"):
         return None
-    tid = tenant_id if tenant_id is not None else principal.tenant_id
-    if tid is None:
-        return None
-    if principal.role != "admin" and principal.tenant_id != tid:
-        return None
+    from attestra import services
     from attestra.credits import balance_view
 
-    return balance_view(s, int(tid), actor=getattr(principal, "actor", None) or principal.username)
+    tid = tenant_id if tenant_id is not None else principal.tenant_id
+    allowed = None
+    if principal.role != "admin":
+        allowed = services.tenant_ids_for(s, principal)
+        if tid is None and allowed:
+            tid = min(int(t) for t in allowed)
+    if tid is None:
+        return None
+    if principal.role != "admin" and allowed is not None and int(tid) not in allowed:
+        return None
+    try:
+        return balance_view(s, int(tid), actor=getattr(principal, "actor", None) or principal.username)
+    except Exception:  # noqa: BLE001 - rendering must not fail on credit ledger state
+        return None
 
 
 def _render(request: Request, template: str, ctx: dict, status_code: int = 200) -> HTMLResponse:
@@ -246,7 +259,7 @@ def _render(request: Request, template: str, ctx: dict, status_code: int = 200) 
         "org_credits": ctx.get("org_credits"),
     }
     if base["org_credits"] is None and principal is not None:
-        with data_access.session() as s:
+        with data_access.session(principal) as s:
             base["org_credits"] = _org_credits_for(principal, s)
     # Organization entitlements for navigation/buttons (UX only; services enforce).
     from attestra.subscriptions.entitlements import ui_summary
@@ -343,7 +356,7 @@ LOGIN_USER_LIMITER = RateLimiter(limit=int(os.environ.get("ATTESTRA_LOGIN_FAILS_
 
 @router.post("/login")
 def login(request: Request, username: str = Form(...), password: str = Form(...), next: str = Form("/")):
-    from attestra.auth.session import SESSION_MAX_AGE_S, cookie_secure, issue_session
+    from attestra.auth.session import SessionStoreError, issue_session_pair, set_session_cookies
 
     target = _safe_next(next)
     ip_key = f"login:ip:{request.client.host if request.client else 'unknown'}"
@@ -359,20 +372,44 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
         LOGIN_USER_LIMITER.record(user_key)
         return _login_redirect(target, "Invalid username or password.")
     LOGIN_USER_LIMITER.reset(user_key)
+    try:
+        tokens = issue_session_pair(principal.user_id, principal.username)
+    except SessionStoreError:
+        return _login_redirect(target, "Sign-in temporarily unavailable. Try again in a moment.")
     resp = RedirectResponse(target, status_code=303)
-    resp.set_cookie(COOKIE, issue_session(principal.user_id, principal.username), httponly=True, samesite="lax",
-                    secure=cookie_secure(), max_age=SESSION_MAX_AGE_S)
+    set_session_cookies(resp, tokens)
     return resp
 
 
 @router.post("/logout")
 def logout(request: Request, next: str = Form("/")):
-    from attestra.auth.session import cookie_secure, revoke_session
+    from attestra.auth.session import (
+        REFRESH_COOKIE_NAME,
+        clear_session_cookies,
+        revoke_refresh_token,
+        revoke_session,
+    )
 
     target = next if next.startswith("/") and not next.startswith("//") else "/"
-    revoke_session(request.cookies.get(COOKIE))  # SEC-008: the token stops working server-side too
+    revoke_session(request.cookies.get(COOKIE))  # SEC-008: access sid + refresh family
+    revoke_refresh_token(request.cookies.get(REFRESH_COOKIE_NAME))
     resp = RedirectResponse(target, status_code=303)
-    resp.delete_cookie(COOKIE, secure=cookie_secure(), httponly=True, samesite="lax")
+    clear_session_cookies(resp)
+    return resp
+
+
+@router.post("/auth/refresh")
+def refresh_session(request: Request):
+    """Explicit refresh endpoint: rotate refresh cookie and set a new access cookie."""
+    from attestra.auth.session import REFRESH_COOKIE_NAME, clear_session_cookies, rotate_refresh, set_session_cookies
+
+    pair = rotate_refresh(request.cookies.get(REFRESH_COOKIE_NAME))
+    if pair is None:
+        resp = RedirectResponse("/login?error=Session%20expired.%20Sign%20in%20again.", status_code=303)
+        clear_session_cookies(resp)
+        return resp
+    resp = Response(status_code=204)
+    set_session_cookies(resp, pair)
     return resp
 
 
@@ -432,7 +469,7 @@ def home(request: Request):
         return redirect
     if principal.role in READ_ONLY_ROLES:
         return RedirectResponse("/portal", status_code=303)
-    with data_access.session() as s:
+    with data_access.session(principal) as s:
         rows = []
         for e in data_access.list_engagements(s, principal):
             open_f = [f for f in e.findings if f.status in OPEN_STATUSES]
@@ -593,7 +630,7 @@ def create_engagement(
     if ws and we and we < ws:
         return _back("/engagements/new", error="The test window end must be on or after the start date.")
     try:
-        with data_access.session() as s:
+        with data_access.session(principal) as s:
             e = services.create_engagement(
                 s,
                 tenant=tenant,
@@ -619,8 +656,21 @@ def create_engagement(
             # Forged or stale form: rejected server-side, nothing was created.
             return RedirectResponse(f"/subscription/required?feature={quote(e.decision.feature)}", status_code=303)
         return _back("/engagements/new", error=str(e))
-    except ValueError as e:
+    except (ValueError, LookupError) as e:
         return _back("/engagements/new", error=str(e))
+    except Exception as e:
+        # Unexpected Mongo/driver failures must not become opaque 500s in the UI.
+        import logging
+
+        logging.getLogger("attestra.web.ui").exception("engagement.create_failed")
+        return _back(
+            "/engagements/new",
+            error=(
+                "The engagement was not created "
+                f"({type(e).__name__}: {e}). "
+                "Check API logs and Atlas write access for database attestra."
+            ),
+        )
     return _back(f"/engagements/{eid}", msg="Engagement created. Next: record the signed authorization and add targets.", anchor="#scope")
 
 
@@ -2661,12 +2711,15 @@ def ui_credits_page(request: Request):
         return _back("/", error="Your role cannot view organization credits.")
     from attestra.credits import list_renewal_requests
 
-    with data_access.session() as s:
+    with data_access.session(principal) as s:
         tenants = data_access.tenants_for_principal(s, principal)
         tid = principal.tenant_id or (tenants[0].id if tenants else None)
         qtid = request.query_params.get("tenant_id")
-        if qtid and qtid.isdigit() and principal.role == "admin":
-            tid = int(qtid)
+        if qtid and qtid.isdigit():
+            qtid_i = int(qtid)
+            allowed_ids = {int(t.id) for t in tenants if t.id is not None}
+            if principal.role == "admin" or qtid_i in allowed_ids:
+                tid = qtid_i
         credits = _org_credits_for(principal, s, tid) if tid else None
         requests = list_renewal_requests(s, tenant_id=tid, status=None) if tid else []
         return _render(

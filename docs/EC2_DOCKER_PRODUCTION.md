@@ -92,8 +92,8 @@ These variables must be set before `compose.prod.yaml` will render and before pr
 ```bash
 APP_ENV=production
 
-BYPASS_TARGET_OWNERSHIP_VERIFICATION=false
-BYPASS_SIGNED_AUTHORIZATION_VERIFICATION=false
+BYPASS_TARGET_OWNERSHIP_VERIFICATION=true
+BYPASS_SIGNED_AUTHORIZATION_VERIFICATION=true
 
 ATTESTRA_PUBLIC_URL=https://attestra.yourdomain.com
 ATTESTRA_COOKIE_SECURE=1
@@ -107,6 +107,9 @@ ATTESTRA_MONGODB_URI=mongodb+srv://...
 ATTESTRA_MONGODB_DB=attestra
 ATTESTRA_STORAGE=mongo
 ATTESTRA_PERSISTENCE=mongo
+# When ready for S3 evidence (after s3:// download support is verified):
+# ATTESTRA_STORAGE=s3
+# ATTESTRA_S3_BUCKET=attestra-prod-s3
 
 ATTESTRA_API_KEY_PEPPER=...
 ATTESTRA_SESSION_SECRET=...
@@ -117,6 +120,50 @@ ATTESTRA_LOG_JSON=1
 ```
 
 `compose.prod.yaml` refuses to render when `APP_ENV`, signing key, pepper, session secret, Fernet key, public URL, or `ATTESTRA_DOCKER_HOST_DATA_DIR` are missing. Production startup also refuses ownership/signed-auth bypasses and built-in lab secret defaults (see [ENVIRONMENT_CONFIGURATION.md](ENVIRONMENT_CONFIGURATION.md)).
+
+### Amazon S3 bucket (optional durable artifacts)
+
+Use a private bucket such as `attestra-prod-s3` (`arn:aws:s3:::attestra-prod-s3`) for write-once evidence when `ATTESTRA_STORAGE=s3`. Reports and scanner `raw/` still use `/opt/attestra/data` until those code paths upload to S3.
+
+1. **Bucket settings (Console → S3 → attestra-prod-s3):** Block all public access; enable versioning; default encryption (SSE-S3 or SSE-KMS). Enable Object Lock only if you will set `ATTESTRA_S3_OBJECT_LOCK=1`.
+2. **EC2 instance role:** Attach a policy that allows the Attestra instance role to use the bucket (no static access keys in `.env`):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListBucket",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket", "s3:GetBucketLocation"],
+      "Resource": "arn:aws:s3:::attestra-prod-s3"
+    },
+    {
+      "Sid": "ObjectRW",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"],
+      "Resource": "arn:aws:s3:::attestra-prod-s3/*"
+    }
+  ]
+}
+```
+
+3. **Verify from the EC2 host** (instance role must already be attached):
+
+```bash
+aws sts get-caller-identity
+aws s3 ls s3://attestra-prod-s3/
+echo "attestra-s3-ok $(date -u +%Y%m%dT%H%M%SZ)" | aws s3 cp - s3://attestra-prod-s3/_healthcheck/ec2.txt
+aws s3 cp s3://attestra-prod-s3/_healthcheck/ec2.txt -
+```
+
+4. **Compose / `.env`:** Set `ATTESTRA_S3_BUCKET=attestra-prod-s3`. Keep `ATTESTRA_STORAGE=mongo` until evidence download follows `s3://` URIs; then set `ATTESTRA_STORAGE=s3` and recreate api/workers. Leave `ATTESTRA_S3_ENDPOINT` empty for AWS S3.
+
+5. **Containers inherit the instance role** via the host metadata service (no extra volume). Confirm inside the API container after recreate:
+
+```bash
+docker compose -f compose.yaml -f compose.prod.yaml exec api printenv ATTESTRA_STORAGE ATTESTRA_S3_BUCKET
+```
 
 Preflight:
 
@@ -307,9 +354,10 @@ Common failures on first bring-up and how to resolve them.
 | Compose config error about missing variable | Overlay fail-fast | Fill `.env`; re-run `config --quiet` |
 | API exits on bypass / APP_ENV | Bypass true under production | Set both bypasses to `false` |
 | `/api/ready` 503 / `mongo.ok` false | Atlas IP, URI, TLS | `logs migrate` / `logs api`; Atlas Network Access |
+| Login works; create engagement 500 / “not in Mongo” | Write failed (Compose Mongo wire is fine). Rows are in Atlas DB `attestra` / collection `engagements`; `/data` is files only | `curl /api/health` (`persistence=mongo`); `logs api` on `POST /engagements/new`; Atlas user `readWrite` on `attestra`; URI/DB in EC2 `.env` must match the Atlas project you inspect |
 | Scans stay Queued | Worker or scanner pull | `logs worker`; `scanner-pull` exit code; Docker socket |
 | Site unreachable on `:8000` from internet | By design | Use nginx on 443 |
-| Scanner volume / permission errors | Wrong host data path | Absolute `ATTESTRA_DOCKER_HOST_DATA_DIR` |
+| Scanner volume / permission errors | Wrong host data path or ownership | Absolute `ATTESTRA_DOCKER_HOST_DATA_DIR`; `chown 10001:10001` on that host path |
 
 ## Related docs
 

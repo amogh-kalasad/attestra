@@ -42,6 +42,12 @@ def ensure_indexes(db: Database) -> None:
     db[C.TENANT_MEMBERSHIPS].create_index([("user_id", ASCENDING), ("tenant_id", ASCENDING)], unique=True)
     db[C.TENANT_MEMBERSHIPS].create_index("tenant_id")
     db[C.USER_INVITES].create_index("token_hash", unique=True)
+    # Portal OAuth-style refresh tokens (attestra.auth.session); TTL via expires_at.
+    db["refresh_sessions"].create_index("token_hash", unique=True)
+    db["refresh_sessions"].create_index("family_id")
+    db["refresh_sessions"].create_index("expires_at", expireAfterSeconds=0)
+    db["refresh_sessions"].create_index([("user_id", ASCENDING), ("status", ASCENDING)])
+    db["revoked_sessions"].create_index("expires_at", expireAfterSeconds=0)
     db[C.ENGAGEMENTS].create_index("tenant_id")
     db[C.ENGAGEMENTS].create_index([("tenant_id", ASCENDING), ("status", ASCENDING)])
     db[C.ASSETS].create_index("engagement_id")

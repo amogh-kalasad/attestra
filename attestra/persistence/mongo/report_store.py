@@ -95,7 +95,11 @@ def create(
 
     def _txn(session):
         db[C.REPORTS].insert_one(doc, session=session)
-        AuditRepository(db).append(session, actor, "report.generate", "report", rid, **(audit_details or {}))
+        from attestra.persistence.mongo.tenant import SYSTEM_SCOPE
+
+        AuditRepository(db, tenant_ids=SYSTEM_SCOPE).append(
+            session, actor, "report.generate", "report", rid, **(audit_details or {})
+        )
         return doc
 
     return _view(with_transaction(_txn))
@@ -130,7 +134,11 @@ def transition(
         )
         if new is None:
             raise ReportConflict("report changed concurrently; reload and try again")
-        AuditRepository(db).append(session, actor, action, "report", int(report_id), **(audit_details or {}))
+        from attestra.persistence.mongo.tenant import SYSTEM_SCOPE
+
+        AuditRepository(db, tenant_ids=SYSTEM_SCOPE).append(
+            session, actor, action, "report", int(report_id), **(audit_details or {})
+        )
         return new
 
     return _view(with_transaction(_txn))

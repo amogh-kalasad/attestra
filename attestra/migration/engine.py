@@ -21,7 +21,9 @@ def validate(*, mongo_uri: str | None = None, mongo_db: str | None = None) -> di
     db = _ensure_target(mongo_uri, mongo_db)
     from attestra.persistence.mongo.repositories.ops import AuditRepository
 
-    ok, bad = AuditRepository(db).verify()
+    from attestra.persistence.mongo.tenant import SYSTEM_SCOPE
+
+    ok, bad = AuditRepository(db, tenant_ids=SYSTEM_SCOPE).verify()
     return {"ok": ok, "audit_chain_ok": ok, "audit_first_bad_id": bad}
 
 

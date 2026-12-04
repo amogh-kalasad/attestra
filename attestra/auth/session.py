@@ -1,4 +1,15 @@
-"""Signed session cookies for the web UI."""
+"""Portal browser sessions: short-lived access cookie + rotating refresh cookie.
+
+Production shape (OAuth-style for a server-rendered portal):
+* ``attestra_session`` — HMAC-signed access token (minutes).
+* ``attestra_refresh`` — opaque refresh token (days), stored hashed in Mongo, rotated on use.
+* Logout revokes the access ``sid`` and the refresh family.
+* Reuse of a rotated refresh token revokes the whole family (theft detection).
+
+Transparent renew: :func:`resolve_browser_session` refreshes when access is missing/expired
+and queues Set-Cookie updates for :class:`SessionCookieMiddleware`.
+"""
+# @lat: [[interfaces#Configuration#Production hardening controls]]
 
 from __future__ import annotations
 
@@ -6,18 +17,51 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import secrets
 import time
 from base64 import urlsafe_b64decode, urlsafe_b64encode
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import Response
 
 from attestra import config
 
-COOKIE_NAME = "attestra_session"
-SESSION_MAX_AGE_S = 86400 * 7
+COOKIE_NAME = "attestra_session"  # access token cookie (stable name for existing clients/tests)
+ACCESS_COOKIE_NAME = COOKIE_NAME
+REFRESH_COOKIE_NAME = "attestra_refresh"
+
+ACCESS_MAX_AGE_S = int(os.environ.get("ATTESTRA_ACCESS_TOKEN_TTL_S", "900"))  # 15 minutes
+REFRESH_MAX_AGE_S = int(os.environ.get("ATTESTRA_REFRESH_TOKEN_TTL_S", str(86400 * 7)))  # 7 days
+# Legacy alias: absolute browser session lifetime tracks the refresh token.
+SESSION_MAX_AGE_S = REFRESH_MAX_AGE_S
+
 REVOKED_COLLECTION = "revoked_sessions"
+REFRESH_COLLECTION = "refresh_sessions"
+_REQUEST_COOKIE_STATE = "attestra_session_cookies"
 
 log = logging.getLogger("attestra.auth.session")
+
+
+class SessionStoreError(RuntimeError):
+    """Refresh-token persistence failed (Atlas/Mongo unreachable or not initialised)."""
+
+
+@dataclass(frozen=True)
+class SessionTokens:
+    """Issued access + refresh pair for the portal."""
+
+    access_token: str
+    refresh_token: str
+    user_id: int
+    username: str
+    family_id: str
+    access_max_age_s: int = ACCESS_MAX_AGE_S
+    refresh_max_age_s: int = REFRESH_MAX_AGE_S
 
 
 def _secret() -> bytes:
@@ -31,7 +75,7 @@ def _sign(payload: bytes) -> str:
     return urlsafe_b64encode(payload + b"." + sig).decode("ascii")
 
 
-def _unsign(token: str, *, max_age_s: int = SESSION_MAX_AGE_S) -> dict | None:
+def _unsign(token: str, *, max_age_s: int) -> dict | None:
     try:
         raw = urlsafe_b64decode(token.encode("ascii"))
         # The HMAC digest is raw bytes and may itself contain b".", so split at its fixed length.
@@ -49,16 +93,20 @@ def _unsign(token: str, *, max_age_s: int = SESSION_MAX_AGE_S) -> dict | None:
         return None
 
 
-def issue_session(user_id: int, username: str) -> str:
-    sid = secrets.token_urlsafe(16)  # SEC-008: lets logout revoke this token server-side
-    payload = json.dumps({"uid": user_id, "u": username, "ts": time.time(), "sid": sid}, separators=(",", ":")).encode()
-    return _sign(payload)
+def _hash_refresh(token: str) -> str:
+    return hashlib.sha256(token.encode("ascii")).hexdigest()
 
 
 def _revoked_col():
     from attestra.persistence.mongo.client import get_db
 
     return get_db()[REVOKED_COLLECTION]
+
+
+def _refresh_col():
+    from attestra.persistence.mongo.client import get_db
+
+    return get_db()[REFRESH_COLLECTION]
 
 
 def _is_revoked(sid: str) -> bool:
@@ -68,35 +116,208 @@ def _is_revoked(sid: str) -> bool:
         return False
 
 
+def _revoke_access_sid(sid: str, *, issued_at: float | None = None) -> None:
+    if not sid:
+        return
+    expires = datetime.fromtimestamp(float(issued_at or time.time()), UTC) + timedelta(seconds=ACCESS_MAX_AGE_S)
+    # Keep revocation records at least as long as a refresh lifetime so a stale access copy dies.
+    refresh_horizon = datetime.now(UTC) + timedelta(seconds=REFRESH_MAX_AGE_S)
+    if expires < refresh_horizon:
+        expires = refresh_horizon
+    try:
+        col = _revoked_col()
+        col.create_index("expires_at", expireAfterSeconds=0)
+        col.update_one({"_id": str(sid)}, {"$set": {"expires_at": expires}}, upsert=True)
+    except Exception:
+        log.warning("session_revoke_failed", exc_info=True)
+
+
+def _ensure_refresh_indexes() -> None:
+    try:
+        col = _refresh_col()
+        col.create_index("token_hash", unique=True)
+        col.create_index("family_id")
+        col.create_index("expires_at", expireAfterSeconds=0)
+        col.create_index([("user_id", 1), ("status", 1)])
+    except Exception:
+        log.warning("refresh_index_ensure_failed", exc_info=True)
+
+
+def _store_refresh(
+    *,
+    token: str,
+    family_id: str,
+    user_id: int,
+    username: str,
+    expires_at: datetime,
+) -> None:
+    _ensure_refresh_indexes()
+    now = datetime.now(UTC)
+    _refresh_col().insert_one(
+        {
+            "token_hash": _hash_refresh(token),
+            "family_id": family_id,
+            "user_id": int(user_id),
+            "username": username,
+            "status": "active",
+            "created_at": now,
+            "expires_at": expires_at,
+            "revoked_at": None,
+            "replaced_by": None,
+        }
+    )
+
+
+def _revoke_family(family_id: str) -> None:
+    if not family_id:
+        return
+    now = datetime.now(UTC)
+    try:
+        _refresh_col().update_many(
+            {"family_id": family_id, "status": {"$ne": "revoked"}},
+            {"$set": {"status": "revoked", "revoked_at": now}},
+        )
+    except Exception:
+        log.warning("refresh_family_revoke_failed", exc_info=True)
+
+
+def issue_session_pair(user_id: int, username: str, *, family_id: str | None = None) -> SessionTokens:
+    """Mint a new access + refresh pair (login or successful rotate).
+
+    Persists the refresh token hash in Atlas/Mongo via ``ATTESTRA_MONGODB_URI``. Raises
+    :class:`SessionStoreError` when that write fails so portal login cannot leave an
+    access-only half-session that dies after ``ACCESS_MAX_AGE_S`` with no renew path.
+    """
+    fid = family_id or secrets.token_urlsafe(16)
+    access_sid = secrets.token_urlsafe(16)
+    access_payload = json.dumps(
+        {"uid": int(user_id), "u": username, "ts": time.time(), "sid": access_sid, "fid": fid, "typ": "a"},
+        separators=(",", ":"),
+    ).encode()
+    access_token = _sign(access_payload)
+    refresh_token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(UTC) + timedelta(seconds=REFRESH_MAX_AGE_S)
+    try:
+        _store_refresh(
+            token=refresh_token,
+            family_id=fid,
+            user_id=int(user_id),
+            username=username,
+            expires_at=expires_at,
+        )
+    except Exception as exc:
+        log.exception("refresh_store_failed")
+        raise SessionStoreError("session persistence unavailable") from exc
+    return SessionTokens(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        user_id=int(user_id),
+        username=username,
+        family_id=fid,
+        access_max_age_s=ACCESS_MAX_AGE_S,
+        refresh_max_age_s=REFRESH_MAX_AGE_S,
+    )
+
+
+def issue_session(user_id: int, username: str) -> str:
+    """Access-token only helper for tests/compat. Portal login must use :func:`issue_session_pair`."""
+    access_sid = secrets.token_urlsafe(16)
+    access_payload = json.dumps(
+        {"uid": int(user_id), "u": username, "ts": time.time(), "sid": access_sid, "fid": "", "typ": "a"},
+        separators=(",", ":"),
+    ).encode()
+    return _sign(access_payload)
+
+
 def read_session(token: str | None) -> dict | None:
+    """Validate the access cookie. Returns ``{uid, u, ts, sid, fid, ...}`` or None."""
     if not token:
         return None
-    data = _unsign(token)
-    if data and data.get("sid") and _is_revoked(str(data["sid"])):
+    data = _unsign(token, max_age_s=ACCESS_MAX_AGE_S)
+    if not data:
+        return None
+    if data.get("typ") not in (None, "a"):  # None: legacy tokens minted before typ field
+        return None
+    if data.get("sid") and _is_revoked(str(data["sid"])):
         return None
     return data
 
 
+def rotate_refresh(refresh_token: str | None) -> SessionTokens | None:
+    """Consume a refresh token and return a new pair. Reuse of a rotated token kills the family."""
+    if not refresh_token:
+        return None
+    from pymongo import ReturnDocument
+
+    token_hash = _hash_refresh(refresh_token)
+    now = datetime.now(UTC)
+    try:
+        col = _refresh_col()
+        # Atomically claim the active row so concurrent refreshes cannot both succeed.
+        doc = col.find_one_and_update(
+            {"token_hash": token_hash, "status": "active", "expires_at": {"$gt": now}},
+            {"$set": {"status": "rotated", "revoked_at": now}},
+            return_document=ReturnDocument.BEFORE,
+        )
+    except Exception:
+        log.warning("refresh_lookup_failed", exc_info=True)
+        return None
+    if doc is None:
+        try:
+            stale = col.find_one({"token_hash": token_hash})
+        except Exception:
+            return None
+        if stale is not None:
+            # Refresh-token reuse or expiry race: revoke the whole family (possible theft).
+            _revoke_family(str(stale.get("family_id") or ""))
+            log.warning("refresh_reuse_detected family=%s", stale.get("family_id"))
+        return None
+    try:
+        pair = issue_session_pair(int(doc["user_id"]), str(doc.get("username") or ""), family_id=str(doc["family_id"]))
+    except SessionStoreError:
+        # Atlas write failed after claim: put the old refresh back so the user can retry.
+        try:
+            col.update_one(
+                {"_id": doc["_id"]},
+                {"$set": {"status": "active", "revoked_at": None, "replaced_by": None}},
+            )
+        except Exception:
+            log.warning("refresh_rotate_rollback_failed", exc_info=True)
+        return None
+    try:
+        col.update_one({"_id": doc["_id"]}, {"$set": {"replaced_by": _hash_refresh(pair.refresh_token)}})
+    except Exception:
+        log.warning("refresh_rotate_mark_failed", exc_info=True)
+    return pair
+
+
 def revoke_session(token: str | None) -> bool:
-    """SEC-008: server-side logout. The revocation record expires with the token (TTL index)."""
-    data = _unsign(token) if token else None
+    """SEC-008: revoke the access ``sid`` (and its refresh family when ``fid`` is present)."""
+    data = _unsign(token, max_age_s=REFRESH_MAX_AGE_S) if token else None  # allow revoke after access TTL
     if not data or not data.get("sid"):
         return False
-    expires = datetime.fromtimestamp(float(data.get("ts", 0)), UTC) + timedelta(seconds=SESSION_MAX_AGE_S)
-    try:
-        col = _revoked_col()
-        col.create_index("expires_at", expireAfterSeconds=0)
-        col.update_one({"_id": str(data["sid"])}, {"$set": {"expires_at": expires}}, upsert=True)
-        return True
-    except Exception:
-        log.warning("session_revoke_failed", exc_info=True)
+    _revoke_access_sid(str(data["sid"]), issued_at=float(data.get("ts") or time.time()))
+    if data.get("fid"):
+        _revoke_family(str(data["fid"]))
+    return True
+
+
+def revoke_refresh_token(refresh_token: str | None) -> bool:
+    """Revoke the refresh token and its family (logout with refresh cookie present)."""
+    if not refresh_token:
         return False
+    try:
+        doc = _refresh_col().find_one({"token_hash": _hash_refresh(refresh_token)})
+    except Exception:
+        return False
+    if not doc:
+        return False
+    _revoke_family(str(doc.get("family_id") or ""))
+    return True
 
 
 def cookie_secure() -> bool:
     """SEC-002: mark cookies Secure when served over HTTPS (staging/production or an https public URL)."""
-    import os
-
     flag = os.environ.get("ATTESTRA_COOKIE_SECURE", "").strip().lower()
     if flag in ("1", "true", "yes", "on"):
         return True
@@ -105,3 +326,97 @@ def cookie_secure() -> bool:
     if config.get_app_env() in ("staging", "production"):
         return True
     return os.environ.get("ATTESTRA_PUBLIC_URL", "").lower().startswith("https://")
+
+
+def _cookie_kwargs(*, max_age: int) -> dict[str, Any]:
+    return {
+        "httponly": True,
+        "samesite": "lax",
+        "secure": cookie_secure(),
+        "max_age": int(max_age),
+        "path": "/",
+    }
+
+
+def set_session_cookies(response: Response, tokens: SessionTokens) -> None:
+    """Attach access + refresh cookies to a login/refresh response."""
+    response.set_cookie(
+        ACCESS_COOKIE_NAME,
+        tokens.access_token,
+        **_cookie_kwargs(max_age=tokens.access_max_age_s),
+    )
+    response.set_cookie(
+        REFRESH_COOKIE_NAME,
+        tokens.refresh_token,
+        **_cookie_kwargs(max_age=tokens.refresh_max_age_s),
+    )
+
+
+def clear_session_cookies(response: Response) -> None:
+    """Delete both portal session cookies."""
+    secure = cookie_secure()
+    response.delete_cookie(ACCESS_COOKIE_NAME, path="/", secure=secure, httponly=True, samesite="lax")
+    response.delete_cookie(REFRESH_COOKIE_NAME, path="/", secure=secure, httponly=True, samesite="lax")
+
+
+def _cookie_queue(request: Request) -> list[dict[str, Any]]:
+    bucket = getattr(request.state, _REQUEST_COOKIE_STATE, None)
+    if bucket is None:
+        bucket = []
+        setattr(request.state, _REQUEST_COOKIE_STATE, bucket)
+    return bucket
+
+
+def queue_session_cookies(request: Request, tokens: SessionTokens) -> None:
+    """Queue cookie updates for :class:`SessionCookieMiddleware` (transparent refresh)."""
+    _cookie_queue(request).append(
+        {
+            "op": "set",
+            "access": tokens.access_token,
+            "refresh": tokens.refresh_token,
+            "access_max_age": tokens.access_max_age_s,
+            "refresh_max_age": tokens.refresh_max_age_s,
+        }
+    )
+
+
+def apply_queued_session_cookies(request: Request, response: Response) -> None:
+    pending = getattr(request.state, _REQUEST_COOKIE_STATE, None) or []
+    for item in pending:
+        if item.get("op") == "clear":
+            clear_session_cookies(response)
+        elif item.get("op") == "set":
+            tokens = SessionTokens(
+                access_token=str(item["access"]),
+                refresh_token=str(item["refresh"]),
+                user_id=0,
+                username="",
+                family_id="",
+                access_max_age_s=int(item["access_max_age"]),
+                refresh_max_age_s=int(item["refresh_max_age"]),
+            )
+            set_session_cookies(response, tokens)
+    setattr(request.state, _REQUEST_COOKIE_STATE, [])
+
+
+def resolve_browser_session(request: Request) -> dict | None:
+    """Read access cookie, or rotate via refresh and queue new cookies on ``request.state``."""
+    data = read_session(request.cookies.get(ACCESS_COOKIE_NAME))
+    if data and data.get("uid"):
+        return data
+    pair = rotate_refresh(request.cookies.get(REFRESH_COOKIE_NAME))
+    if pair is None:
+        return None
+    queue_session_cookies(request, pair)
+    # Synthetic access claims for this request (new access cookie goes out on the response).
+    return {"uid": pair.user_id, "u": pair.username, "sid": pair.family_id, "fid": pair.family_id, "ts": time.time()}
+
+
+class SessionCookieMiddleware(BaseHTTPMiddleware):
+    """Apply queued access/refresh Set-Cookie headers after the route runs."""
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+        setattr(request.state, _REQUEST_COOKIE_STATE, [])
+        response = await call_next(request)
+        apply_queued_session_cookies(request, response)
+        return response

@@ -1,9 +1,9 @@
 ﻿"""MongoDB-native webhook service (same rules as ``webhooks.service``, dict documents).
 
 Endpoint secrets are encrypted at rest and decrypted only to sign a delivery.
-Every function takes ``db`` (a pymongo Database) and ``tenant_ids`` (``None`` = unscoped
-operator/admin; a frozenset = the caller's tenants, see
-``service_bridge.tenant_ids_for_principal``).
+Caller-facing helpers take ``db`` and ``tenant_ids``. Prefer ``SYSTEM_SCOPE`` (or an
+explicit frozenset) over bare ``None`` so ``ATTESTRA_TENANT_STRICT=1`` does not deny
+platform emit/dispatch. See ``service_bridge.tenant_ids_for_principal``.
 """
 
 from __future__ import annotations
@@ -34,7 +34,9 @@ log = logging.getLogger(__name__)
 
 
 def _audit(db, actor: str, action: str, entity: str, entity_id, **details) -> None:
-    AuditRepository(db).record(actor, action, entity, entity_id, **details)
+    from attestra.persistence.mongo.tenant import SYSTEM_SCOPE
+
+    AuditRepository(db, tenant_ids=SYSTEM_SCOPE).record(actor, action, entity, entity_id, **details)
 
 
 def _ep_obj(ep: dict[str, Any]) -> SimpleNamespace:
@@ -162,9 +164,14 @@ def finding_data(f: dict, **extra) -> dict:
 
 
 def emit(db, event: str, *, tenant_id: int, data: dict, finding: dict | None = None, actor: str = "system") -> list[dict]:
-    """Queue deliveries for subscribed endpoints and run matching workflow rules (system scope)."""
-    eps = WebhookEndpointRepository(db)
-    deliveries = WebhookDeliveryRepository(db)
+    """Queue deliveries for subscribed endpoints and run matching workflow rules.
+
+    Scoped to ``frozenset({tenant_id})`` so ``ATTESTRA_TENANT_STRICT=1`` does not deny
+    platform emit paths that previously built repositories with bare ``None``.
+    """
+    scope = frozenset({int(tenant_id)})
+    eps = WebhookEndpointRepository(db, tenant_ids=scope)
+    deliveries = WebhookDeliveryRepository(db, tenant_ids=scope)
     out: list[dict] = []
     queued: set[int] = set()
     for ep in eps.list(tenant_id=tenant_id, active_only=True):
@@ -172,7 +179,7 @@ def emit(db, event: str, *, tenant_id: int, data: dict, finding: dict | None = N
             out.append(deliveries.queue(ep, event, data))
             queued.add(int(ep["id"]))
     if finding is not None:
-        for rule in WorkflowRuleRepository(db).list(tenant_id=tenant_id, active_only=True):
+        for rule in WorkflowRuleRepository(db, tenant_ids=scope).list(tenant_id=tenant_id, active_only=True):
             if not rule_matches(rule, event, finding):
                 continue
             if rule["action"] == "notify" and rule.get("endpoint_id") and int(rule["endpoint_id"]) not in queued:
@@ -181,8 +188,9 @@ def emit(db, event: str, *, tenant_id: int, data: dict, finding: dict | None = N
                     out.append(deliveries.queue(ep, event, {**data, "rule_id": rule["id"]}))
                     queued.add(int(ep["id"]))
             elif rule["action"] == "assign":
-                FindingAssignmentRepository(db).create(finding["id"], rule["assignee"], rule_id=rule["id"],
-                                                      assigned_by=f"rule:{rule['id']}")
+                FindingAssignmentRepository(db, tenant_ids=scope).create(
+                    finding["id"], rule["assignee"], rule_id=rule["id"], assigned_by=f"rule:{rule['id']}"
+                )
                 _audit(db, actor, "finding.assigned", "finding", finding["id"], assignee=rule["assignee"], rule_id=rule["id"])
             elif rule["action"] == "ticket":
                 # Ticket sync is still SQL-backed (integrations.tickets); record the skip so it is visible.
@@ -231,8 +239,14 @@ def safe_emit_scan(db, run: dict, event: str, *, actor: str = "system", **extra)
 def deliver(db, d: dict, *, sender=None, now: datetime | None = None) -> dict:
     """Send one (claimed) delivery and persist the outcome. Same retry/backoff as SQL."""
     now = ensure_utc(now) or utcnow()
-    repo = WebhookDeliveryRepository(db)
-    eps = WebhookEndpointRepository(db)
+    tid = d.get("tenant_id")
+    scope = frozenset({int(tid)}) if tid is not None else None
+    if scope is None:
+        from attestra.persistence.mongo.tenant import SYSTEM_SCOPE
+
+        scope = SYSTEM_SCOPE
+    repo = WebhookDeliveryRepository(db, tenant_ids=scope)
+    eps = WebhookEndpointRepository(db, tenant_ids=scope)
     ep = eps.get(int(d["endpoint_id"]))
     if not ep or not ep.get("active"):
         return repo.finish(d["id"], status="failed", last_error="endpoint inactive") or d
@@ -271,8 +285,12 @@ def deliver(db, d: dict, *, sender=None, now: datetime | None = None) -> dict:
 
 
 def dispatch_due(db, *, sender=None, now: datetime | None = None, limit: int = 50, tenant_ids: TenantIds = None) -> list[dict]:
+    """Claim and send due deliveries. Bare ``None`` becomes ``SYSTEM_SCOPE`` under strict mode."""
+    from attestra.persistence.mongo.tenant import SYSTEM_SCOPE
+
     now = ensure_utc(now) or utcnow()
-    claimed = WebhookDeliveryRepository(db, tenant_ids=tenant_ids).claim_due(now=now, limit=limit)
+    scope = SYSTEM_SCOPE if tenant_ids is None else tenant_ids
+    claimed = WebhookDeliveryRepository(db, tenant_ids=scope).claim_due(now=now, limit=limit)
     return [deliver(db, d, sender=sender, now=now) for d in claimed]
 
 

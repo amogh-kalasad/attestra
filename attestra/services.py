@@ -167,35 +167,22 @@ def assert_evidence_path_readable(path: Path, tenant_id: int) -> Path:
 
 
 def read_stored_bytes(path: Path) -> bytes:
-    """Bytes behind a stored path; follows ``mongo://`` sidecar records written by :func:`_store`."""
-    data = Path(path).read_bytes()
-    if data.startswith(b"mongo://") and len(data) < 1024 and b"\n" not in data.strip():
-        from attestra.storage.mongo import MongoStorage
+    """Bytes behind a stored path; follows ``mongo://`` / ``s3://`` / ``local://`` sidecars from :func:`_store`."""
+    from attestra.storage.resolve import read_path_bytes
 
-        return MongoStorage().get(data.decode("utf-8").strip())
-    return data
+    return read_path_bytes(path)
 
 
 def read_evidence_bytes(path: Path | str, tenant_id: int) -> bytes:
-    """Tenant-checked evidence read for API/UI downloads (local files and GridFS).
+    """Tenant-checked evidence read for API/UI downloads (local file, GridFS, or S3).
 
     Stable signature: ``read_evidence_bytes(ev.path, engagement.tenant_id) -> bytes``.
     Raises LookupError when the file is outside the tenant roots or missing.
     """
-    resolved = assert_evidence_path_readable(Path(path), tenant_id)
-    data = resolved.read_bytes()
-    if data.startswith(b"mongo://") and len(data) < 1024:
-        uri = data.decode("utf-8").strip()
-        key = uri[len("mongo://"):]
-        if key.startswith("tenants/") and not key.startswith(f"tenants/{int(tenant_id)}/"):
-            raise LookupError("evidence not found")
-        from attestra.storage.mongo import MongoStorage
+    from attestra.storage.resolve import read_tenant_path_bytes
 
-        try:
-            return MongoStorage().get(uri)
-        except FileNotFoundError as exc:
-            raise LookupError("evidence not found") from exc
-    return data
+    resolved = assert_evidence_path_readable(Path(path), tenant_id)
+    return read_tenant_path_bytes(resolved, tenant_id)
 
 
 def client_may_download_evidence(role: str, kind: str) -> bool:
