@@ -1567,10 +1567,13 @@ def generate_report(
     config.ensure_dirs()
     suffix = f"-{framework}" if framework else ""
     report_dir = config.DATA_DIR / "tenants" / str(eng.tenant_id) / "reports"
-    report_dir.mkdir(parents=True, exist_ok=True)
     path = report_dir / f"eng{eng.id}-{kind}{suffix}-v{version}.html"
-    path.write_bytes(html)
-    path.chmod(0o444)
+    from attestra.storage.resolve import write_local_bytes
+
+    try:
+        write_local_bytes(path, html, mode=0o444)
+    except PermissionError as exc:
+        raise services.ServiceError(str(exc)) from exc
 
     from attestra.persistence.mongo import report_store
     from attestra.storage.report_bytes import put_report_object

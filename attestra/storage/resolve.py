@@ -93,6 +93,68 @@ def write_uri_sidecar(path: Path | str, uri: str) -> None:
 replace_path_with_uri_sidecar = write_uri_sidecar
 
 
+def write_local_bytes(path: Path | str, data: bytes, *, mode: int = 0o444) -> Path:
+    """Write ``data`` to ``path`` with temp+replace fallback when in-place write fails.
+
+    Report HTML (and similar sealed files) live under ``DATA_DIR/tenants/<id>/…``.
+    On EC2 DooD the host tree is often root-owned while the API runs as uid 10001,
+    so a plain ``Path.write_bytes`` raises ``PermissionError``. Mirrors the
+    resilience of [[attestra/storage/resolve.py#write_uri_sidecar]] for binary payloads.
+    """
+    # @lat: [[reports#Generation]]
+    target = Path(path)
+    parent = target.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    try:
+        parent.chmod(0o775)
+    except OSError:
+        pass
+    try:
+        if target.exists():
+            target.chmod(0o666)
+    except OSError:
+        pass
+
+    def _finalize() -> None:
+        try:
+            target.chmod(mode)
+        except OSError:
+            pass
+
+    try:
+        target.write_bytes(data)
+        _finalize()
+        return target
+    except OSError:
+        tmp = parent / f".{target.name}.tmp.{os.getpid()}"
+        try:
+            tmp.write_bytes(data)
+            try:
+                os.replace(tmp, target)
+            except OSError:
+                try:
+                    target.unlink(missing_ok=True)
+                except TypeError:
+                    if target.exists():
+                        target.unlink()
+                except OSError:
+                    pass
+                tmp.replace(target)
+            _finalize()
+            return target
+        except OSError as exc:
+            if tmp.exists():
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+            raise PermissionError(
+                f"cannot write {target}: {exc}. "
+                "On Docker/EC2, chown the host data dir to the container user "
+                "(usually uid 10001), e.g. sudo chown -R 10001:10001 /opt/attestra/data"
+            ) from exc
+
+
 def storage_key_from_uri(uri: str) -> str:
     """Object key inside a storage URI (scheme stripped; s3 drops bucket)."""
     if uri.startswith("mongo://"):

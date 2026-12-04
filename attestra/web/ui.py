@@ -2608,7 +2608,7 @@ def ui_generate_report(request: Request, eid: int, kind: str = Form(...), framew
             services.get_engagement(s, eid, principal)
             r = generate_report(s, eid, kind=kind, framework=framework, actor=principal.actor, user_id=principal.user_id)
             rid = r.id
-    except (services.ServiceError, LookupError, ValueError) as e:
+    except (services.ServiceError, LookupError, ValueError, PermissionError, OSError) as e:
         return _back(url, error=str(e), anchor="#reports")
     return _back(
         url,
