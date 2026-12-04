@@ -367,6 +367,7 @@ Common failures on first bring-up and how to resolve them.
 | `/api/ready` 503 / `mongo.ok` false | Atlas IP, URI, TLS | `logs migrate` / `logs api`; Atlas Network Access |
 | Login works; create engagement 500 / “not in Mongo” | Write failed (Compose Mongo wire is fine). Rows are in Atlas DB `attestra` / collection `engagements`; `/data` is files only | `curl /api/health` (`persistence=mongo`); `logs api` on `POST /engagements/new`; Atlas user `readWrite` on `attestra`; URI/DB in EC2 `.env` must match the Atlas project you inspect |
 | Scans stay Queued | Worker or scanner pull | `logs worker`; `scanner-pull` exit code; Docker socket |
+| Want live scanner progress | Mid-run tool stdout/stderr | `docker compose logs -f worker` (logger `attestra.scanner`) or open the scan page **Scanner log** panel; file `data/raw/scan-{id}/live.log` |
 | ZAP/Nuclei exit 126 / `permission denied` on `docker.sock` | Worker uid 10001 lacks the host `docker` group | Socket is often `root:docker` 660 (not `root:root`). Set `ATTESTRA_DOCKER_SOCK_GID` in `.env` to `stat -c '%g' /var/run/docker.sock` (e.g. `109`), recreate workers, then `compose exec worker id` should list that GID and `docker info` should succeed |
 | Site unreachable on `:8000` from internet | By design | Use nginx on 443 |
 | Scanner volume / permission errors | Wrong host data path or ownership | Absolute `ATTESTRA_DOCKER_HOST_DATA_DIR`; `chown -R 10001:10001 /opt/attestra/data` and `chmod -R a+rwX /opt/attestra/data/raw` (ZAP often writes as uid 1000) |

@@ -339,14 +339,24 @@ def _run_one_job(s: Session, job: Job, *, cancel: threading.Event | None = None)
         except BaseException:
             plan.cleanup()
             raise
+    # Live tee: worker logger + raw/scan-{id}/live.log for compose logs and UI poll.
+    from attestra.runner.scan_log import scan_log_context
+
+    redact_vals = tuple(kwargs.get("redact_values") or ())
     try:
-        if run.tool == "nuclei":
-            result = adapter.scan(target, intrusive_allowed=bool(asset.intrusive_allowed), **kwargs)  # type: ignore[call-arg]
-        elif run.tool in ("zap", "webcheck"):
-            scope = scope_for_engagement(s, run.engagement_id)
-            result = adapter.scan(target, scope=scope, **kwargs)  # type: ignore[call-arg]
-        else:
-            result = adapter.scan(target, **kwargs)
+        with scan_log_context(
+            scan_run_id=run.id,
+            tool=run.tool,
+            out_dir=out_dir,
+            redact_values=redact_vals,
+        ):
+            if run.tool == "nuclei":
+                result = adapter.scan(target, intrusive_allowed=bool(asset.intrusive_allowed), **kwargs)  # type: ignore[call-arg]
+            elif run.tool in ("zap", "webcheck"):
+                scope = scope_for_engagement(s, run.engagement_id)
+                result = adapter.scan(target, scope=scope, **kwargs)  # type: ignore[call-arg]
+            else:
+                result = adapter.scan(target, **kwargs)
     except Exception as exc:  # noqa: BLE001 - a broken scanner run must not stop the worker
         _fail_run(s, run, job, f"{run.tool} could not run: {exc}")
         return
@@ -553,6 +563,7 @@ def _raw_upload_companions(raw_path: Path) -> list[Path]:
         "crawl-summary.json",
         "targets.txt",
         "hosts.txt",
+        "live.log",
     }
 
     def _add(p: Path) -> None:

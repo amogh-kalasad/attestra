@@ -639,6 +639,70 @@
     initEngagementLivePoll();
   }
 
+  /* Poll /api/.../scans/{id}/logs for the scan detail live panel. */
+  function initScanLiveLog() {
+    var cfg = readJsonScript("scan-live-log-poll", null);
+    if (!cfg || !cfg.engagement_id || !cfg.scan_id) return;
+    var pre = document.getElementById("scan-live-log");
+    var statusEl = document.getElementById("scan-live-log-status");
+    var autoEl = document.getElementById("scan-live-log-autoscroll");
+    if (!pre) return;
+    var eid = cfg.engagement_id;
+    var sid = cfg.scan_id;
+    var pollMs = cfg.poll_ms || 2500;
+    var offset = 0;
+    var timer = null;
+    var terminal = { completed: 1, failed: 1, cancelled: 1, refused: 1, done: 1, quarantined: 1 };
+    var sawText = false;
+
+    function setStatus(text) {
+      if (statusEl) statusEl.textContent = text || "";
+    }
+
+    function appendText(chunk) {
+      if (!chunk) return;
+      if (!sawText) {
+        pre.textContent = "";
+        sawText = true;
+      }
+      pre.textContent += chunk;
+      if (autoEl && autoEl.checked) {
+        pre.scrollTop = pre.scrollHeight;
+      }
+    }
+
+    function tick() {
+      var url = "/api/engagements/" + eid + "/scans/" + sid + "/logs?offset=" + offset;
+      fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } })
+        .then(function (res) {
+          if (!res.ok) throw new Error("log poll " + res.status);
+          return res.json();
+        })
+        .then(function (data) {
+          if (typeof data.offset === "number") offset = data.offset;
+          appendText(data.text || "");
+          var st = data.status || cfg.status || "";
+          if (data.done || terminal[st]) {
+            setStatus(sawText ? "Final log · status " + st : "No log captured · status " + st);
+            if (timer) {
+              clearInterval(timer);
+              timer = null;
+            }
+            return;
+          }
+          setStatus(sawText ? "Streaming · status " + st : "Waiting for worker…");
+        })
+        .catch(function () {
+          setStatus("Log poll failed — retrying…");
+        });
+    }
+
+    tick();
+    if (!terminal[cfg.status]) {
+      timer = window.setInterval(tick, pollMs);
+    }
+  }
+
   /* Poll scan + automated status while anything is queued/running (no full reload). */
   function initEngagementLivePoll() {
     var cfg = readJsonScript("engagement-live-poll", null);
@@ -897,6 +961,7 @@
     enhance(document);
     initNewEngagementFrameworks();
     initEngagementPage();
+    initScanLiveLog();
     initAiDraftsPage();
     openDetailsFromHash();
     new MutationObserver(function (muts) {

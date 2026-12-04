@@ -1966,6 +1966,38 @@ def get_scan(sid: int, principal: Principal = Depends(require("scan.read"))):
     return _run(fn)
 
 
+@app.get("/api/engagements/{eid}/scans/{sid}/logs")
+def get_scan_logs(
+    eid: int,
+    sid: int,
+    offset: int = 0,
+    principal: Principal = Depends(require("scan.read")),
+):
+    """Poll growing scanner live.log (redacted) for the scan detail UI."""
+    from attestra.runner.scan_log import read_scan_log_chunk
+
+    def fn(s):
+        services.get_engagement(s, eid, principal)
+        run = services.get_scan(s, sid)
+        if int(run.engagement_id) != int(eid):
+            raise LookupError(f"scan {sid} not found")
+        chunk = read_scan_log_chunk(sid, offset=offset, tool=str(run.tool or ""))
+        status = str(run.status or "")
+        done = status not in ("queued", "running")
+        return {
+            "id": run.id,
+            "engagement_id": eid,
+            "status": status,
+            "done": done,
+            "offset": chunk["offset"],
+            "text": chunk["text"],
+            "bytes_total": chunk["bytes_total"],
+            "source": chunk["path"],
+        }
+
+    return _run(fn)
+
+
 @app.post("/api/scans/{sid}/cancel")
 def cancel_scan(sid: int, principal: Principal = Depends(require("scan.start"))):
     """Cancel a queued or running scan. Same permission as starting a scan."""

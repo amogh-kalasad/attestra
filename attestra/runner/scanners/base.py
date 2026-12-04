@@ -119,12 +119,20 @@ def run_process(
     cancel: threading.Event | None = None,
     cwd: str | Path | None = None,
     env: dict | None = None,
+    redact_values: tuple[str, ...] | list[str] | None = None,
 ) -> ProcessResult:
-    """Run argv without a shell; kill the process tree on timeout or cancel."""
+    """Run argv without a shell; kill the process tree on timeout or cancel.
+
+    Stdout/stderr land on temporary files (avoids pipe-buffer deadlock). While the
+    process runs, new bytes are teed line-by-line into ``attestra.scanner`` and
+    ``raw/scan-*/live.log`` when [[attestra.runner.scan_log.scan_log_context]] is bound
+    (or when ``redact_values`` / context supply redaction).
+    """
     for a in argv:
         assert_safe_cli_arg(a)
     timeout = timeout if timeout is not None else config.SCANNER_TIMEOUT_S
     from attestra.runner import k8s_jobs
+    from attestra.runner.scan_log import current_scan_log_context, make_stream_tees
 
     if argv[:2] == ["docker", "run"] and k8s_jobs.enabled():
         # Container platforms: the same scanner invocation runs as a Kubernetes Job (no Docker socket).
@@ -151,11 +159,24 @@ def run_process(
             subprocess, "CREATE_NO_WINDOW", 0
         )
 
+    ctx = current_scan_log_context()
+    redact = tuple(redact_values) if redact_values is not None else (ctx.redact_values if ctx else ())
+    tees = make_stream_tees(
+        out_fh,
+        err_fh,
+        redact_values=redact,
+        scan_run_id=ctx.scan_run_id if ctx else 0,
+        tool=ctx.tool if ctx else "",
+        out_dir=ctx.out_dir if ctx else None,
+    )
+
     try:
         proc = subprocess.Popen(**kwargs)
         deadline = time.monotonic() + timeout
         cancelled = timed_out = False
         while proc.poll() is None:
+            for tee in tees:
+                tee.poll()
             if cancel is not None and cancel.is_set():
                 cancelled = True
                 _kill_process_tree(proc)
@@ -170,6 +191,9 @@ def run_process(
         except subprocess.TimeoutExpired:
             _kill_process_tree(proc)
             proc.wait(timeout=10)
+        for tee in tees:
+            tee.poll()
+            tee.flush()
         out_fh.seek(0)
         err_fh.seek(0)
         stdout, stderr = out_fh.read(), err_fh.read()
@@ -546,7 +570,8 @@ class ScannerAdapter(ABC):
             return ScannerResult(tool=self.name, tool_version=self.version(), error=self.unavailable_reason())
         version = self.version() if not container else f"{self.name} (docker)"
         timeout = self.timeout_s()
-        result = run_process(argv, cancel=cancel, timeout=timeout)
+        # Prefer durable scan_log_context redact; kwargs fill gaps for direct callers.
+        result = run_process(argv, cancel=cancel, timeout=timeout, redact_values=redact)
         self._write_tool_log(out_dir, result, redact)
         if result.cancelled or result.timed_out:
             stop_container(container)

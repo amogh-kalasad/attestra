@@ -1890,6 +1890,7 @@ main.pg-auth { align-items: center; }
 .pg-eng #automated-testing .av-detail { overflow-wrap: anywhere; min-width: 12em; }
 .pg-eng #automated-testing .av-thumb { max-width: 160px; max-height: 110px; border: 1px solid var(--rule-3); border-radius: 6px; margin: 2px; vertical-align: top; }
 .pg-eng #automated-testing pre.av-raw { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; max-height: 420px; overflow-y: auto; max-width: 100%; }
+.pg-scan pre.scan-live-log { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; max-height: 480px; overflow-y: auto; max-width: 100%; padding: 12px; background: var(--panel-2, var(--bg-2, #0f1419)); border-radius: 8px; font-size: 12px; line-height: 1.45; }
 .pg-eng #av-failed-only:checked ~ .av-runs .av-case-pass { display: none; }
 
 /* ---------- P26 Compliance ---------- */

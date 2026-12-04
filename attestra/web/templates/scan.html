@@ -46,4 +46,16 @@
     <tr><th>SHA-256</th><td class="mono">{% if run.raw_sha256 %}{{ run.raw_sha256 }}{% else %}-{% endif %}</td></tr>
   </table>
 </div>
+
+<div class="card" id="scan-live-log-card">
+  <div class="title-row">
+    <h2>Scanner log</h2>
+    <label class="meta"><input type="checkbox" id="scan-live-log-autoscroll" checked> Auto-scroll</label>
+  </div>
+  <p class="meta" id="scan-live-log-status" role="status">
+    {% if run.status in ("queued", "running") %}Streaming from the worker…{% else %}Final log{% endif %}
+  </p>
+  <pre class="mono scan-live-log" id="scan-live-log" aria-live="polite">Waiting for worker…</pre>
+</div>
+<script type="application/json" id="scan-live-log-poll">{"engagement_id": {{ e.id }}, "scan_id": {{ run.id }}, "status": {{ run.status|tojson }}, "poll_ms": 2500}</script>
 {% endblock %}
