@@ -113,10 +113,12 @@ services:
       APP_ENV: ${APP_ENV:-local}
       # Insecure default for local compose only; override via .env / shell.
       ATTESTRA_SESSION_SECRET: ${ATTESTRA_SESSION_SECRET:-attestra-dev-session-change-me}
-      # Portal OAuth-style cookies: short access + rotating refresh (hashed in Atlas).
+      # Portal cookies (api only): short access + rotating refresh (Atlas refresh_sessions).
+      # Access cookie attestra_session; refresh cookie attestra_refresh. See auth/session.py.
       ATTESTRA_ACCESS_TOKEN_TTL_S: ${ATTESTRA_ACCESS_TOKEN_TTL_S:-900}
       ATTESTRA_REFRESH_TOKEN_TTL_S: ${ATTESTRA_REFRESH_TOKEN_TTL_S:-604800}
-      # Empty = auto (Secure when staging/production or https ATTESTRA_PUBLIC_URL).
+      # Empty = auto Secure when APP_ENV is staging/production or ATTESTRA_PUBLIC_URL is https.
+      # compose.prod.yaml forces ATTESTRA_COOKIE_SECURE=1 for EC2.
       ATTESTRA_COOKIE_SECURE: ${ATTESTRA_COOKIE_SECURE:-}
     depends_on:
       migrate:
@@ -238,9 +240,12 @@ services:
       APP_ENV: ${APP_ENV:-local}
       ATTESTRA_SESSION_SECRET: ${ATTESTRA_SESSION_SECRET:-attestra-dev-session-change-me}
       ATTESTRA_WORKER_INSTANCE: "1"
-    # Socket is root:root mode 660; supplementary group 0 lets uid 10001 talk to Docker.
+    # DooD: worker is uid 10001. Socket is often root:root 660 (group 0) or
+    # root:docker 660 (EC2/AL2023 — set ATTESTRA_DOCKER_SOCK_GID from
+    # `stat -c '%g' /var/run/docker.sock`, e.g. 109). Duplicate 0 is harmless.
     group_add:
       - "0"
+      - "${ATTESTRA_DOCKER_SOCK_GID:-0}"
     depends_on:
       api:
         condition: service_healthy
@@ -325,6 +330,7 @@ services:
       ATTESTRA_WORKER_INSTANCE: "2"
     group_add:
       - "0"
+      - "${ATTESTRA_DOCKER_SOCK_GID:-0}"
     depends_on:
       api:
         condition: service_healthy

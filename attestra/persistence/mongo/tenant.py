@@ -81,12 +81,17 @@ def strict_enabled() -> bool:
 
 
 def effective_scope(allowed: Iterable[int] | None, *, where: str = "") -> TenantIds:
-    """Resolve what a scope value means right now.
+    """Resolve what a scope value means right now (call once at repository construction).
 
     * ``SYSTEM_SCOPE`` → ``None`` (unrestricted, explicitly requested).
     * ``None`` → ``None`` when strict mode is off (legacy behaviour), or an empty
       frozenset (deny everything) plus a warning when strict mode is on.
     * anything else → normalized frozenset.
+
+    After this runs, ``None`` always means unrestricted. Helpers such as
+    :func:`require_tenant_access` and :func:`tenant_filter` therefore treat a
+    resolved ``None`` as allow-all and must not call :func:`effective_scope` again
+    (that would re-warn and deny under ``ATTESTRA_TENANT_STRICT=1``).
     """
     if allowed is SYSTEM_SCOPE:
         return None
@@ -107,17 +112,27 @@ def normalize_tenant_ids(tenant_ids: Iterable[int] | None) -> TenantIds:
 
 
 def require_tenant_access(tenant_id: int, allowed: TenantIds) -> None:
-    allowed = effective_scope(allowed, where="require_tenant_access")
-    if allowed is None:
+    """Enforce membership against a scope (resolved or raw).
+
+    ``SYSTEM_SCOPE`` and ``None`` mean unrestricted. An empty frozenset (the
+    strict-mode result of bare ``None`` at :func:`effective_scope`) denies.
+    Do not re-run :func:`effective_scope` here: BaseRepository already resolved
+    ``SYSTEM_SCOPE`` → ``None``, and a second pass would warn and deny admins.
+    """
+    if allowed is None or is_system_scope(allowed):
         return
     if int(tenant_id) not in allowed:
         raise TenantAccessDenied("not found")
 
 
 def tenant_filter(field: str, allowed: TenantIds) -> dict[str, Any]:
-    """Mongo filter fragment for a direct tenant_id (or tenants.id) column."""
-    allowed = effective_scope(allowed, where="tenant_filter")
-    if allowed is None:
+    """Mongo filter fragment for a direct tenant_id (or tenants.id) column.
+
+    Expects a resolved scope from :class:`~attestra.persistence.mongo.repositories.base.BaseRepository`
+    (or an explicit ``SYSTEM_SCOPE`` / frozenset). ``None`` / ``SYSTEM_SCOPE`` → no
+    filter; empty frozenset → match nothing.
+    """
+    if allowed is None or is_system_scope(allowed):
         return {}
     if not allowed:
         return {field: {"$in": []}}
@@ -125,9 +140,12 @@ def tenant_filter(field: str, allowed: TenantIds) -> dict[str, Any]:
 
 
 def engagement_ids_for_tenants(db: Database, allowed: TenantIds) -> list[int] | None:
-    """Return engagement ids visible to ``allowed``, or None if unrestricted."""
-    allowed = effective_scope(allowed, where="engagement_ids_for_tenants")
-    if allowed is None:
+    """Return engagement ids visible to ``allowed``, or None if unrestricted.
+
+    Same resolved-scope contract as :func:`tenant_filter` (no second
+    :func:`effective_scope` pass).
+    """
+    if allowed is None or is_system_scope(allowed):
         return None
     if not allowed:
         return []

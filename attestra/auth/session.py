@@ -39,10 +39,15 @@ ACCESS_MAX_AGE_S = int(os.environ.get("ATTESTRA_ACCESS_TOKEN_TTL_S", "900"))  # 
 REFRESH_MAX_AGE_S = int(os.environ.get("ATTESTRA_REFRESH_TOKEN_TTL_S", str(86400 * 7)))  # 7 days
 # Legacy alias: absolute browser session lifetime tracks the refresh token.
 SESSION_MAX_AGE_S = REFRESH_MAX_AGE_S
+# After a refresh rotates, parallel browser requests (live poll + click) still send the
+# previous cookie. Treat reuse inside this window as a benign race, not theft.
+REFRESH_REUSE_GRACE_S = int(os.environ.get("ATTESTRA_REFRESH_REUSE_GRACE_S", "60"))
 
 REVOKED_COLLECTION = "revoked_sessions"
 REFRESH_COLLECTION = "refresh_sessions"
 _REQUEST_COOKIE_STATE = "attestra_session_cookies"
+_REQUEST_RESOLVED_SESSION = "attestra_resolved_browser_session"
+_MISSING = object()
 
 log = logging.getLogger("attestra.auth.session")
 
@@ -243,8 +248,31 @@ def read_session(token: str | None) -> dict | None:
     return data
 
 
+def _within_reuse_grace(stale: dict[str, Any], *, now: datetime) -> bool:
+    """True when a just-rotated refresh is replayed inside the concurrent-request grace window."""
+    if str(stale.get("status") or "") != "rotated":
+        return False
+    if REFRESH_REUSE_GRACE_S <= 0:
+        return False
+    marker = stale.get("revoked_at") or stale.get("created_at")
+    if marker is None:
+        return False
+    if getattr(marker, "tzinfo", None) is None:
+        marker = marker.replace(tzinfo=UTC)
+    try:
+        age = (now - marker).total_seconds()
+    except Exception:
+        return False
+    return 0 <= age <= float(REFRESH_REUSE_GRACE_S)
+
+
 def rotate_refresh(refresh_token: str | None) -> SessionTokens | None:
-    """Consume a refresh token and return a new pair. Reuse of a rotated token kills the family."""
+    """Consume a refresh token and return a new pair.
+
+    Reuse of a rotated token after the grace window revokes the whole family (theft
+    detection). Reuse inside ``REFRESH_REUSE_GRACE_S`` is treated as a concurrent
+    browser race (live poll + navigation) and mints another pair for the same family.
+    """
     if not refresh_token:
         return None
     from pymongo import ReturnDocument
@@ -267,10 +295,28 @@ def rotate_refresh(refresh_token: str | None) -> SessionTokens | None:
             stale = col.find_one({"token_hash": token_hash})
         except Exception:
             return None
-        if stale is not None:
-            # Refresh-token reuse or expiry race: revoke the whole family (possible theft).
-            _revoke_family(str(stale.get("family_id") or ""))
-            log.warning("refresh_reuse_detected family=%s", stale.get("family_id"))
+        if stale is None:
+            return None
+        family_id = str(stale.get("family_id") or "")
+        if _within_reuse_grace(stale, now=now):
+            # Parallel request still holding the pre-rotate cookie: do not kill the family.
+            try:
+                pair = issue_session_pair(
+                    int(stale["user_id"]),
+                    str(stale.get("username") or ""),
+                    family_id=family_id,
+                )
+                log.info("refresh_reuse_grace family=%s", family_id)
+                return pair
+            except SessionStoreError:
+                log.warning("refresh_reuse_grace_store_failed family=%s", family_id, exc_info=True)
+                return None
+            except Exception:
+                log.warning("refresh_reuse_grace_failed family=%s", family_id, exc_info=True)
+                return None
+        # Refresh-token reuse after grace, or revoked/expired row: revoke the family.
+        _revoke_family(family_id)
+        log.warning("refresh_reuse_detected family=%s status=%s", family_id, stale.get("status"))
         return None
     try:
         pair = issue_session_pair(int(doc["user_id"]), str(doc.get("username") or ""), family_id=str(doc["family_id"]))
@@ -289,7 +335,6 @@ def rotate_refresh(refresh_token: str | None) -> SessionTokens | None:
     except Exception:
         log.warning("refresh_rotate_mark_failed", exc_info=True)
     return pair
-
 
 def revoke_session(token: str | None) -> bool:
     """SEC-008: revoke the access ``sid`` (and its refresh family when ``fid`` is present)."""
@@ -400,16 +445,28 @@ def apply_queued_session_cookies(request: Request, response: Response) -> None:
 
 
 def resolve_browser_session(request: Request) -> dict | None:
-    """Read access cookie, or rotate via refresh and queue new cookies on ``request.state``."""
+    """Read access cookie, or rotate via refresh and queue new cookies on ``request.state``.
+
+    Result is cached on the request so UI deps that call this twice (e.g. read-only
+    POST guard + ``_require_login``) cannot rotate-then-reuse-kill in one request.
+    """
+    cached = getattr(request.state, _REQUEST_RESOLVED_SESSION, _MISSING)
+    if cached is not _MISSING:
+        return cached  # type: ignore[return-value]
+
     data = read_session(request.cookies.get(ACCESS_COOKIE_NAME))
     if data and data.get("uid"):
+        setattr(request.state, _REQUEST_RESOLVED_SESSION, data)
         return data
     pair = rotate_refresh(request.cookies.get(REFRESH_COOKIE_NAME))
     if pair is None:
+        setattr(request.state, _REQUEST_RESOLVED_SESSION, None)
         return None
     queue_session_cookies(request, pair)
     # Synthetic access claims for this request (new access cookie goes out on the response).
-    return {"uid": pair.user_id, "u": pair.username, "sid": pair.family_id, "fid": pair.family_id, "ts": time.time()}
+    data = {"uid": pair.user_id, "u": pair.username, "sid": pair.family_id, "fid": pair.family_id, "ts": time.time()}
+    setattr(request.state, _REQUEST_RESOLVED_SESSION, data)
+    return data
 
 
 class SessionCookieMiddleware(BaseHTTPMiddleware):

@@ -20,6 +20,16 @@ Compose on EC2 runs the API, workers, and one-shot migrate/scanner-pull services
 
 Tradeoff: mounting `/var/run/docker.sock` into workers gives them root-equivalent control of the host. Acceptable only on a **dedicated** Attestra EC2 that you harden and monitor.
 
+Workers run as uid `10001` and need socket access via Compose `group_add`. Base `compose.yaml` always adds group `0` (root) and `${ATTESTRA_DOCKER_SOCK_GID:-0}`. On Amazon Linux the socket is typically `root:docker` mode `660` — put the host GID in root `.env`:
+
+```bash
+stat -c '%g' /var/run/docker.sock   # e.g. 109
+# in .env:
+ATTESTRA_DOCKER_SOCK_GID=109
+docker compose -f compose.yaml -f compose.prod.yaml up -d --force-recreate worker worker-2
+docker compose -f compose.yaml -f compose.prod.yaml exec worker docker info
+```
+
 ## Files
 
 Production uses the base Compose file plus a small overlay; secrets stay in a non-committed `.env`.
@@ -356,6 +366,7 @@ Common failures on first bring-up and how to resolve them.
 | `/api/ready` 503 / `mongo.ok` false | Atlas IP, URI, TLS | `logs migrate` / `logs api`; Atlas Network Access |
 | Login works; create engagement 500 / “not in Mongo” | Write failed (Compose Mongo wire is fine). Rows are in Atlas DB `attestra` / collection `engagements`; `/data` is files only | `curl /api/health` (`persistence=mongo`); `logs api` on `POST /engagements/new`; Atlas user `readWrite` on `attestra`; URI/DB in EC2 `.env` must match the Atlas project you inspect |
 | Scans stay Queued | Worker or scanner pull | `logs worker`; `scanner-pull` exit code; Docker socket |
+| ZAP/Nuclei exit 126 / `permission denied` on `docker.sock` | Worker uid 10001 lacks the host `docker` group | Socket is often `root:docker` 660 (not `root:root`). Set `ATTESTRA_DOCKER_SOCK_GID` in `.env` to `stat -c '%g' /var/run/docker.sock` (e.g. `109`), recreate workers, then `compose exec worker id` should list that GID and `docker info` should succeed |
 | Site unreachable on `:8000` from internet | By design | Use nginx on 443 |
 | Scanner volume / permission errors | Wrong host data path or ownership | Absolute `ATTESTRA_DOCKER_HOST_DATA_DIR`; `chown 10001:10001` on that host path |
 

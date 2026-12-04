@@ -59,13 +59,21 @@ def test_legacy_none_is_unrestricted_when_not_strict(lax):
     T.require_tenant_access(99, None)  # no raise
 
 
-def test_strict_none_denies(strict, caplog):
+def test_strict_none_denies_at_effective_scope(strict, caplog):
+    """Bare None is denied when resolved once (BaseRepository); helpers treat resolved None as allow-all."""
     with caplog.at_level("WARNING", logger="attestra.tenant"):
         assert T.effective_scope(None, where="unit") == frozenset()
     assert "tenant scope missing in unit" in caplog.text
-    assert T.tenant_filter("tenant_id", None) == {"tenant_id": {"$in": []}}
+    # Resolved empty frozenset (strict missing) → match nothing / deny.
+    assert T.tenant_filter("tenant_id", frozenset()) == {"tenant_id": {"$in": []}}
     with pytest.raises(T.TenantAccessDenied):
+        T.require_tenant_access(10, frozenset())
+    # Resolved None (SYSTEM_SCOPE collapsed) stays unrestricted — no second warning.
+    with caplog.at_level("WARNING", logger="attestra.tenant"):
+        assert T.tenant_filter("tenant_id", None) == {}
         T.require_tenant_access(10, None)
+    assert "require_tenant_access" not in caplog.text
+    assert "tenant_filter" not in caplog.text
 
 
 def test_system_scope_is_explicit_unrestricted(strict):
@@ -91,10 +99,13 @@ def test_explicit_tenant_set_unchanged_by_strict(strict):
 
 
 def test_engagement_ids_strict(db, strict):
-    assert T.engagement_ids_for_tenants(db, None) == []
+    # Resolved None / SYSTEM_SCOPE → unrestricted; empty frozenset → no engagements.
+    assert T.engagement_ids_for_tenants(db, None) is None
+    assert T.engagement_ids_for_tenants(db, frozenset()) == []
     assert T.engagement_ids_for_tenants(db, T.SYSTEM_SCOPE) is None
     assert T.engagement_ids_for_tenants(db, frozenset({10})) == [100]
-    assert T.via_engagement_filter(db, None) == {"engagement_id": {"$in": []}}
+    assert T.via_engagement_filter(db, frozenset()) == {"engagement_id": {"$in": []}}
+    assert T.via_engagement_filter(db, None) == {}
 
 
 def test_repository_unscoped_read_raises_under_strict(db, strict):
@@ -116,10 +127,22 @@ def test_repository_unscoped_write_raises_under_strict(db, strict):
 
 def test_repository_system_scope_passes_under_strict(db, strict):
     repo = WidgetRepo(db, tenant_ids=T.SYSTEM_SCOPE)
-    assert repo.tenant_ids is None
+    assert repo.tenant_ids is None  # SYSTEM_SCOPE collapses to unrestricted None once
     assert repo.get_raw(2)["name"] == "b"
     repo.insert_with_id({"tenant_id": 20, "name": "c"}, doc_id=3)
     assert db["widgets"].find_one({"_id": 3})
+
+
+def test_repository_system_scope_require_tenant_access_no_warn(db, strict, caplog):
+    """Admin SYSTEM_SCOPE must not re-warn inside require_tenant_access after collapse."""
+    from attestra.persistence.mongo.repositories.core import EngagementRepository
+
+    db["engagements"].insert_one({"_id": 7, "tenant_id": 10, "name": "eng"})
+    repo = EngagementRepository(db, tenant_ids=T.SYSTEM_SCOPE)
+    with caplog.at_level("WARNING", logger="attestra.tenant"):
+        got = repo.get(7)
+    assert got is not None and got["id"] == 7
+    assert "tenant scope missing" not in caplog.text
 
 
 def test_repository_cross_tenant_denied_in_both_modes(db, monkeypatch):

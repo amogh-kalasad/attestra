@@ -40,7 +40,8 @@ def test_issue_pair_access_readable_refresh_stored(fake_mongo):
     assert row is not None and row["user_id"] == 7
 
 
-def test_rotate_refresh_issues_new_pair_and_invalidates_old(fake_mongo):
+def test_rotate_refresh_issues_new_pair_and_invalidates_old(fake_mongo, monkeypatch):
+    monkeypatch.setattr(S, "REFRESH_REUSE_GRACE_S", 0)  # theft path: no concurrent grace
     pair = S.issue_session_pair(3, "bob")
     nxt = S.rotate_refresh(pair.refresh_token)
     assert nxt is not None
@@ -48,6 +49,58 @@ def test_rotate_refresh_issues_new_pair_and_invalidates_old(fake_mongo):
     assert nxt.family_id == pair.family_id
     assert S.rotate_refresh(pair.refresh_token) is None  # reuse → family killed
     assert S.rotate_refresh(nxt.refresh_token) is None  # family already revoked on reuse
+
+
+def test_rotate_refresh_reuse_within_grace_keeps_family(fake_mongo, monkeypatch):
+    """Parallel poll/click after access expiry still holds the old refresh cookie."""
+    monkeypatch.setattr(S, "REFRESH_REUSE_GRACE_S", 60)
+    pair = S.issue_session_pair(4, "erin")
+    nxt = S.rotate_refresh(pair.refresh_token)
+    assert nxt is not None
+    # Second request replays the pre-rotate cookie inside the grace window.
+    again = S.rotate_refresh(pair.refresh_token)
+    assert again is not None
+    assert again.family_id == pair.family_id
+    assert again.refresh_token not in (pair.refresh_token, nxt.refresh_token)
+    # Winner's refresh still works.
+    third = S.rotate_refresh(nxt.refresh_token)
+    assert third is not None and third.family_id == pair.family_id
+
+
+def test_resolve_browser_session_caches_per_request(fake_mongo, monkeypatch):
+    """UI POST runs resolve twice; second call must not rotate-then-reuse-kill."""
+    monkeypatch.setattr(S, "ACCESS_MAX_AGE_S", 0)  # force renew path
+    monkeypatch.setattr(S, "REFRESH_REUSE_GRACE_S", 0)  # would kill without request cache
+    pair = S.issue_session_pair(5, "frank")
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3"},
+        "http_version": "1.1",
+        "method": "POST",
+        "path": "/engagements/1/note",
+        "raw_path": b"/engagements/1/note",
+        "root_path": "",
+        "scheme": "http",
+        "query_string": b"",
+        "headers": [
+            (
+                b"cookie",
+                f"{S.ACCESS_COOKIE_NAME}={pair.access_token}; {S.REFRESH_COOKIE_NAME}={pair.refresh_token}".encode(),
+            )
+        ],
+        "client": ("127.0.0.1", 123),
+        "server": ("test", 80),
+    }
+    request = Request(scope)
+    first = S.resolve_browser_session(request)
+    second = S.resolve_browser_session(request)
+    assert first is not None and first["uid"] == 5
+    assert second is first  # same cached object
+    queued = request.state.attestra_session_cookies
+    assert len(queued) == 1 and queued[0]["op"] == "set"
+    # Family still healthy: cached path did not replay-rotate.
+    monkeypatch.setattr(S, "ACCESS_MAX_AGE_S", 120)
+    assert S.read_session(queued[0]["access"])["uid"] == 5
 
 
 def test_access_expires_refresh_renews(fake_mongo, monkeypatch):
