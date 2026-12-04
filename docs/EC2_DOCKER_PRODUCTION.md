@@ -20,7 +20,7 @@ Compose on EC2 runs the API, workers, and one-shot migrate/scanner-pull services
 
 Tradeoff: mounting `/var/run/docker.sock` into workers gives them root-equivalent control of the host. Acceptable only on a **dedicated** Attestra EC2 that you harden and monitor.
 
-Workers run as uid `10001` and need socket access via Compose `group_add`. Base `compose.yaml` always adds group `0` (root) and `${ATTESTRA_DOCKER_SOCK_GID:-0}`. On Amazon Linux the socket is typically `root:docker` mode `660` — put the host GID in root `.env`:
+Workers run as uid `10001` and need socket access via Compose `group_add: ["${ATTESTRA_DOCKER_SOCK_GID:-0}"]` (one entry — Compose rejects duplicate GIDs). Default `0` suits a `root:root` 660 socket. On Amazon Linux the socket is typically `root:docker` mode `660` — put that host GID in root `.env` (required on EC2):
 
 ```bash
 stat -c '%g' /var/run/docker.sock   # e.g. 109

@@ -240,11 +240,11 @@ services:
       APP_ENV: ${APP_ENV:-local}
       ATTESTRA_SESSION_SECRET: ${ATTESTRA_SESSION_SECRET:-attestra-dev-session-change-me}
       ATTESTRA_WORKER_INSTANCE: "1"
-    # DooD: worker is uid 10001. Socket is often root:root 660 (group 0) or
-    # root:docker 660 (EC2/AL2023 — set ATTESTRA_DOCKER_SOCK_GID from
-    # `stat -c '%g' /var/run/docker.sock`, e.g. 109). Duplicate 0 is harmless.
+    # DooD: worker is uid 10001. Socket is often root:root 660 (default GID 0) or
+    # root:docker 660 on EC2/AL2023 — set ATTESTRA_DOCKER_SOCK_GID from
+    # `stat -c '%g' /var/run/docker.sock` (e.g. 109). Compose rejects duplicate
+    # group_add values, so this is a single entry (not 0 plus the env GID).
     group_add:
-      - "0"
       - "${ATTESTRA_DOCKER_SOCK_GID:-0}"
     depends_on:
       api:
@@ -329,7 +329,6 @@ services:
       ATTESTRA_SESSION_SECRET: ${ATTESTRA_SESSION_SECRET:-attestra-dev-session-change-me}
       ATTESTRA_WORKER_INSTANCE: "2"
     group_add:
-      - "0"
       - "${ATTESTRA_DOCKER_SOCK_GID:-0}"
     depends_on:
       api:
