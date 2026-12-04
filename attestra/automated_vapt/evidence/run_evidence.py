@@ -207,12 +207,31 @@ def case_rows(
                 "status": status,
                 "status_class": status_class(status),
                 "validation_status": vstatus,
-                "detail": _short(case.get("detail")),
+                "detail": _short(_display_detail(case)),
+                "skip_reason": str(case.get("skip_reason") or "").strip(),
                 "finding_id": case.get("finding_id"),
+                "finding_create_skipped": str(case.get("finding_create_skipped") or "").strip(),
                 "evidence": evidence,
             }
         )
     return rows
+
+
+def _display_detail(case: dict[str, Any]) -> str:
+    """Prefer a real skip_reason over the legacy generic planner placeholder in Detail."""
+    detail = str(case.get("detail") or "").strip()
+    skip = str(case.get("skip_reason") or "").strip()
+    create_skip = str(case.get("finding_create_skipped") or "").strip()
+    if skip and "planner precondition missing" in detail.lower():
+        return f"not tested: {skip}"
+    if skip and not detail:
+        return f"not tested: {skip}"
+    if create_skip and not case.get("finding_id"):
+        if detail and create_skip not in detail:
+            return f"{detail} · finding not opened: {create_skip}"
+        if not detail:
+            return f"finding not opened: {create_skip}"
+    return detail
 
 
 def pretty_result(result: Any) -> str:

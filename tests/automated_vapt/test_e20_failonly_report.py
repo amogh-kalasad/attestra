@@ -34,6 +34,35 @@ def test_report_image_files_legacy_finding_keeps_all_when_no_subset():
     assert run_evidence.report_image_files(case) == ["T21_http_1.png", "T21_http_5.png"]
 
 
+def test_case_rows_rewrites_generic_planner_detail():
+    rows = run_evidence.case_rows(
+        {
+            "cases": [
+                {
+                    "test_id": "T04",
+                    "status": "NOT_TESTED",
+                    "skip_reason": "no_second_role",
+                    "detail": "not tested: planner precondition missing",
+                },
+                {
+                    "test_id": "T12",
+                    "status": "NOT_TESTED",
+                    "skip_reason": "not_executable",
+                    "detail": "not tested: not_executable — verified by the platform/test suite, not a live probe",
+                },
+            ]
+        },
+        1,
+        9,
+        embed=False,
+    )
+    by_id = {r["test_id"]: r for r in rows}
+    assert by_id["T04"]["detail"] == "not tested: no_second_role"
+    assert by_id["T04"]["skip_reason"] == "no_second_role"
+    assert "planner precondition missing" not in by_id["T04"]["detail"]
+    assert "not_executable" in by_id["T12"]["detail"]
+
+
 def test_case_rows_embed_filters_passed(tmp_path, monkeypatch):
     monkeypatch.setattr(run_evidence, "run_dir", lambda _xid: tmp_path)
     # create two pngs

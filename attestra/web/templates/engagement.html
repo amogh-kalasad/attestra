@@ -655,13 +655,21 @@
       </div>
       {% endif %}
     </div>
-    <label>Test cases *</label>
-    <div class="checks">
+    <label id="elite_cases_label">Test cases *</label>
+    <div class="elite-cases-toolbar">
+      <button type="button" class="secondary" id="elite_cases_all" {{ "disabled" if not elite_test_cases }}>Select all</button>
+      <button type="button" class="secondary" id="elite_cases_none" {{ "disabled" if not elite_test_cases }}>Clear</button>
+      <span class="hint" id="elite_cases_count" aria-live="polite">0 selected</span>
+    </div>
+    <div class="checks" id="elite_cases" role="group" aria-labelledby="elite_cases_label">
       {% for c in elite_test_cases %}
       <label><input type="checkbox" name="test_case_id" value="{{ c.id }}" {% if c.id == 'SCOPE_SMOKE' %}checked{% endif %}> {{ c.id }} — {{ c.title }} <span class="meta">({{ c.category }})</span></label>
+      {% else %}
+      <p class="hint">No catalogue test cases are available. Enable automated VAPT and reload.</p>
       {% endfor %}
     </div>
-    <div class="form-actions"><button type="submit">Queue automated test</button></div>
+    <div class="warn" id="elite_queue_error" role="alert" hidden></div>
+    <div class="form-actions"><button type="submit" id="elite_queue_submit" {{ "disabled" if not e.assets or not elite_test_cases }}>Queue automated test</button></div>
   </form>
   <h3>Test execution history</h3>
   {% if elite_executions %}
@@ -687,7 +695,7 @@
         {% for c in x.cases_view %}
           <tr class="{{ 'av-case-pass' if c.status_class in ('ok', 'muted') else 'av-case-fail' }}">
             <td><span class="mono">{{ c.test_id }}</span>{% if c.title %}<br><span class="meta">{{ c.title }}</span>{% endif %}</td>
-            <td><span class="av-badge av-{{ c.status_class }}">{{ c.status }}</span>{% if c.validation_status %}<br><span class="meta">{{ c.validation_status }}</span>{% endif %}{% if c.finding_id %}<br><a href="/engagements/{{ e.id }}/findings/{{ c.finding_id }}">Finding F-{{ c.finding_id }}</a>{% endif %}</td>
+            <td><span class="av-badge av-{{ c.status_class }}">{{ c.status }}</span>{% if c.validation_status %}<br><span class="meta">{{ c.validation_status }}</span>{% endif %}{% if c.skip_reason %}<br><span class="meta mono">{{ c.skip_reason }}</span>{% endif %}{% if c.finding_id %}<br><a href="/engagements/{{ e.id }}/findings/{{ c.finding_id }}">Finding F-{{ c.finding_id }}</a>{% elif c.finding_create_skipped %}<br><span class="meta warn">Not in Findings: {{ c.finding_create_skipped }}</span>{% endif %}</td>
             <td class="av-detail">{{ c.detail }}</td>
             <td>{% for ev in c.evidence %}<a href="{{ ev.url }}" target="_blank" rel="noopener" title="{{ ev.label }}"><img class="av-thumb" src="{{ ev.url }}" alt="{{ ev.label }}" loading="lazy"></a>{% else %}<span class="meta">None saved</span>{% endfor %}</td>
           </tr>

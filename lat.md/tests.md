@@ -3067,7 +3067,7 @@ Authorized access without exposure classifies as NOT_VULNERABLE.
 
 ### Fp checker empty error
 
-Empty/deny responses are likely FP; exposure is never suppressed.
+Empty/deny responses are likely FP; exposure is never suppressed. Omitted `response_body` is not treated as empty; `finding_candidate` is never FP-suppressed.
 
 ### Potential without evidence
 

@@ -87,6 +87,18 @@ def _decide(tid: str, facts: PlanFacts) -> tuple[str, str, str]:
     return "run", "planned", "eligible"
 
 
+def skip_detail(reason: str, explanation: str | None = None) -> str:
+    """Human detail for a planner skip: reason code plus short why (no generic placeholder)."""
+    code = (reason or "").strip() or "skipped"
+    why = (explanation or "").strip()
+    # PlannedCase explanations are "tier N: …"; drop the tier prefix for UI detail.
+    if why.lower().startswith("tier ") and ": " in why:
+        why = why.split(": ", 1)[1].strip()
+    if why and why != code:
+        return f"{code} — {why}"
+    return code
+
+
 def plan_cases(case_ids: Iterable[str], facts: PlanFacts | None = None) -> dict[str, Any]:
     facts = facts or PlanFacts()
     ids = list(dict.fromkeys(str(c).upper() for c in case_ids if str(c).strip()))

@@ -590,10 +590,51 @@
       }
     }
 
-    /* Elite automated tests: show only auth profiles for the selected target (or engagement-wide). */
+    /* Elite automated tests: auth-profile filter, Select all/Clear, and visible submit guards. */
     var eliteAsset = document.getElementById("elite_asset");
     var elitePrimary = document.getElementById("elite_auth_profile");
     var eliteSecondary = document.getElementById("elite_secondary_auth_profile");
+    var eliteCases = document.getElementById("elite_cases");
+    var eliteForm =
+      (eliteCases && eliteCases.closest("form")) ||
+      (eliteAsset && eliteAsset.closest("form")) ||
+      (elitePrimary && elitePrimary.closest("form"));
+    var eliteErr = document.getElementById("elite_queue_error");
+    var eliteCount = document.getElementById("elite_cases_count");
+    var eliteAll = document.getElementById("elite_cases_all");
+    var eliteNone = document.getElementById("elite_cases_none");
+
+    function eliteCaseBoxes() {
+      if (!eliteCases) return [];
+      return eliteCases.querySelectorAll('input[type="checkbox"][name="test_case_id"]');
+    }
+
+    function eliteSelectedCount() {
+      var n = 0;
+      Array.prototype.forEach.call(eliteCaseBoxes(), function (cb) {
+        if (cb.checked) n++;
+      });
+      return n;
+    }
+
+    function refreshEliteCaseCount() {
+      if (!eliteCount) return;
+      var n = eliteSelectedCount();
+      var total = eliteCaseBoxes().length;
+      eliteCount.textContent = n + " of " + total + " selected";
+    }
+
+    function setEliteQueueError(msg) {
+      if (!eliteErr) return;
+      if (msg) {
+        eliteErr.textContent = msg;
+        eliteErr.hidden = false;
+      } else {
+        eliteErr.textContent = "";
+        eliteErr.hidden = true;
+      }
+    }
+
     function filterEliteAuthProfiles() {
       if (!eliteAsset) return;
       var assetId = eliteAsset.value || "";
@@ -611,22 +652,76 @@
         }
       });
     }
+
     function eliteAuthDistinct() {
       if (!elitePrimary || !eliteSecondary) return true;
       if (!elitePrimary.value || !eliteSecondary.value) return true;
       return elitePrimary.value !== eliteSecondary.value;
     }
+
     if (eliteAsset) {
       eliteAsset.addEventListener("change", filterEliteAuthProfiles);
       filterEliteAuthProfiles();
     }
-    if (elitePrimary && eliteSecondary) {
-      var eliteForm = elitePrimary.closest("form");
-      if (eliteForm) {
-        eliteForm.addEventListener("submit", function (ev) {
-          if (!eliteAuthDistinct()) ev.preventDefault();
+
+    if (eliteAll) {
+      eliteAll.addEventListener("click", function () {
+        Array.prototype.forEach.call(eliteCaseBoxes(), function (cb) {
+          cb.checked = true;
         });
-      }
+        refreshEliteCaseCount();
+        setEliteQueueError("");
+      });
+    }
+    if (eliteNone) {
+      eliteNone.addEventListener("click", function () {
+        Array.prototype.forEach.call(eliteCaseBoxes(), function (cb) {
+          cb.checked = false;
+        });
+        refreshEliteCaseCount();
+        setEliteQueueError("");
+      });
+    }
+    Array.prototype.forEach.call(eliteCaseBoxes(), function (cb) {
+      cb.addEventListener("change", function () {
+        refreshEliteCaseCount();
+        if (eliteSelectedCount() > 0) setEliteQueueError("");
+      });
+    });
+    refreshEliteCaseCount();
+
+    if (eliteForm) {
+      eliteForm.addEventListener("submit", function (ev) {
+        if (eliteAsset && !eliteAsset.value) {
+          ev.preventDefault();
+          setEliteQueueError("Choose a target in scope before queuing.");
+          return;
+        }
+        if (eliteSelectedCount() < 1) {
+          ev.preventDefault();
+          setEliteQueueError("Choose at least one test case (use Select all to pick every case).");
+          return;
+        }
+        if (!eliteAuthDistinct()) {
+          ev.preventDefault();
+          setEliteQueueError(
+            "Primary and secondary auth profiles must be different. Clear secondary, or pick another role for ROLEDIFF / T20."
+          );
+          if (eliteSecondary) eliteSecondary.focus();
+          return;
+        }
+        setEliteQueueError("");
+      });
+    }
+    if (elitePrimary) {
+      elitePrimary.addEventListener("change", function () {
+        if (eliteAuthDistinct()) setEliteQueueError("");
+      });
+    }
+    if (eliteSecondary) {
+      eliteSecondary.addEventListener("change", function () {
+        if (eliteAuthDistinct()) setEliteQueueError("");
+      });
     }
 
     /* Keep edit window end min in sync with start. */

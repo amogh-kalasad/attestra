@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from attestra.automated_vapt.core.planner import PlanFacts, plan_cases, rate_profile
+from attestra.automated_vapt.core.planner import PlanFacts, plan_cases, rate_profile, skip_detail
 from attestra.automated_vapt.guided import plans as gp
 
 
@@ -22,6 +22,12 @@ def test_skips_carry_reasons():
     assert out["skipped"] == {"T04": "no_second_role", "SSRF": "no_policy_decision", "UPLOAD": "cleanup_plan_missing", "T12": "not_executable"}
     assert "T05" in out["run"]
     assert all(c["explanation"] for c in out["cases"])
+    by_id = {c["test_id"]: c for c in out["cases"]}
+    detail = skip_detail(by_id["T04"]["reason"], by_id["T04"]["explanation"])
+    assert detail.startswith("no_second_role")
+    assert "second authorized identity" in detail
+    assert "tier " not in detail.lower()
+    assert "planner precondition missing" not in detail
 
 
 def test_low_rate_profile_on_cdn_or_prior_block():

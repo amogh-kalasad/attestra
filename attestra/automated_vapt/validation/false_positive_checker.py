@@ -15,9 +15,9 @@ def check_false_positive(ctx: dict[str, Any]) -> dict[str, Any]:
     """
     reasons: list[str] = []
     status_code = ctx.get("status_code")
-    body = ctx.get("response_body") or ""
     protected_exposed = bool(ctx.get("protected_data_exposed", False))
     authz_bypass = bool(ctx.get("authorization_bypass", False))
+    finding_candidate = bool(ctx.get("finding_candidate", False))
 
     if ctx.get("public_resource"):
         reasons.append("resource is intentionally public")
@@ -29,7 +29,9 @@ def check_false_positive(ctx: dict[str, Any]) -> dict[str, Any]:
         reasons.append("error/deny response without data exposure")
     if status_code and int(status_code) >= 500 and not protected_exposed:
         reasons.append("server error response")
-    if not (body or "").strip() and not protected_exposed:
+    # Only when callers pass response_body explicitly. Authz modules often omit it;
+    # treating a missing body as "empty" blocked FINDING (POTENTIAL) create (no Findings row).
+    if "response_body" in ctx and not str(ctx.get("response_body") or "").strip() and not protected_exposed:
         reasons.append("empty response body")
     if ctx.get("auth_failure"):
         reasons.append("authentication failure")
@@ -38,11 +40,13 @@ def check_false_positive(ctx: dict[str, Any]) -> dict[str, Any]:
     if ctx.get("expected_behavior"):
         reasons.append("matches expected application behavior")
 
-    # Never treat clear exposure/bypass as FP just because status looks normal.
-    if protected_exposed or authz_bypass:
+    # Never treat clear exposure/bypass/module finding as FP just because status looks normal.
+    if protected_exposed or authz_bypass or finding_candidate:
         return {
             "is_likely_fp": False,
-            "reasons": ["protected exposure or bypass present; not suppressed"],
+            "reasons": [
+                "protected exposure, bypass, or module finding_candidate present; not suppressed"
+            ],
             "allow_manual_review": True,
         }
 

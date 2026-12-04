@@ -122,6 +122,24 @@ def test_create_from_confirmed(fresh_db, elite_flag):
             validation={"status": "NOT_VULNERABLE", "confidence": "high", "reasons": []},
         )
         assert none is None
+        # FINDING (POTENTIAL) from finding_candidate must open a Findings-tab row.
+        pot = create_finding_from_validation(
+            s,
+            engagement_id=e.id,
+            asset_id=a.id,
+            title="Session cookie missing HttpOnly",
+            description="module finding_candidate without clear exposure proof",
+            validation={
+                "status": "POTENTIAL",
+                "confidence": "medium",
+                "reasons": ["module flagged finding_candidate without clear exposure proof"],
+            },
+            location="http://localhost:8765/",
+            false_positive={"is_likely_fp": False, "reasons": ["module finding_candidate present; not suppressed"]},
+        )
+        assert pot is not None
+        listed = {f.id for f in services.list_findings(s, e.id)}
+        assert pot.id in listed
 
 
 # @lat: [[tests#Elite Phase E11 finding integration#Document evidence in report HTML]]

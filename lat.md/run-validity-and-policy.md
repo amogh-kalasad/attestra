@@ -80,7 +80,7 @@ Tenant or owner values seen by only one identity prove the identities differ; th
 
 [[attestra/automated_vapt/core/planner.py#plan_cases]] orders cases passive first, then authorization comparisons, then intrusive writes, and marks each run, skip, or defer with a reason.
 
-[[attestra/automated_vapt/core/planner.py#rate_profile]] picks a one-request-per-second profile when a CDN/WAF was detected or the previous run was blocked. It sends no traffic and is opt-in.
+[[attestra/automated_vapt/core/planner.py#rate_profile]] picks a one-request-per-second profile when a CDN/WAF was detected or the previous run was blocked. It sends no traffic and is opt-in. Skipped cases persist `skip_reason` and a detail from [[attestra/automated_vapt/core/planner.py#skip_detail]] (reason code plus short why); the engagement UI Detail column must never show a generic "planner precondition missing" placeholder.
 
 ## Guided business-flow plans
 

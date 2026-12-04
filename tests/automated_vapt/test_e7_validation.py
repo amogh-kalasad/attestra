@@ -73,9 +73,23 @@ def test_fp_checker_empty_error():
     fp = check_false_positive({"status_code": 404, "response_body": "", "protected_data_exposed": False})
     assert fp["is_likely_fp"] is True
     assert fp["allow_manual_review"] is True
+    assert any("empty" in r.lower() for r in fp["reasons"])
     # Exposure is never suppressed.
     fp2 = check_false_positive({"status_code": 200, "protected_data_exposed": True})
     assert fp2["is_likely_fp"] is False
+    # Omitted response_body must not be treated as empty (authz modules often omit it).
+    fp3 = check_false_positive({"status_code": 200, "protected_data_exposed": False})
+    assert "empty response body" not in fp3["reasons"]
+    # Module finding_candidate must never be FP-suppressed (Findings tab create path).
+    fp4 = check_false_positive(
+        {
+            "status_code": 200,
+            "finding_candidate": True,
+            "authorized_access": True,
+            "response_body": "",
+        }
+    )
+    assert fp4["is_likely_fp"] is False
 
 
 # @lat: [[tests#Elite Phase E7 validation#Potential without evidence]]

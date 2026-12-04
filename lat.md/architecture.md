@@ -317,7 +317,7 @@ Redaction façade [[attestra/automated_vapt/evidence/evidence_redactor.py#redact
 
 ### Finding integration
 
-[[attestra/automated_vapt/integrations/attestra_findings.py#create_finding_from_validation]] creates findings only for CONFIRMED/POTENTIAL with fingerprint dedup.
+[[attestra/automated_vapt/integrations/attestra_findings.py#create_finding_from_validation]] creates findings for CONFIRMED/POTENTIAL with fingerprint dedup. [[attestra/automated_vapt/validation/false_positive_checker.py#check_false_positive]] must not treat a missing `response_body` as empty, or suppress when `finding_candidate` is set — else FINDING (POTENTIAL) never reaches the Findings tab.
 
 ### Finding evidence documents
 
@@ -329,7 +329,9 @@ When Elite documents a CONFIRMED/POTENTIAL finding, [[attestra/automated_vapt/in
 
 ### Engagement UI
 
-When enabled, engagement page shows Automated security testing card (queue/run/cancel + history) via [[attestra/automated_vapt/routes.py]] UI routes.
+When enabled, the engagement page shows the Automated security testing card (queue, cancel, live history).
+
+Queue form in [[attestra/web/templates/engagement.html]] posts to [[attestra/automated_vapt/routes.py]] UI create. Catalogue checkboxes include Select all / Clear (`#elite_cases_all` / `#elite_cases_none`) and a selected count. [[attestra/web/static/attestra.js]] shows `#elite_queue_error` and blocks submit when no cases are ticked, no target is chosen, or primary and secondary auth profiles match (avoids a silent `preventDefault` that made Queue look dead). History rows show `skip_reason` under Status and a real Detail from [[attestra/automated_vapt/evidence/run_evidence.py#case_rows]] (rewrites legacy "planner precondition missing" when `skip_reason` is present). When validation is CONFIRMED/POTENTIAL but create was blocked, the row shows `Not in Findings: …` from `finding_create_skipped` (FP gate or create rejected) instead of a silent missing F-link.
 
 ## Phase 7 gated IDOR / request tampering
 

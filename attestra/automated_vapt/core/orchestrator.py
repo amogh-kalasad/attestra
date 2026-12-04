@@ -556,6 +556,7 @@ def run_execution(
         _case_validities: list[rv.CaseValidity] = []
         _plan: dict[str, Any] | None = None
         _plan_skipped: dict[str, str] = {}
+        _plan_by_id: dict[str, dict[str, Any]] = {}
         if getattr(config, "PLANNER_ENABLED", False):
             # I-05 (opt-in): order cases by tier and skip those whose preconditions are missing.
             from attestra.automated_vapt.core import planner
@@ -570,6 +571,11 @@ def run_execution(
                 ),
             )
             _plan_skipped = dict(_plan.get("skipped") or {})
+            _plan_by_id = {
+                str(c.get("test_id") or ""): c
+                for c in (_plan.get("cases") or [])
+                if isinstance(c, dict) and c.get("test_id")
+            }
             ctx.test_case_ids = list(_plan["run"]) + list(_plan["deferred"]) + list(_plan_skipped)
         _halt: tuple[str, str] | None = None  # (reason code, message) once readiness fails mid-run
 
@@ -586,7 +592,14 @@ def run_execution(
                 except guard.ReadinessError as exc:
                     _halt = (guard.not_tested_reason(exc), str(exc))
             if _halt is not None or tid in _plan_skipped:
-                reason, msg = _halt if _halt is not None else (_plan_skipped[tid], "planner precondition missing")
+                if _halt is not None:
+                    reason, msg = _halt
+                else:
+                    from attestra.automated_vapt.core import planner as _planner
+
+                    reason = str(_plan_skipped.get(tid) or "skipped")
+                    pc = _plan_by_id.get(tid) or {}
+                    msg = _planner.skip_detail(reason, str(pc.get("explanation") or ""))
                 case_result = {
                     "test_id": tid,
                     "status": "NOT_TESTED",
@@ -664,6 +677,17 @@ def run_execution(
                         execution_id=ex.id,
                         validation_status=str(validation.get("status") or ""),
                     )
+                else:
+                    # Surface why Findings tab did not gain a row (FP gate / create rejected).
+                    fp = case_result.get("false_positive") or {}
+                    why = "create_rejected"
+                    if fp.get("is_likely_fp"):
+                        why = "likely_false_positive: " + "; ".join(
+                            str(r) for r in (fp.get("reasons") or [])[:3]
+                        )
+                    case_result["finding_create_skipped"] = why[:300]
+                    if not case_result.get("detail"):
+                        case_result["detail"] = f"finding not opened: {why}"[:400]
             # Phase 4 ledger: extract while evidence_pairs still present, then strip.
             auth_ctx = None
             sess = ctx.extra.get("_session_auth")
@@ -1547,6 +1571,7 @@ def _run_authz_module(test_id: str, ctx: TestContext, category: str) -> dict[str
             "protected_data_exposed": protected,
             "authorization_bypass": vctx["authorization_bypass"],
             "authorized_access": vctx["authorized_access"],
+            "finding_candidate": bool(result.get("finding_candidate")),
         }
     )
     hint = str(result.get("status_hint") or "").upper()
