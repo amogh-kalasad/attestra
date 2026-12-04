@@ -177,14 +177,14 @@ def test_run_process_live_tees_before_exit(tmp_path, caplog):
                 seen_mid.append(msg)
 
     handler = _Handler()
-    log = logging.getLogger("attestra.scanner")
+    log = logging.getLogger("attestra")
     log.addHandler(handler)
     log.setLevel(logging.INFO)
+    logging.getLogger("attestra.scanner").setLevel(logging.INFO)
     try:
         with scan_log_context(scan_run_id=77, tool="demo", out_dir=out_dir), caplog.at_level(
             logging.INFO, logger="attestra.scanner"
         ):
-            # Mid-run probe: after ~1s we should already have teed lines.
             def _check_mid():
                 time.sleep(1.0)
                 live = out_dir / LIVE_LOG_NAME
@@ -202,13 +202,18 @@ def test_run_process_live_tees_before_exit(tmp_path, caplog):
     assert b"LINE-4" in r.stdout
     live_text = (out_dir / LIVE_LOG_NAME).read_text(encoding="utf-8")
     assert "LINE-0" in live_text and "LINE-4" in live_text
+    assert "attestra.scanner" in live_text  # docker-style logger name in mirror
     assert any("LINE-" in m for m in seen_mid), "expected live tee before process exit"
 
 
 def test_run_process_live_tee_redacts_secrets(tmp_path):
     # @lat: [[runner#Scanner runs#Timeouts and output]]
+    import logging
+
     from attestra.runner.scan_log import LIVE_LOG_NAME, scan_log_context
 
+    logging.getLogger("attestra").setLevel(logging.INFO)
+    logging.getLogger("attestra.scanner").setLevel(logging.INFO)
     script = tmp_path / "secret.py"
     script.write_text(
         "print('token=SUPERSECRETVALUE99 and ok', flush=True)\n",

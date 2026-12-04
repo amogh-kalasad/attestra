@@ -44,4 +44,19 @@ def test_scan_log_context_truncates_live_log(tmp_path: Path):
     live = out / LIVE_LOG_NAME
     live.write_text("old-run\n", encoding="utf-8")
     with scan_log_context(scan_run_id=1, tool="nuclei", out_dir=out):
-        assert live.read_text(encoding="utf-8") == ""
+        # Truncated at enter; start banner may already be written via handler.
+        text = live.read_text(encoding="utf-8")
+        assert "old-run" not in text
+
+
+def test_scan_log_context_mirrors_attestra_logger(tmp_path: Path):
+    import logging
+
+    logging.getLogger("attestra").setLevel(logging.INFO)
+    logging.getLogger("attestra.jobs.durable").setLevel(logging.INFO)
+    out = tmp_path / "scan-out"
+    with scan_log_context(scan_run_id=3, tool="zap", out_dir=out):
+        logging.getLogger("attestra.jobs.durable").info("heartbeat scan_run=3 ok")
+    text = (out / LIVE_LOG_NAME).read_text(encoding="utf-8")
+    assert "heartbeat scan_run=3 ok" in text
+    assert "attestra.jobs.durable" in text

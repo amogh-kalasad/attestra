@@ -47,15 +47,16 @@
   </table>
 </div>
 
-<div class="card" id="scan-live-log-card">
+<div class="card" id="scanner-log">
   <div class="title-row">
-    <h2>Scanner log</h2>
+    <h2>Worker log stream</h2>
     <label class="meta"><input type="checkbox" id="scan-live-log-autoscroll" checked> Auto-scroll</label>
   </div>
   <p class="meta" id="scan-live-log-status" role="status">
-    {% if run.status in ("queued", "running") %}Streaming from the worker…{% else %}Final log{% endif %}
+    {% if run.status in ("queued", "running") %}Connecting to live worker stream…{% else %}Final worker log{% endif %}
   </p>
-  <pre class="mono scan-live-log" id="scan-live-log" aria-live="polite">Waiting for worker…</pre>
+  <p class="meta">Same lines as <span class="mono">docker compose logs -f worker</span> for this scan (redacted).</p>
+  <pre class="mono scan-live-log" id="scan-live-log" aria-live="polite">{% if run.status in ("queued", "running") %}Waiting for worker…{% else %}Loading log…{% endif %}</pre>
 </div>
-<script type="application/json" id="scan-live-log-poll">{"engagement_id": {{ e.id }}, "scan_id": {{ run.id }}, "status": {{ run.status|tojson }}, "poll_ms": 2500}</script>
+<script type="application/json" id="scan-live-log-poll">{"engagement_id": {{ e.id }}, "scan_id": {{ run.id }}, "status": {{ run.status|tojson }}, "poll_ms": 1000, "stream": true}</script>
 {% endblock %}

@@ -1973,7 +1973,7 @@ def get_scan_logs(
     offset: int = 0,
     principal: Principal = Depends(require("scan.read")),
 ):
-    """Poll growing scanner live.log (redacted) for the scan detail UI."""
+    """Poll growing worker live.log (same lines as docker compose logs for this scan)."""
     from attestra.runner.scan_log import read_scan_log_chunk
 
     def fn(s):
@@ -1996,6 +1996,85 @@ def get_scan_logs(
         }
 
     return _run(fn)
+
+
+@app.get("/api/engagements/{eid}/scans/{sid}/logs/stream")
+async def stream_scan_logs(
+    eid: int,
+    sid: int,
+    offset: int = 0,
+    principal: Principal = Depends(require("scan.read")),
+):
+    """SSE live tail of worker live.log (mirrors docker compose logs -f for this scan)."""
+    import asyncio
+    import json
+
+    from starlette.responses import StreamingResponse
+
+    from attestra.runner.scan_log import read_scan_log_chunk
+
+    # Authorize and snapshot tool once; status is re-checked inside the generator.
+    def _auth():
+        with data_access.session() as s:
+            services.get_engagement(s, eid, principal)
+            run = services.get_scan(s, sid)
+            if int(run.engagement_id) != int(eid):
+                raise LookupError(f"scan {sid} not found")
+            return str(run.tool or ""), str(run.status or "")
+
+    try:
+        tool, _status0 = await asyncio.to_thread(_auth)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+
+    async def events():
+        pos = max(0, int(offset or 0))
+        idle_rounds = 0
+        while True:
+            def _snap():
+                with data_access.session() as s:
+                    run = services.get_scan(s, sid)
+                    st = str(run.status or "")
+                    chunk = read_scan_log_chunk(sid, offset=pos, tool=tool)
+                    return st, chunk
+
+            try:
+                status, chunk = await asyncio.to_thread(_snap)
+            except LookupError:
+                payload = {"done": True, "status": "missing", "offset": pos, "text": ""}
+                yield f"data: {json.dumps(payload)}\n\n"
+                return
+            text = chunk.get("text") or ""
+            pos = int(chunk.get("offset") or pos)
+            done = status not in ("queued", "running")
+            if text or idle_rounds % 4 == 0:
+                payload = {
+                    "id": sid,
+                    "engagement_id": eid,
+                    "status": status,
+                    "done": done,
+                    "offset": pos,
+                    "text": text,
+                    "bytes_total": chunk.get("bytes_total") or 0,
+                    "source": chunk.get("path") or "",
+                }
+                yield f"data: {json.dumps(payload)}\n\n"
+            if done and not text:
+                # Final empty flush after terminal status so the client can stop.
+                if idle_rounds >= 1:
+                    return
+            idle_rounds = 0 if text else idle_rounds + 1
+            await asyncio.sleep(0.5 if not done else 0.3)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.post("/api/scans/{sid}/cancel")

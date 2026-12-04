@@ -463,7 +463,10 @@
     <tr><th>ID</th><th>Tool</th><th>Target</th><th>Profile</th><th>Status</th><th>SHA-256</th><th></th></tr>
     {% for r in scans %}
     <tr data-scan-id="{{ r.id }}" data-scan-status="{{ r.status }}">
-      <td><a href="/engagements/{{ e.id }}/scans/{{ r.id }}">#{{ r.id }}</a></td>
+      <td>
+        <a href="/engagements/{{ e.id }}/scans/{{ r.id }}">#{{ r.id }}</a>
+        <a class="meta" href="/engagements/{{ e.id }}/scans/{{ r.id }}#scanner-log" title="Open scanner log">Log</a>
+      </td>
       <td>{{ r.tool }}</td><td class="mono">{{ r.asset.identifier if r.asset else r.asset_id }}</td>
       <td>{{ r.profile|capitalize }}</td>
       <td class="scan-status-cell">

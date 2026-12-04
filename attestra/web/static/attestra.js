@@ -639,7 +639,7 @@
     initEngagementLivePoll();
   }
 
-  /* Poll /api/.../scans/{id}/logs for the scan detail live panel. */
+  /* Live worker log stream (SSE preferred; JSON poll fallback) — mirrors docker compose logs. */
   function initScanLiveLog() {
     var cfg = readJsonScript("scan-live-log-poll", null);
     if (!cfg || !cfg.engagement_id || !cfg.scan_id) return;
@@ -649,9 +649,11 @@
     if (!pre) return;
     var eid = cfg.engagement_id;
     var sid = cfg.scan_id;
-    var pollMs = cfg.poll_ms || 2500;
+    var pollMs = cfg.poll_ms || 1000;
     var offset = 0;
     var timer = null;
+    var es = null;
+    var stopped = false;
     var terminal = { completed: 1, failed: 1, cancelled: 1, refused: 1, done: 1, quarantined: 1 };
     var sawText = false;
 
@@ -671,36 +673,71 @@
       }
     }
 
-    function tick() {
-      var url = "/api/engagements/" + eid + "/scans/" + sid + "/logs?offset=" + offset;
-      fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } })
-        .then(function (res) {
-          if (!res.ok) throw new Error("log poll " + res.status);
-          return res.json();
-        })
-        .then(function (data) {
-          if (typeof data.offset === "number") offset = data.offset;
-          appendText(data.text || "");
-          var st = data.status || cfg.status || "";
-          if (data.done || terminal[st]) {
-            setStatus(sawText ? "Final log · status " + st : "No log captured · status " + st);
-            if (timer) {
-              clearInterval(timer);
-              timer = null;
-            }
-            return;
-          }
-          setStatus(sawText ? "Streaming · status " + st : "Waiting for worker…");
-        })
-        .catch(function () {
-          setStatus("Log poll failed — retrying…");
-        });
+    function stopAll() {
+      stopped = true;
+      if (timer) { clearInterval(timer); timer = null; }
+      if (es) { try { es.close(); } catch (e) {} es = null; }
     }
 
-    tick();
-    if (!terminal[cfg.status]) {
-      timer = window.setInterval(tick, pollMs);
+    function onPayload(data) {
+      if (!data) return;
+      if (typeof data.offset === "number") offset = data.offset;
+      appendText(data.text || "");
+      var st = data.status || cfg.status || "";
+      if (data.done || terminal[st]) {
+        setStatus(sawText ? ("● Final worker log · status " + st) : ("No worker log captured · status " + st));
+        stopAll();
+        return true;
+      }
+      setStatus(sawText ? ("● Live worker stream · status " + st) : "Waiting for worker…");
+      return false;
     }
+
+    function startPoll() {
+      if (stopped || timer) return;
+      function tick() {
+        if (stopped) return;
+        var url = "/api/engagements/" + eid + "/scans/" + sid + "/logs?offset=" + offset;
+        fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } })
+          .then(function (res) {
+            if (!res.ok) throw new Error("log poll " + res.status);
+            return res.json();
+          })
+          .then(function (data) { onPayload(data); })
+          .catch(function () { setStatus("Log poll failed — retrying…"); });
+      }
+      tick();
+      if (!terminal[cfg.status]) timer = window.setInterval(tick, pollMs);
+    }
+
+    function startSSE() {
+      if (!cfg.stream || typeof EventSource === "undefined" || terminal[cfg.status]) {
+        startPoll();
+        return;
+      }
+      var url = "/api/engagements/" + eid + "/scans/" + sid + "/logs/stream?offset=" + offset;
+      try {
+        es = new EventSource(url, { withCredentials: true });
+      } catch (e) {
+        startPoll();
+        return;
+      }
+      setStatus("● Live worker stream (SSE)…");
+      es.onmessage = function (ev) {
+        try {
+          onPayload(JSON.parse(ev.data || "{}"));
+        } catch (err) { /* ignore bad frames */ }
+      };
+      es.onerror = function () {
+        if (stopped) return;
+        if (es) { try { es.close(); } catch (e2) {} es = null; }
+        setStatus("SSE interrupted — falling back to poll…");
+        startPoll();
+      };
+    }
+
+    if (terminal[cfg.status]) startPoll();
+    else startSSE();
   }
 
   /* Poll scan + automated status while anything is queued/running (no full reload). */
