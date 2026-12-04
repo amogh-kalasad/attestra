@@ -46,25 +46,26 @@ docker compose up -d --force-recreate api worker worker-2
 
 Prefer UI paste over committing keys. Prefer secret store key `ai_api_key` over `ATTESTRA_AI_API_KEY` in shared environments.
 
-### 3. Create drafts
+### 3. Queue drafts (async)
 
-Open the engagement → **AI drafts** (`/engagements/{id}/ai-drafts`).
+Open the engagement → **AI drafts** (`/engagements/{id}/ai-drafts`). Keep at least one **worker** running (`attestra worker` / Compose `worker` / `worker-2`); the API only enqueues.
 
 1. Choose **Executive summary** or **Finding narrative**.
 2. For findings:
    - Use the checkbox list (Select all / Clear / **Select needing writeup**).
    - Rows already **approved for reports** are highlighted (green) with an **In report** badge; you can still re-draft them (new draft needs approval again).
-   - Mode: **One draft per finding** or **One combined writeup**.
-3. Submit. Large combined selections can take several minutes (timeout and max tokens scale with finding count; HTTP default read timeout is 120s, up to 600s for big combined jobs).
-4. Provider or settings errors flash on redirect (or HTTP 502 on the JSON API) instead of a silent success.
+   - Mode: **One draft per finding** (at most **50** findings per run; the Queue button disables and a hint appears if you select more) or **One combined writeup**.
+3. Submit. The request returns immediately (HTTP **202** on the JSON API; UI redirect with a “queued” message). A **Generation in progress** card polls status while a worker calls the provider.
+4. Only one active run per engagement; wait for it to finish or **Cancel** before queuing another.
+5. Queue/validation errors flash on redirect (or 4xx/502 on the JSON API). Provider failures during the worker run mark the run `FAILED` (or `COMPLETED` with per-item errors for partial batches).
 
-CSP blocks inline scripts on this page; picker UX lives in `/static/attestra.js` (`initAiDraftsPage`). Hard-refresh after static cache-bust bumps (`attestra.js?v=…` in `_layout.html`).
+CSP blocks inline scripts on this page; picker + progress poll live in `/static/attestra.js` (`initAiDraftsPage` / `initAiDraftRunsPoll`). Hard-refresh after static cache-bust bumps (`attestra.js?v=…` in `_layout.html`). Rebuild **api and workers** when deploying runner/pool changes.
 
 ### 4. Review and approve
 
 1. Open each draft below the create form.
 2. Edit text if needed (keep the four VAPT headings for finding writeups).
-3. **Approve (with edits)** or **Reject**.
+3. **Approve (with edits)** or **Reject**, or use **Approve all finding drafts** on the drafts list to approve every pending finding narrative as written (executive summary and combined writeups are left alone; blocked while a generation run is active).
 4. Only approved text enters the next **executive** (summary) or **technical** (finding / combined) report generation, marked AI-assisted with the approver.
 
 ### 5. Generate reports as usual
@@ -127,6 +128,7 @@ When the tenant is disabled in UI (or env bootstrap is off and no UI doc), `get_
 ## Storage
 
 - Drafts: JSON files in `<ATTESTRA_DATA_DIR>/ai_drafts/engagement_<id>.json`
+- Generation runs: Mongo collection `ai_draft_runs` (queued/running status, progress, cancel flag)
 - Settings: Mongo collection `ai_settings` (per `tenant_id`, Fernet `api_key_enc`)
 
 ## Dependencies
@@ -135,18 +137,23 @@ AI narratives use **stock** Attestra runtime packages (`cryptography` for Fernet
 
 ## Tests
 
-`tests/test_ai_narratives.py`, `tests/test_ai_routes.py`, and `tests/test_ai_settings.py` use fakes / injected HTTP; no real model is called.
+`tests/test_ai_narratives.py`, `tests/test_ai_draft_runs.py`, `tests/test_ai_routes.py`, and `tests/test_ai_settings.py` use fakes / injected HTTP; no real model is called. Route tests enqueue then drain via `claim_queued_run` + `run_claimed` (stand-in for the worker).
 
 ## Draft routes (404 when the feature is off for the engagement’s tenant)
 
 | Method | Path | Roles |
 |---|---|---|
 | GET | `/api/engagements/{id}/ai-drafts` | admin, lead, tester |
-| POST | `/api/engagements/{id}/ai-drafts` | admin, lead, tester |
-| | JSON body: `kind` (`executive_summary` or `finding`), optional `finding_id`, or `finding_ids` + `mode` (`per_finding` \| `combined`) | |
+| POST | `/api/engagements/{id}/ai-drafts` | admin, lead, tester — **202** enqueue (`{run, message}`) |
+| | JSON body: `kind` (`executive_summary` or `finding`), optional `finding_id`, or `finding_ids` + `mode` (`per_finding` \| `combined`; per-finding max 50) | |
+| GET | `/api/engagements/{id}/ai-draft-runs` | admin, lead, tester |
+| POST | `/api/engagements/{id}/ai-draft-runs/{run}/cancel` | admin, lead, tester |
 | POST | `/api/engagements/{id}/ai-drafts/{draft}/approve` `{"text": "optional edited text"}` | admin, lead, tester |
 | POST | `/api/engagements/{id}/ai-drafts/{draft}/reject` | admin, lead, tester |
-| GET/POST | `/engagements/{id}/ai-drafts` (dashboard create, edit-approve, reject) | admin, lead, tester |
+| POST | `/api/engagements/{id}/ai-drafts/approve-all-findings` | admin, lead, tester (pending finding drafts only; 409 if generation active) |
+| GET/POST | `/engagements/{id}/ai-drafts` (dashboard queue, edit-approve, reject) | admin, lead, tester |
+| POST | `/engagements/{id}/ai-drafts/approve-all-findings` | admin, lead, tester |
+| POST | `/engagements/{id}/ai-draft-runs/{run}/cancel` | admin, lead, tester |
 | GET/PUT | `/api/ai/settings?tenant_id=` | admin, lead (`ai.configure`) |
 
 Reports: executive report shows the approved summary; technical report shows approved per-finding and combined writeups, each marked "AI-assisted, approved by …". Unapproved or rejected drafts never appear.

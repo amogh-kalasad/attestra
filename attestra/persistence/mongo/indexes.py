@@ -107,6 +107,9 @@ def ensure_indexes(db: Database) -> None:
     db[C.ARTIFACTS].create_index("tenant_id")
     db[C.AUTOMATED_TEST_EXECUTIONS].create_index("tenant_id")
     db[C.AUTOMATED_TEST_EXECUTIONS].create_index([("status", ASCENDING), ("_id", ASCENDING)])
+    db[C.AI_DRAFT_RUNS].create_index("tenant_id")
+    db[C.AI_DRAFT_RUNS].create_index([("status", ASCENDING), ("_id", ASCENDING)])
+    db[C.AI_DRAFT_RUNS].create_index([("engagement_id", ASCENDING), ("_id", ASCENDING)])
     db[C.REPORTS].create_index("engagement_id")
     db[C.REPORTS].create_index([("engagement_id", ASCENDING), ("kind", ASCENDING), ("version", DESCENDING)])
 

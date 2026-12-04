@@ -54,6 +54,7 @@ TENANT_CREDIT_ACCOUNTS = "tenant_credit_accounts"
 CREDIT_RENEWAL_REQUESTS = "credit_renewal_requests"
 CREDIT_TRANSACTIONS = "credit_transactions"
 AUTOMATED_TEST_EXECUTIONS = "automated_test_executions"
+AI_DRAFT_RUNS = "ai_draft_runs"
 CERTIFICATION_AUTHORITY = "certification_authority"
 SHARE_LINKS = "share_links"
 TRUST_CENTERS = "trust_centers"
@@ -145,6 +146,7 @@ DOMAIN_COLLECTIONS: tuple[str, ...] = (
     CREDIT_RENEWAL_REQUESTS,
     CREDIT_TRANSACTIONS,
     AUTOMATED_TEST_EXECUTIONS,
+    AI_DRAFT_RUNS,
     CERTIFICATION_AUTHORITY,
     SHARE_LINKS,
     TRUST_CENTERS,

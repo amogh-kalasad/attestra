@@ -1267,6 +1267,29 @@ class AutomatedTestExecution(Base):
     asset: Mapped[Asset | None] = relationship()
 
 
+class AiDraftRun(Base):
+    """Queued AI narrative generation run (worker-claimed; API only enqueues)."""
+
+    __tablename__ = "ai_draft_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    engagement_id: Mapped[int] = mapped_column(ForeignKey("engagements.id"))
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"))
+    kind: Mapped[str] = mapped_column(String(40), default="finding")  # executive_summary | finding
+    mode: Mapped[str] = mapped_column(String(20), default="per_finding")  # per_finding | combined
+    finding_ids: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(20), default="QUEUED")
+    requested_by: Mapped[str] = mapped_column(String(200), default="")
+    progress_json: Mapped[str] = mapped_column(Text, default="{}")
+    error: Mapped[str] = mapped_column(Text, default="")
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    engagement: Mapped[Engagement] = relationship()
+
+
 class CertificationAuthority(Base):
     """Singleton platform Certification Authority (issuer) branding for reports.
 

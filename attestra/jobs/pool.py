@@ -57,7 +57,7 @@ class _Active:
     job_id: int
     tool: str
     thread: threading.Thread
-    kind: str = "scan"  # scan | automated
+    kind: str = "scan"  # scan | automated | ai_draft
     execution_id: int | None = None
 
 
@@ -142,16 +142,20 @@ class WorkerPool:
                 started += 1
                 continue
             claimed_auto = self._safe("claim_auto", self._claim_automated)
-            if not claimed_auto:
+            if claimed_auto:
+                started += 1
+                continue
+            claimed_ai = self._safe("claim_ai_draft", self._claim_ai_draft)
+            if not claimed_ai:
                 break
             started += 1
         self._publish_load()
         return started
 
     def load_by_kind(self) -> dict[str, int]:
-        """Live jobs per kind (scan / automated) for the I-01 gauges."""
+        """Live jobs per kind (scan / automated / ai_draft) for the I-01 gauges."""
         with self._lock:
-            out: dict[str, int] = {"scan": 0, "automated": 0}
+            out: dict[str, int] = {"scan": 0, "automated": 0, "ai_draft": 0}
             for a in self._active.values():
                 if a.thread.is_alive():
                     out[a.kind] = out.get(a.kind, 0) + 1
@@ -195,6 +199,12 @@ class WorkerPool:
             durable.resume_queued_jobs(s)
             try:
                 orch.recover_stale_executions(s)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                from attestra.ai_draft_runs import service as ai_runs
+
+                ai_runs.recover_stale_runs(s)
             except Exception:  # noqa: BLE001
                 pass
             services.enqueue_due_schedules(s, actor=f"worker:{self.worker_id}")
@@ -332,6 +342,65 @@ class WorkerPool:
             if ex is not None and ex.status == "RUNNING":
                 exec_mgr.transition(ex, "FAILED", error=f"worker error: {error}"[:500])
 
+    def _claim_ai_draft(self) -> bool:
+        """Claim one QUEUED AI draft run and generate narratives off the HTTP request.
+
+        Always polls the queue: AI may be enabled per-tenant via Mongo even when the
+        process-wide env flag is off.
+        """
+        from attestra.ai_draft_runs import service as ai_runs
+
+        with self._lock:
+            # At most one AI draft run per worker so scanners stay responsive.
+            if any(a.kind == "ai_draft" and a.thread.is_alive() for a in self._active.values()):
+                return False
+        with db.session() as s:
+            run = ai_runs.claim_queued_run(s, worker_id=self.worker_id)
+            if run is None:
+                return False
+            rid = run.id
+        # Negative keys below automated (-xid); offset further to avoid collisions.
+        key = -(1_000_000 + rid)
+        thr = threading.Thread(
+            target=self._run_ai_draft,
+            args=(rid,),
+            name=f"attestra-ai-draft-{rid}",
+            daemon=True,
+        )
+        with self._lock:
+            self._active[key] = _Active(
+                job_id=key, tool="ai_draft", thread=thr, kind="ai_draft", execution_id=rid
+            )
+        self.log(
+            f"AI draft run {rid} claimed; running {self.active_count() + 1}/{self.concurrency}"
+        )
+        thr.start()
+        return True
+
+    def _run_ai_draft(self, run_id: int) -> None:
+        from attestra.ai_draft_runs.runner import run_claimed
+        from attestra.models import AiDraftRun
+
+        try:
+            with db.session() as s:
+                run = s.get(AiDraftRun, run_id)
+                if run is None or run.status != "RUNNING":
+                    return
+                run_claimed(s, run, worker_id=self.worker_id)
+        except Exception as exc:  # noqa: BLE001
+            tb = traceback.format_exc()
+            self.log(f"AI draft run {run_id} crashed: {exc}\n{tb}")
+            self._safe("fail_ai_draft", self._fail_ai_draft, run_id, str(exc))
+
+    def _fail_ai_draft(self, run_id: int, error: str) -> None:
+        from attestra.ai_draft_runs import service as ai_runs
+        from attestra.models import AiDraftRun
+
+        with db.session() as s:
+            run = s.get(AiDraftRun, run_id)
+            if run is not None and run.status == "RUNNING":
+                ai_runs.transition(run, "FAILED", error=f"worker error: {error}"[:500])
+
     def _run(self, job_id: int) -> None:
         runner = self.run_job or durable.run_one_job
         try:
@@ -365,15 +434,16 @@ class WorkerPool:
             if jid in self._shutdown_ids:
                 self._safe("requeue", self._requeue_after_shutdown, jid, a)
             else:
-                label = (
-                    f"automated execution {a.execution_id}"
-                    if a.kind == "automated"
-                    else f"job {jid}"
-                )
+                if a.kind == "automated":
+                    label = f"automated execution {a.execution_id}"
+                elif a.kind == "ai_draft":
+                    label = f"AI draft run {a.execution_id}"
+                else:
+                    label = f"job {jid}"
                 self.log(f"{label} finished")
 
     def _requeue_after_shutdown(self, job_id: int, active: _Active | None = None) -> None:
-        """A scan/automated run stopped by Ctrl+C goes back to the queue."""
+        """A scan/automated/AI draft run stopped by Ctrl+C goes back to the queue."""
         self._shutdown_ids.discard(job_id)
         if active is not None and active.kind == "automated" and active.execution_id:
             from attestra.models import AutomatedTestExecution
@@ -386,6 +456,19 @@ class WorkerPool:
                     ex.ended_at = None
                     ex.error = "re-queued after worker stop"
                     self.log(f"automated execution {active.execution_id} put back in the queue")
+            return
+        if active is not None and active.kind == "ai_draft" and active.execution_id:
+            from attestra.models import AiDraftRun
+
+            with db.session() as s:
+                run = s.get(AiDraftRun, active.execution_id)
+                if run is not None and run.status == "RUNNING":
+                    run.status = "QUEUED"
+                    run.started_at = None
+                    run.ended_at = None
+                    run.cancel_requested = False
+                    run.error = "re-queued after worker stop"
+                    self.log(f"AI draft run {active.execution_id} put back in the queue")
             return
         with db.session() as s:
             job = durable.get_job(s, job_id)

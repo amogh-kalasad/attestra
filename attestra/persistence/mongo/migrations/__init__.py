@@ -206,6 +206,25 @@ MIGRATIONS.append(
 )
 
 
+def _m0008_ai_draft_runs(db: Database) -> None:
+    """Async AI draft generation runs (worker-claimed; API only enqueues)."""
+    from pymongo import ASCENDING
+
+    db[C.AI_DRAFT_RUNS]  # touch / create empty
+    db[C.AI_DRAFT_RUNS].create_index("tenant_id")
+    db[C.AI_DRAFT_RUNS].create_index([("status", ASCENDING), ("_id", ASCENDING)])
+    db[C.AI_DRAFT_RUNS].create_index([("engagement_id", ASCENDING), ("_id", ASCENDING)])
+
+
+MIGRATIONS.append(
+    (
+        "0008_ai_draft_runs",
+        "AI draft run collection + indexes for async narrative generation",
+        _m0008_ai_draft_runs,
+    )
+)
+
+
 def applied_revisions(db: Database) -> set[str]:
     return {doc["_id"] for doc in db[C.SCHEMA_MIGRATIONS].find({}, {"_id": 1})}
 

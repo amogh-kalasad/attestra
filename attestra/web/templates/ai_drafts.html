@@ -17,9 +17,28 @@
 
 <div class="warn" role="note" id="redaction_note"><b>Redacted before sending.</b> Only redacted finding details were sent to the AI service: the title (with URLs, hosts, IPs, emails, paths and secrets replaced), severity, CWE, CVE ids and scores. Evidence, descriptions, locations and client names never leave Attestra.</div>
 
+{% if active_run %}
+<div class="card" id="ai_run_card" data-engagement-id="{{ e.id }}" data-run-id="{{ active_run.id }}" data-run-status="{{ active_run.status }}">
+  <h2>Generation in progress</h2>
+  <p class="meta">Run #{{ active_run.id }} &middot; <span class="ai-st ai-st-{{ active_run.status|lower }}">{{ active_run.status }}</span>
+    &middot; {{ active_run.kind }}{% if active_run.kind == "finding" %} / {{ active_run.mode }}{% endif %}</p>
+  <p id="ai_run_progress" aria-live="polite">
+    {% set p = active_run.progress or {} %}
+    Progress: <b id="ai_run_done">{{ p.done or 0 }}</b> / <b id="ai_run_total">{{ p.total or 0 }}</b>
+    {% if p.current_finding_id %}<span id="ai_run_current"> &middot; writing F-{{ p.current_finding_id }}</span>{% else %}<span id="ai_run_current"></span>{% endif %}
+  </p>
+  <div class="form-actions">
+    <form method="post" action="/engagements/{{ e.id }}/ai-draft-runs/{{ active_run.id }}/cancel" id="ai_run_cancel_form">
+      <button type="submit" class="secondary" id="ai_run_cancel_btn" data-confirm="Cancel this AI draft generation? Finished drafts stay; the rest will not run.">Cancel generation</button>
+    </form>
+    <span class="hint">Keep a worker running. This page refreshes progress automatically.</span>
+  </div>
+</div>
+{% endif %}
+
 <div class="card" id="create">
   <h2>Create a draft</h2>
-  <form method="post" action="/engagements/{{ e.id }}/ai-drafts" id="ai_create">
+  <form method="post" action="/engagements/{{ e.id }}/ai-drafts" id="ai_create"{% if active_run %} aria-disabled="true"{% endif %}>
     <div class="fields">
       <div><label for="ai_kind">What to draft *</label>
         <select id="ai_kind" name="kind">
@@ -55,23 +74,34 @@
           <span><span class="ai-legend-swatch swatch sw-ok" aria-hidden="true"></span>Highlighted findings already have an <b>approved</b> writeup in reports. You can still re-draft them; the new draft needs approval again.</span>
         </p>
         {% endif %}
-        <div class="hint">Findings marked false positive are not listed. Use Select needing writeup to skip ones already in the report.</div>
+        <div class="hint">Findings marked false positive are not listed. Use Select needing writeup to skip ones already in the report. Per-finding mode allows at most 50 findings per run (queue another batch after the first finishes).</div>
         <div class="ai-mode-row" id="ai_mode_row" role="radiogroup" aria-label="How to create finding drafts">
           <label><input type="radio" name="mode" value="per_finding" checked> One draft per finding</label>
           <label><input type="radio" name="mode" value="combined"> One combined writeup{% if combined_approved %} <span class="meta">(an approved combined writeup already exists)</span>{% endif %}</label>
         </div>
-        <div class="hint" id="ai_mode_hint">Per finding creates a separate structured writeup for each selected finding (best for technical report cards). Combined produces one document covering every selected finding.</div>
+        <div class="hint" id="ai_mode_hint">Per finding creates a separate structured writeup for each selected finding (best for technical report cards; max 50 per run). Combined produces one document covering every selected finding.</div>
       </div>
     </div>
     <div class="form-actions">
-      <button type="submit" id="ai_create_btn">Create draft</button>
-      <span class="hint" id="ai_create_hint" aria-live="polite">Takes a few seconds. The draft waits below for review.</span>
+      <button type="submit" id="ai_create_btn"{% if active_run %} disabled{% endif %}>Queue draft</button>
+      <span class="hint" id="ai_create_hint" aria-live="polite">{% if active_run %}Wait for the run above to finish or cancel it before queuing another.{% else %}Queues work for a worker. Large Select-all batches run in the background so the page stays responsive.{% endif %}</span>
     </div>
   </form>
 </div>
 
+{% set pending_finding_drafts = drafts | selectattr("status", "equalto", "draft") | selectattr("kind", "equalto", "finding") | list %}
 <div class="page-head drafts-head">
   <div><h2 class="drafts-title">Drafts <span class="count-soft">{{ drafts|length }}</span></h2></div>
+  {% if can_decide and pending_finding_drafts %}
+  <form method="post" action="/engagements/{{ e.id }}/ai-drafts/approve-all-findings" id="ai_approve_all_form" class="drafts-bulk">
+    <button type="submit" id="ai_approve_all_btn" class="secondary"{% if active_run %} disabled{% endif %}
+      data-confirm="Approve all {{ pending_finding_drafts|length }} pending finding draft{{ 's' if pending_finding_drafts|length != 1 else '' }} as written (no further edits)? Executive summary and combined writeups are left alone. They will appear in the next report you generate.">
+      Approve all finding drafts ({{ pending_finding_drafts|length }})
+    </button>
+    {% if active_run %}<span class="hint">Finish or cancel generation before bulk approve.</span>{% else %}
+    <span class="hint">Approves every pending finding narrative with its current text. Review individually if you need edits.</span>{% endif %}
+  </form>
+  {% endif %}
 </div>
 {% for d in drafts %}
 <div class="card draft" id="d-{{ d.id }}">

@@ -272,6 +272,30 @@ class DraftStore:
             changes["text"] = edited_text
         return self._update(engagement_id, draft_id, **changes)
 
+    def approve_all_findings(self, engagement_id: int, *, user: str, role: str) -> list[Draft]:
+        """Approve every pending ``finding`` draft (not executive or combined) as-is.
+
+        Returns the drafts that were transitioned from ``draft`` to ``approved``.
+        """
+        # @lat: [[architecture#AI drafts#Approve all finding drafts]]
+        if role not in APPROVER_ROLES:
+            raise PermissionError("only a tester (or lead/admin) can approve AI drafts")
+        now = datetime.now(UTC).isoformat()
+        approved: list[Draft] = []
+        with self._lock:
+            drafts = self.list(engagement_id)
+            changed = False
+            for d in drafts:
+                if d.kind == "finding" and d.status == "draft":
+                    d.status = "approved"
+                    d.approved_by = user
+                    d.approved_at = now
+                    approved.append(d)
+                    changed = True
+            if changed:
+                self._save(engagement_id, drafts)
+        return approved
+
     def reject(self, engagement_id: int, draft_id: str, *, user: str) -> Draft:
         return self._update(engagement_id, draft_id, status="rejected", approved_by=user)
 

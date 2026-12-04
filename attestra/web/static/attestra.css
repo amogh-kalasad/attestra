@@ -2179,6 +2179,10 @@ main.pg-auth { align-items: center; }
 .pg-ai .draft-actions { margin-top: var(--space-4); }
 .pg-ai .ai-finding-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0 8px; }
 .pg-ai #ai_finding_count, .pg-ai #ai_create_hint { margin: 0; }
+.pg-ai #ai_finding_count.ai-finding-over-cap { color: var(--danger); font-weight: 600; }
+.pg-ai .drafts-head { align-items: flex-start; }
+.pg-ai .drafts-bulk { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; max-width: 320px; }
+.pg-ai .drafts-bulk .hint { text-align: right; margin: 0; }
 .pg-ai .ai-mode-row { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 8px; }
 .pg-ai .ai-mode-row label { display: flex; gap: 6px; align-items: center; font-weight: 500; margin: 0; color: var(--ink-2); }
 .pg-ai .ai-mode-row input { accent-color: var(--accent); }

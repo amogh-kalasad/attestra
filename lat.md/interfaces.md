@@ -47,11 +47,15 @@ Notable routes:
 | POST | `/api/findings/{fid}/evidence/{eid}/annotate` | Annotated screenshot derivative |
 | POST | `/api/scans/{sid}/cancel` | Cancel a queued or running scan (`scan.start`) |
 | GET/PUT | `/api/ai/settings?tenant_id=` | Per-tenant AI provider settings (`ai.configure`; admin/lead) |
-| GET/POST | `/api/engagements/{eid}/ai-drafts` | List or create AI drafts (404 when narratives off for tenant) |
+| GET | `/api/engagements/{eid}/ai-drafts` | List DraftStore drafts (404 when narratives off for tenant) |
+| POST | `/api/engagements/{eid}/ai-drafts` | Enqueue generation (**202** + `{run, message}`; not synchronous drafts) |
+| GET | `/api/engagements/{eid}/ai-draft-runs` | Active run + recent runs with progress |
+| POST | `/api/engagements/{eid}/ai-draft-runs/{rid}/cancel` | Cancel QUEUED/RUNNING run |
 | POST | `/api/engagements/{eid}/ai-drafts/{did}/approve` | Approve draft (optional edited `text`) |
 | POST | `/api/engagements/{eid}/ai-drafts/{did}/reject` | Reject draft |
+| POST | `/api/engagements/{eid}/ai-drafts/approve-all-findings` | Approve all pending finding narratives (409 if a generation run is active) |
 
-AI draft create accepts `kind` `executive_summary` or `finding`, with `finding_id` or `finding_ids` plus `mode` `per_finding` \| `combined`. Dashboard: `GET/POST /engagements/{eid}/ai-drafts` ([[attestra/web/ai_routes.py#ui_drafts]], [[attestra/web/ai_routes.py#ui_create]]). See [[architecture#AI drafts]] and `docs/AI_NARRATIVES.md`.
+AI draft create accepts `kind` `executive_summary` or `finding`, with `finding_id` or `finding_ids` plus `mode` `per_finding` \| `combined` (per-finding capped at 50 ids). A worker writes DraftStore rows; approve/reject stay synchronous. Dashboard: `GET/POST /engagements/{eid}/ai-drafts` and cancel `POST .../ai-draft-runs/{rid}/cancel` ([[attestra/web/ai_routes.py#ui_drafts]], [[attestra/web/ai_routes.py#ui_create]], [[attestra/web/ai_routes.py#ui_cancel_run]]). See [[architecture#AI drafts#Async generation runs]] and `docs/AI_NARRATIVES.md`.
 
 Writes require [[attestra/api.py#get_principal]] (Bearer or session) and [[attestra/api.py#require]] for the route permission. Service errors map via [[attestra/api.py#_run]].
 

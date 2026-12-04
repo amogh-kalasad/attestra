@@ -986,7 +986,49 @@
   }
 
   /* AI drafts: multi-select findings + per-finding/combined mode (CSP blocks inline classic scripts). */
+  function initAiDraftRunsPoll() {
+    var card = document.getElementById("ai_run_card");
+    if (!card) return;
+    var eid = card.getAttribute("data-engagement-id");
+    if (!eid) return;
+    var doneEl = document.getElementById("ai_run_done");
+    var totalEl = document.getElementById("ai_run_total");
+    var currentEl = document.getElementById("ai_run_current");
+    var timer = null;
+    var terminal = { COMPLETED: 1, FAILED: 1, CANCELLED: 1 };
+
+    function paint(run) {
+      if (!run) return;
+      var p = run.progress || {};
+      if (doneEl) doneEl.textContent = String(p.done || 0);
+      if (totalEl) totalEl.textContent = String(p.total || 0);
+      if (currentEl) {
+        currentEl.textContent = p.current_finding_id ? (" · writing F-" + p.current_finding_id) : "";
+      }
+      card.setAttribute("data-run-status", run.status || "");
+      if (terminal[run.status]) {
+        if (timer) clearInterval(timer);
+        timer = null;
+        window.setTimeout(function () { window.location.reload(); }, 800);
+      }
+    }
+
+    function tick() {
+      fetch("/api/engagements/" + eid + "/ai-draft-runs", { credentials: "same-origin" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data) return;
+          paint(data.active || (data.runs && data.runs[0]) || null);
+        })
+        .catch(function () {});
+    }
+
+    timer = setInterval(tick, 2500);
+    tick();
+  }
+
   function initAiDraftsPage() {
+    initAiDraftRunsPoll();
     var form = document.getElementById("ai_create");
     var kindSel = document.getElementById("ai_kind");
     var wrap = document.getElementById("ai_finding_wrap");
@@ -998,6 +1040,7 @@
     var btnNeed = document.getElementById("ai_findings_need");
     var createBtn = document.getElementById("ai_create_btn");
     var createHint = document.getElementById("ai_create_hint");
+    var runActive = !!document.getElementById("ai_run_card");
 
     function boxes() {
       return picker.querySelectorAll('input[type="checkbox"][name="finding_ids"]');
@@ -1018,22 +1061,43 @@
       return r ? r.value : "per_finding";
     }
 
+    var MAX_PER_FINDING = 50;
+
+    function overPerFindingCap(n) {
+      return kindSel.value === "finding" && modeValue() === "per_finding" && n > MAX_PER_FINDING;
+    }
+
     function refreshCount() {
       var n = selectedCount();
-      if (countEl) countEl.textContent = n + " selected";
-      if (createBtn && kindSel.value === "finding") {
-        if (modeValue() === "combined") createBtn.textContent = n > 1 ? "Create combined writeup" : "Create draft";
-        else createBtn.textContent = n > 1 ? "Create " + n + " drafts" : "Create draft";
-      } else if (createBtn) {
-        createBtn.textContent = "Create draft";
+      if (countEl) {
+        countEl.textContent = overPerFindingCap(n)
+          ? n + " selected (max " + MAX_PER_FINDING + " per run)"
+          : n + " selected";
+        countEl.classList.toggle("ai-finding-over-cap", overPerFindingCap(n));
       }
-      if (createHint && kindSel.value === "finding" && modeValue() === "combined" && n > 8) {
+      if (createBtn && kindSel.value === "finding") {
+        if (modeValue() === "combined") createBtn.textContent = n > 1 ? "Queue combined writeup" : "Queue draft";
+        else createBtn.textContent = n > 1 ? "Queue " + n + " drafts" : "Queue draft";
+        if (!runActive) createBtn.disabled = overPerFindingCap(n) || (n < 1);
+      } else if (createBtn) {
+        createBtn.textContent = "Queue draft";
+        if (!runActive) createBtn.disabled = false;
+      }
+      if (runActive && createHint) {
+        createHint.textContent = "Wait for the run above to finish or cancel it before queuing another.";
+      } else if (createHint && overPerFindingCap(n)) {
         createHint.textContent =
-          "Combined writeups for many findings can take several minutes. Timeout and output size scale with the selection.";
+          "Per-finding mode allows at most " + MAX_PER_FINDING +
+          " findings in one run. Clear some checkboxes, use Select needing writeup in batches, or switch to Combined.";
+      } else if (createHint && kindSel.value === "finding" && modeValue() === "combined" && n > 8) {
+        createHint.textContent =
+          "Combined writeups for many findings can take several minutes on a worker. Progress shows on this page.";
       } else if (createHint && kindSel.value === "finding" && modeValue() === "per_finding" && n > 5) {
-        createHint.textContent = "Creates one structured writeup per finding. Larger batches take longer.";
+        createHint.textContent =
+          "Queues one writeup per finding for a worker (max " + MAX_PER_FINDING +
+          " per run). Progress updates below while it runs.";
       } else if (createHint) {
-        createHint.textContent = "Takes a few seconds. The draft waits below for review.";
+        createHint.textContent = "Queues work for a worker. Large Select-all batches stay off the HTTP request.";
       }
     }
 
@@ -1053,11 +1117,12 @@
       var on = kindSel.value === "finding";
       wrap.hidden = !on;
       picker.setAttribute("aria-disabled", on ? "false" : "true");
-      Array.prototype.forEach.call(boxes(), function (cb) { cb.disabled = !on; });
+      Array.prototype.forEach.call(boxes(), function (cb) { cb.disabled = !on || runActive; });
       var empty = boxCount() === 0;
-      if (btnAll) btnAll.disabled = !on || empty;
-      if (btnNone) btnNone.disabled = !on || empty;
-      if (btnNeed) btnNeed.disabled = !on || empty;
+      if (btnAll) btnAll.disabled = !on || empty || runActive;
+      if (btnNone) btnNone.disabled = !on || empty || runActive;
+      if (btnNeed) btnNeed.disabled = !on || empty || runActive;
+      if (createBtn && runActive) createBtn.disabled = true;
       refreshCount();
     }
 
@@ -1072,18 +1137,29 @@
     kindCheck();
 
     form.addEventListener("submit", function (ev) {
-      if (kindSel.value === "finding" && selectedCount() < 1) {
+      if (runActive) {
+        ev.preventDefault();
+        return;
+      }
+      var n = selectedCount();
+      if (kindSel.value === "finding" && n < 1) {
         ev.preventDefault();
         if (countEl) countEl.textContent = "Pick at least one finding";
         var first = boxes()[0];
         if (first) first.focus();
         return;
       }
+      if (overPerFindingCap(n)) {
+        ev.preventDefault();
+        refreshCount();
+        if (countEl) countEl.focus();
+        return;
+      }
       var b = createBtn;
       if (!b) return;
       setTimeout(function () {
         b.disabled = true;
-        b.textContent = modeValue() === "combined" ? "Drafting combined writeup..." : "Drafting...";
+        b.textContent = "Queuing...";
       }, 0);
     });
   }

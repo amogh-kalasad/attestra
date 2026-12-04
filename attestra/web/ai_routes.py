@@ -58,7 +58,28 @@ def _check_enabled(s, eid: int, principal: Principal):
     return eng
 
 
-def _create(
+def _run_dict(run) -> dict:
+    from attestra.ai_draft_runs import get_progress
+
+    return {
+        "id": run.id,
+        "engagement_id": run.engagement_id,
+        "tenant_id": run.tenant_id,
+        "kind": run.kind,
+        "mode": run.mode,
+        "finding_ids": list(run.finding_ids or []),
+        "status": run.status,
+        "requested_by": run.requested_by,
+        "progress": get_progress(run),
+        "error": run.error or "",
+        "cancel_requested": bool(run.cancel_requested),
+        "created_at": run.created_at.isoformat() if run.created_at else None,
+        "started_at": run.started_at.isoformat() if run.started_at else None,
+        "ended_at": run.ended_at.isoformat() if run.ended_at else None,
+    }
+
+
+def _enqueue(
     s,
     eid: int,
     principal: Principal,
@@ -66,41 +87,56 @@ def _create(
     finding_ids: list[int] | None,
     *,
     mode: str = "per_finding",
-) -> list[ai.Draft]:
-    eng = _check_enabled(s, eid, principal)
+):
+    """Validate and enqueue an AI draft run (worker generates; HTTP returns immediately)."""
+    from attestra.ai_draft_runs import create_run
     from attestra.subscriptions.entitlements import require_tenant_feature
 
-    # AI-drafted narratives are advanced reporting (paid); denial is structured (402 / upgrade page).
+    eng = _check_enabled(s, eid, principal)
     require_tenant_feature(int(eng.tenant_id), "report.advanced", actor=principal.actor, context="ai.draft")
-    provider = ai.get_provider(eng.tenant_id)
-    if provider is None:
+    if ai.get_provider(eng.tenant_id) is None:
         raise HTTPException(404, "AI narratives are disabled")
-    store = ai.DraftStore()
-    findings = [f for f in services.list_findings(s, eid) if f.status != "false_positive"]
     batch_mode = (mode or "per_finding").strip().lower()
-    if kind == "executive_summary":
-        d = ai.draft_executive_summary(provider, store, eid, findings, tenant_id=eng.tenant_id)
-        created = [d] if d is not None else []
-    elif kind == "finding":
-        ids = [int(x) for x in (finding_ids or []) if x is not None]
-        if not ids:
+    if batch_mode not in ("per_finding", "combined"):
+        batch_mode = "per_finding"
+    k = (kind or "").strip().lower()
+    ids: list[int] | None = None
+    if k == "finding":
+        raw = [int(x) for x in (finding_ids or []) if x is not None]
+        if not raw:
             raise HTTPException(422, "pick at least one finding")
-        by_id = {f.id: f for f in findings}
-        selected = [by_id[i] for i in ids if i in by_id]
-        if not selected:
+        ok = [i for i in raw if _finding_ok(s, eid, i)]
+        if not ok:
             raise HTTPException(404, "finding not found in this engagement")
-        if batch_mode == "combined":
-            d = ai.draft_combined_finding_writeup(provider, store, eid, selected, tenant_id=eng.tenant_id)
-            created = [d] if d is not None else []
-        else:
-            created = ai.draft_finding_narratives(provider, store, eid, selected, tenant_id=eng.tenant_id)
-    else:
+        ids = ok
+    elif k != "executive_summary":
         raise HTTPException(422, "kind must be executive_summary or finding")
-    for d in created:
-        audit.record(
-            s, principal.username, "ai_draft.create", "engagement", eid, kind=d.kind, draft=d.id, mode=batch_mode
+    try:
+        run = create_run(
+            s,
+            engagement_id=eng.id,
+            tenant_id=int(eng.tenant_id),
+            kind=k,
+            mode=batch_mode,
+            finding_ids=ids,
+            actor=principal.username,
         )
-    return created
+    except services.ServiceError as e:
+        msg = str(e)
+        code = 409 if "already queued" in msg or "already" in msg else 422
+        raise HTTPException(code, msg) from e
+    audit.record(
+        s,
+        principal.username,
+        "ai_draft_run.enqueue",
+        "engagement",
+        eid,
+        run_id=run.id,
+        kind=k,
+        mode=batch_mode,
+        finding_count=len(ids or []),
+    )
+    return run
 
 
 def _decide(s, eid: int, did: str, principal: Principal, *, approve: bool, text: str | None) -> ai.Draft:
@@ -159,21 +195,50 @@ def list_drafts(eid: int, principal: Principal = Depends(_require(PERM_DRAFT))):
     return _with_session(fn)
 
 
-@api_router.post("/api/engagements/{eid}/ai-drafts", status_code=201)
+@api_router.post("/api/engagements/{eid}/ai-drafts", status_code=202)
 def create_draft(eid: int, body: DraftIn, principal: Principal = Depends(_require(PERM_DRAFT))):
+    """Enqueue AI draft generation; a worker writes DraftStore rows asynchronously."""
     ids = list(body.finding_ids or [])
     if body.finding_id is not None and body.finding_id not in ids:
         ids.append(int(body.finding_id))
     try:
-        drafts = _with_session(lambda s: _create(s, eid, principal, body.kind, ids or None, mode=body.mode))
+        run = _with_session(lambda s: _enqueue(s, eid, principal, body.kind, ids or None, mode=body.mode))
     except (ai.AINarrativesError, AIProviderError) as e:
         raise HTTPException(502, str(e).strip() or "AI provider request failed") from None
-    if not drafts:
-        raise HTTPException(502, "AI provider returned no draft")
-    # One draft (executive, combined, or a single finding) keeps the object shape; batches get a list.
-    if len(drafts) == 1:
-        return _draft_dict(drafts[0])
-    return [_draft_dict(d) for d in drafts]
+    return {"run": _run_dict(run), "message": "AI draft generation queued"}
+
+
+@api_router.get("/api/engagements/{eid}/ai-draft-runs")
+def list_draft_runs(eid: int, principal: Principal = Depends(_require(PERM_DRAFT))):
+    from attestra.ai_draft_runs import active_run_for_engagement, list_runs
+
+    def fn(s):
+        _check_enabled(s, eid, principal)
+        active = active_run_for_engagement(s, eid)
+        return {
+            "active": _run_dict(active) if active is not None else None,
+            "runs": [_run_dict(r) for r in list_runs(s, eid)],
+        }
+
+    return _with_session(fn)
+
+
+@api_router.post("/api/engagements/{eid}/ai-draft-runs/{rid}/cancel")
+def cancel_draft_run(eid: int, rid: int, principal: Principal = Depends(_require(PERM_DRAFT))):
+    from attestra.ai_draft_runs import request_cancel
+    from attestra.models import AiDraftRun
+
+    def fn(s):
+        _check_enabled(s, eid, principal)
+        run = s.get(AiDraftRun, int(rid))
+        if run is None or int(run.engagement_id) != int(eid):
+            raise HTTPException(404, "AI draft run not found")
+        try:
+            return _run_dict(request_cancel(s, int(rid), actor=principal.username))
+        except services.ServiceError as e:
+            raise HTTPException(409, str(e)) from e
+
+    return _with_session(fn)
 
 
 @api_router.post("/api/engagements/{eid}/ai-drafts/{did}/approve")
@@ -184,6 +249,37 @@ def approve_draft(eid: int, did: str, body: ApproveIn, principal: Principal = De
 @api_router.post("/api/engagements/{eid}/ai-drafts/{did}/reject")
 def reject_draft(eid: int, did: str, principal: Principal = Depends(_require(PERM_APPROVE))):
     return _with_session(lambda s: _draft_dict(_decide(s, eid, did, principal, approve=False, text=None)))
+
+
+@api_router.post("/api/engagements/{eid}/ai-drafts/approve-all-findings")
+def approve_all_finding_drafts(eid: int, principal: Principal = Depends(_require(PERM_APPROVE))):
+    """Approve every pending finding narrative draft (not executive or combined)."""
+    from attestra.ai_draft_runs import active_run_for_engagement
+
+    def fn(s):
+        _check_enabled(s, eid, principal)
+        if active_run_for_engagement(s, eid) is not None:
+            raise HTTPException(409, "wait for the active AI draft generation to finish or cancel it first")
+        if principal.role not in ai.APPROVER_ROLES:
+            raise HTTPException(403, "only a tester (or lead/admin) can approve AI drafts")
+        try:
+            approved = ai.DraftStore().approve_all_findings(
+                eid, user=principal.username, role=principal.role
+            )
+        except PermissionError as e:
+            raise HTTPException(403, str(e)) from e
+        audit.record(
+            s,
+            principal.username,
+            "ai_draft.approve_all_findings",
+            "engagement",
+            eid,
+            count=len(approved),
+            draft_ids=[d.id for d in approved],
+        )
+        return {"approved": len(approved), "drafts": [_draft_dict(d) for d in approved]}
+
+    return _with_session(fn)
 
 
 # ---------------------------------------------------------------- dashboard
@@ -233,9 +329,12 @@ def ui_drafts(request: Request, eid: int):
         if not enabled:
             # A friendly page (200), not "Page not found": the feature exists but is switched off.
             return _render(request, "ai_drafts_off.html", {"e": eng, "globally_on": ai.is_enabled()})
+        from attestra.ai_draft_runs import active_run_for_engagement
+
         findings = [f for f in services.list_findings(s, eid) if f.status != "false_positive"]
         drafts = list(reversed(ai.DraftStore().list(eid)))
         report_ai = ai.approved_for_report(eid, tenant_id=eng.tenant_id)
+        active = active_run_for_engagement(s, eid)
         return _render(
             request,
             "ai_drafts.html",
@@ -248,6 +347,7 @@ def ui_drafts(request: Request, eid: int):
                 "executive_approved": report_ai.get("ai_summary") is not None,
                 "combined_approved": report_ai.get("ai_combined") is not None,
                 "can_decide": principal.role in ai.APPROVER_ROLES and has_permission(principal.role, PERM_APPROVE),
+                "active_run": _run_dict(active) if active is not None else None,
             },
         )
 
@@ -287,26 +387,99 @@ async def ui_create(
     if batch_mode not in ("per_finding", "combined"):
         batch_mode = "per_finding"
     try:
-        drafts = _with_session(lambda s: _create(s, eid, principal, kind, ids or None, mode=batch_mode))
-    except (ai.AINarrativesError, AIProviderError, OSError, ValueError) as e:
+        run = _with_session(lambda s: _enqueue(s, eid, principal, kind, ids or None, mode=batch_mode))
+    except HTTPException as e:
+        detail = str(e.detail).strip() if e.detail else "Could not queue AI draft generation."
+        if len(detail) > 180:
+            detail = detail[:177] + "..."
+        return _ui_back(eid, error=detail)
+    except (ai.AINarrativesError, AIProviderError, OSError, ValueError, services.ServiceError) as e:
         detail = str(e).strip() or type(e).__name__
         if len(detail) > 180:
             detail = detail[:177] + "..."
-        error = f"The AI service could not write a draft: {detail}. Check Settings → AI and try again."
+        error = f"Could not queue AI draft generation: {detail}. Check Settings → AI and try again."
         return _ui_back(eid, error=error)
-    if not drafts:
-        return _ui_back(
-            eid,
-            error="AI drafts are on, but no provider answered. Check Settings → AI (provider, model, API key).",
+    n = len(ids) if kind == "finding" and batch_mode == "per_finding" else 1
+    if kind == "finding" and batch_mode == "combined":
+        msg = (
+            f"Combined finding writeup queued (run #{run.id}). "
+            "A worker will write it; progress appears below. Keep this page open or refresh."
         )
-    n = len(drafts)
-    if n == 1 and drafts[0].kind == "finding_combined":
-        msg = "Combined finding writeup created. Review it below before approving."
-    elif n == 1:
-        msg = "Draft created. Review it below before approving."
+    elif n > 1:
+        msg = (
+            f"Queued {n} finding writeups (run #{run.id}). "
+            "A worker writes them one by one; progress appears below."
+        )
     else:
-        msg = f"{n} finding writeups created. Review each below before approving."
+        msg = (
+            f"Draft generation queued (run #{run.id}). "
+            "A worker will write it; progress appears below."
+        )
     return _ui_back(eid, msg=msg)
+
+
+@ui_router.post("/engagements/{eid}/ai-draft-runs/{rid}/cancel")
+def ui_cancel_run(request: Request, eid: int, rid: int):
+    from attestra.ai_draft_runs import request_cancel
+    from attestra.models import AiDraftRun
+
+    principal = _ui_principal(request, PERM_DRAFT)
+    if not _ui_enabled(eid, principal):
+        return _ui_back(eid)
+
+    def fn(s):
+        run = s.get(AiDraftRun, int(rid))
+        if run is None or int(run.engagement_id) != int(eid):
+            raise HTTPException(404, "AI draft run not found")
+        return request_cancel(s, int(rid), actor=principal.username)
+
+    try:
+        _with_session(fn)
+    except HTTPException:
+        return _ui_back(eid, error="AI draft run not found.")
+    except services.ServiceError as e:
+        return _ui_back(eid, error=str(e))
+    return _ui_back(eid, msg="Generation cancel requested.")
+
+
+@ui_router.post("/engagements/{eid}/ai-drafts/approve-all-findings")
+def ui_approve_all_findings(request: Request, eid: int):
+    from attestra.ai_draft_runs import active_run_for_engagement
+
+    principal = _ui_principal(request, PERM_APPROVE)
+    if not _ui_enabled(eid, principal):
+        return _ui_back(eid)
+
+    def fn(s):
+        if active_run_for_engagement(s, eid) is not None:
+            raise services.ServiceError("wait for the active AI draft generation to finish or cancel it first")
+        if principal.role not in ai.APPROVER_ROLES:
+            raise PermissionError("only a tester (or lead/admin) can approve AI drafts")
+        approved = ai.DraftStore().approve_all_findings(eid, user=principal.username, role=principal.role)
+        audit.record(
+            s,
+            principal.username,
+            "ai_draft.approve_all_findings",
+            "engagement",
+            eid,
+            count=len(approved),
+            draft_ids=[d.id for d in approved],
+        )
+        return approved
+
+    try:
+        approved = _with_session(fn)
+    except PermissionError as e:
+        return _ui_back(eid, error=str(e))
+    except services.ServiceError as e:
+        return _ui_back(eid, error=str(e))
+    n = len(approved)
+    if n == 0:
+        return _ui_back(eid, msg="No pending finding drafts to approve.")
+    return _ui_back(
+        eid,
+        msg=f"Approved {n} finding draft{'s' if n != 1 else ''}. They will be used in the next report you generate.",
+    )
 
 
 @ui_router.post("/engagements/{eid}/ai-drafts/{did}/approve")
