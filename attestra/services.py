@@ -106,10 +106,18 @@ def _store(tenant_id: int | None, sub: str, sha: str, filename: str, data: bytes
     if isinstance(store, LocalStorage):
         return store.path_for(uri)
     # Non-local: write a sidecar path record under DATA_DIR for ORM path fields
+    # (same resilient replace as scanner raw upload — safe under ATTESTRA_STORAGE=s3).
+    from attestra.storage.resolve import parse_sidecar_uri, write_uri_sidecar
+
     path = config.DATA_DIR / key
     path.parent.mkdir(parents=True, exist_ok=True)
-    if not path.exists():
-        path.write_text(uri, encoding="utf-8")
+    if path.exists():
+        try:
+            if parse_sidecar_uri(path.read_bytes()) == uri:
+                return path
+        except OSError:
+            pass
+    write_uri_sidecar(path, uri)
     return path
 
 

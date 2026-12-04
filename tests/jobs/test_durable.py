@@ -1,15 +1,100 @@
 """Tests for durable job queue: enqueue/claim/complete, stale heartbeat recovery, resume."""
 from __future__ import annotations
 
+import os
 from datetime import timedelta
+from pathlib import Path
+
+from types import SimpleNamespace
 
 from attestra.jobs.durable import (
     claim_job,
     complete_job,
     enqueue,
     recover_interrupted_jobs,
+    replace_path_with_uri_sidecar,
     resume_queued_jobs,
 )
+
+
+def test_replace_path_with_uri_sidecar_when_file_not_writable(tmp_path: Path):
+    # @lat: [[architecture#Evidence integrity]]
+    report = tmp_path / "zap-report.json"
+    report.write_text('{"zap": true}', encoding="utf-8")
+    os.chmod(report, 0o444)
+    os.chmod(tmp_path, 0o777)
+    replace_path_with_uri_sidecar(report, "s3://attestra-prod-s3/tenants/2/raw/abcd_zap-report.json")
+    assert report.read_text(encoding="utf-8") == "s3://attestra-prod-s3/tenants/2/raw/abcd_zap-report.json"
+
+
+def test_raw_upload_companions_all_scanner_logs(tmp_path: Path):
+    # @lat: [[architecture#Evidence integrity]]
+    from attestra.jobs.durable import _raw_upload_companions
+
+    primary = tmp_path / "zap-report.json"
+    primary.write_text("{}", encoding="utf-8")
+    (tmp_path / "checks.json").write_text('{"checks":[]}', encoding="utf-8")
+    (tmp_path / "crawl-summary.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "zap-output.log").write_text("ok", encoding="utf-8")
+    (tmp_path / "nuclei-stderr.log").write_text("warn", encoding="utf-8")
+    (tmp_path / "hosts.txt").write_text("a.example\n", encoding="utf-8")
+    (tmp_path / "noise.bin").write_bytes(b"\x00\x01")
+    # Already a URI sidecar — must be skipped.
+    (tmp_path / "old-sidecar.log").write_text(
+        "s3://attestra-prod-s3/tenants/1/raw/dead_old-sidecar.log", encoding="utf-8"
+    )
+
+    names = {p.name for p in _raw_upload_companions(primary)}
+    assert names == {
+        "checks.json",
+        "crawl-summary.json",
+        "zap-output.log",
+        "nuclei-stderr.log",
+        "hosts.txt",
+    }
+
+
+def test_maybe_upload_raw_artifact_puts_primary_and_companions(tmp_path: Path, monkeypatch):
+    # @lat: [[architecture#Evidence integrity]]
+    import hashlib
+
+    from attestra.jobs import durable as durable_mod
+
+    primary = tmp_path / "webcheck.json"
+    body = b'{"findings":[]}'
+    primary.write_bytes(body)
+    (tmp_path / "webcheck-tool.log").write_text("done", encoding="utf-8")
+    sha = hashlib.sha256(body).hexdigest()
+
+    puts: list[tuple[str, bytes]] = []
+
+    class _Store:
+        def put(self, key, data):
+            puts.append((key, data))
+            return f"s3://attestra-prod-s3/{key}"
+
+        def get(self, uri):
+            key = uri.split("attestra-prod-s3/", 1)[-1]
+            for k, d in puts:
+                if k == key:
+                    return d
+            raise FileNotFoundError(uri)
+
+    monkeypatch.setattr(durable_mod.config, "RAW_UPLOAD", True)
+    monkeypatch.setattr("attestra.storage.get_storage", lambda: _Store())
+    monkeypatch.setattr(
+        "attestra.subscriptions.entitlements.tenant_for_engagement",
+        lambda _eid: 7,
+    )
+
+    run = SimpleNamespace(engagement_id=1, id=99)
+    durable_mod._maybe_upload_raw_artifact(None, run, primary, sha)
+
+    assert primary.read_text(encoding="utf-8").startswith("s3://")
+    assert (tmp_path / "webcheck-tool.log").read_text(encoding="utf-8").startswith("s3://")
+    assert any(k.endswith("_webcheck.json") for k, _ in puts)
+    assert any(k.endswith("_webcheck-tool.log") for k, _ in puts)
+
 
 # ---------------------------------------------------------------- enqueue / claim / complete
 

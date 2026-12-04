@@ -369,7 +369,18 @@ Common failures on first bring-up and how to resolve them.
 | Scans stay Queued | Worker or scanner pull | `logs worker`; `scanner-pull` exit code; Docker socket |
 | ZAP/Nuclei exit 126 / `permission denied` on `docker.sock` | Worker uid 10001 lacks the host `docker` group | Socket is often `root:docker` 660 (not `root:root`). Set `ATTESTRA_DOCKER_SOCK_GID` in `.env` to `stat -c '%g' /var/run/docker.sock` (e.g. `109`), recreate workers, then `compose exec worker id` should list that GID and `docker info` should succeed |
 | Site unreachable on `:8000` from internet | By design | Use nginx on 443 |
-| Scanner volume / permission errors | Wrong host data path or ownership | Absolute `ATTESTRA_DOCKER_HOST_DATA_DIR`; `chown 10001:10001` on that host path |
+| Scanner volume / permission errors | Wrong host data path or ownership | Absolute `ATTESTRA_DOCKER_HOST_DATA_DIR`; `chown -R 10001:10001 /opt/attestra/data` and `chmod -R a+rwX /opt/attestra/data/raw` (ZAP often writes as uid 1000) |
+| `raw upload soft-fail` / `PermissionError` on `zap-report.json` (or any tool report) | Worker cannot overwrite report owned by scanner uid (ZAP/testssl often uid 1000) | Host: `chmod -R a+rwX /opt/attestra/data/raw` and `chown -R 10001:10001 /opt/attestra/data`. Deploy image with `write_uri_sidecar` (temp + `os.replace` / unlink). Env: `ATTESTRA_STORAGE=s3`, `ATTESTRA_S3_BUCKET=attestra-prod-s3`, `ATTESTRA_RAW_UPLOAD=1`, `ATTESTRA_REPORTS_TO_STORAGE=1`; instance role needs `s3:PutObject`/`GetObject`. Soft-fail keeps scan `done` with local bytes if sidecar replace still fails |
+
+### S3 full cutover (raw + reports)
+
+After dual-read is verified and the instance role can reach `attestra-prod-s3`:
+
+1. In host `.env`: `ATTESTRA_STORAGE=s3`, `ATTESTRA_S3_BUCKET=attestra-prod-s3`, empty `ATTESTRA_S3_ENDPOINT`, `ATTESTRA_S3_OBJECT_LOCK=0`, `ATTESTRA_RAW_UPLOAD=1`, `ATTESTRA_REPORTS_TO_STORAGE=1`, `ATTESTRA_RAW_PRUNE_LOCAL=0`.
+2. Prep host raw dir for DooD uid mismatch: `sudo chmod -R a+rwX /opt/attestra/data/raw`.
+3. Rebuild workers/api: `docker compose -f compose.yaml -f compose.prod.yaml up -d --build --force-recreate api worker worker-2`.
+4. Smoke: run any scanner (ZAP, Nuclei, testssl, Naabu, webcheck, …) → import succeeds → primary under `/data/raw/scan-*` becomes a one-line `s3://…` sidecar; companions (checks/logs) upload the same way. Generate a sealed report → Mongo `html_uri`/`pdf_uri`/`docx_uri` set; local full bytes remain for signing/download.
+5. Confirm IAM: no static `AWS_ACCESS_KEY_ID` in `.env`; put/get via instance role only.
 
 ## Related docs
 

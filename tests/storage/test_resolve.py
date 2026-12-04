@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,6 +14,7 @@ from attestra.storage.resolve import (
     parse_sidecar_uri,
     read_path_bytes,
     storage_key_from_uri,
+    write_uri_sidecar,
 )
 
 
@@ -91,3 +94,45 @@ def test_resolve_report_bytes_uses_html_uri_from_doc(tmp_path: Path, monkeypatch
         _doc = {"path": path, "html_uri": uri}
 
     assert resolve_report_bytes(_R(), field="path") == b"<html>from-uri</html>"
+
+
+def test_write_uri_sidecar_replaces_readonly_payload(tmp_path: Path):
+    # @lat: [[architecture#Evidence integrity]]
+    report = tmp_path / "nuclei-out.jsonl"
+    report.write_text('{"template":"x"}', encoding="utf-8")
+    os.chmod(report, 0o444)
+    os.chmod(tmp_path, 0o777)
+    uri = "s3://attestra-prod-s3/tenants/2/raw/abcd_nuclei-out.jsonl"
+    write_uri_sidecar(report, uri)
+    assert report.read_text(encoding="utf-8") == uri
+
+
+def test_write_uri_sidecar_rejects_non_storage_scheme(tmp_path: Path):
+    with pytest.raises(ValueError, match="storage scheme"):
+        write_uri_sidecar(tmp_path / "x.json", "https://example.com/x")
+
+
+def test_put_report_object_disabled_returns_none(monkeypatch):
+    from attestra.storage import report_bytes as rb
+
+    monkeypatch.setattr(rb, "reports_to_storage_enabled", lambda: False)
+    assert rb.put_report_object(tenant_id=1, relative_name="r.html", data=b"<html/>") is None
+
+
+def test_put_report_object_puts_via_storage(monkeypatch):
+    from attestra.storage import report_bytes as rb
+
+    monkeypatch.setattr(rb, "reports_to_storage_enabled", lambda: True)
+
+    class _Store:
+        def put(self, key, data):
+            assert key == "tenants/3/reports/eng1-technical-v1.html"
+            assert data == b"<html>sealed</html>"
+            return f"s3://bucket/{key}"
+
+    monkeypatch.setattr(rb, "get_storage", lambda: _Store())
+    monkeypatch.setattr(rb, "LocalStorage", type("LocalStorage", (), {}))
+    uri = rb.put_report_object(
+        tenant_id=3, relative_name="eng1-technical-v1.html", data=b"<html>sealed</html>"
+    )
+    assert uri == "s3://bucket/tenants/3/reports/eng1-technical-v1.html"

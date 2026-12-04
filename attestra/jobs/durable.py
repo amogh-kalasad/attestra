@@ -528,17 +528,82 @@ def _hash_file(path: Path, chunk: int = 1024 * 1024) -> str:
     return h.hexdigest()
 
 
+def replace_path_with_uri_sidecar(path: Path, uri: str) -> None:
+    """Replace a scanner report with a URI sidecar (all tools). See storage.resolve."""
+    from attestra.storage.resolve import write_uri_sidecar
+
+    write_uri_sidecar(path, uri)
+
+
+def _raw_upload_companions(raw_path: Path) -> list[Path]:
+    """Extra files next to the primary report to upload for any scanner tool.
+
+    Covers ZAP/Nuclei/testssl/Naabu/webcheck/AASI and recon tools: known
+    sidecars (checks, crawl/summary, targets) plus tool logs. The primary
+    ``raw_path`` is uploaded separately; already-URI sidecars are skipped.
+    """
+    from attestra.storage.resolve import parse_sidecar_uri
+
+    parent = raw_path.parent
+    out: list[Path] = []
+    seen: set[Path] = set()
+    exact = {
+        "checks.json",
+        "summary.json",
+        "crawl-summary.json",
+        "targets.txt",
+        "hosts.txt",
+    }
+
+    def _add(p: Path) -> None:
+        try:
+            rp = p.resolve()
+        except OSError:
+            rp = p
+        if rp in seen or not p.is_file() or p == raw_path:
+            return
+        # Skip files that are already URI sidecars.
+        try:
+            if parse_sidecar_uri(p.read_bytes()) is not None:
+                return
+        except OSError:
+            return
+        seen.add(rp)
+        out.append(p)
+
+    for name in exact:
+        _add(parent / name)
+    try:
+        for p in parent.iterdir():
+            if not p.is_file() or p == raw_path:
+                continue
+            name = p.name.lower()
+            if name.startswith("."):
+                continue
+            if name in exact:
+                _add(p)
+                continue
+            # Tool logs from any adapter (zap-output.log, nuclei-stderr.log, …).
+            if name.endswith(("-stderr.log", "-stdout.log", "-tool.log", "-output.log", ".log")):
+                _add(p)
+    except OSError:
+        pass
+    return out
+
+
 def _maybe_upload_raw_artifact(s: Session, run: ScanRun, raw_path: Path, sha: str) -> None:
     """When ATTESTRA_RAW_UPLOAD=1, put primary raw to storage, verify, then write sidecar.
 
+    Applies to every durable scanner job (ZAP, Nuclei, testssl, Naabu, webcheck, …):
     ``run.raw_artifact_uri`` stays a filesystem path (KD-9). After verify, the file
     content becomes the ``s3://`` / ``mongo://`` URI text so dual-read follows it.
-    Known companions (``checks.json``, ``*-stderr.log`` / ``*-stdout.log``) upload too.
+    Companions (checks, summaries, tool logs) upload the same way.
     """
     if not getattr(config, "RAW_UPLOAD", False):
         return
     from attestra.storage import get_storage
     from attestra.storage.local import LocalStorage
+    from attestra.storage.resolve import parse_sidecar_uri, write_uri_sidecar
     from attestra.subscriptions.entitlements import tenant_for_engagement
 
     store = get_storage()
@@ -552,13 +617,8 @@ def _maybe_upload_raw_artifact(s: Session, run: ScanRun, raw_path: Path, sha: st
             return False
         data = path.read_bytes()
         # Already a tiny URI sidecar — nothing to upload.
-        if len(data) < 1024 and b"\n" not in data.strip():
-            try:
-                text = data.decode("utf-8").strip()
-            except UnicodeDecodeError:
-                text = ""
-            if text.startswith(("mongo://", "s3://", "local://")):
-                return True
+        if parse_sidecar_uri(data) is not None:
+            return True
         actual = hashlib.sha256(data).hexdigest()
         if expected_sha and actual != expected_sha:
             log.warning("raw upload skipped hash mismatch path=%s", path)
@@ -573,11 +633,7 @@ def _maybe_upload_raw_artifact(s: Session, run: ScanRun, raw_path: Path, sha: st
             log.error("raw upload verify failed uri=%s", uri)
             return False
         # Replace primary bytes with URI sidecar; path string on the run stays the same.
-        try:
-            path.chmod(0o666)
-        except OSError:
-            pass
-        path.write_text(uri, encoding="utf-8")
+        write_uri_sidecar(path, uri)
         if getattr(config, "RAW_PRUNE_LOCAL", False):
             # Sidecar already replaced payload; prune flag is reserved for future
             # companion cleanup (primary must remain as the URI pointer).
@@ -586,22 +642,7 @@ def _maybe_upload_raw_artifact(s: Session, run: ScanRun, raw_path: Path, sha: st
 
     if not _put_and_sidecar(raw_path, sha):
         return
-    companions: list[Path] = []
-    checks = raw_path.parent / "checks.json"
-    if checks.is_file():
-        companions.append(checks)
-    try:
-        for p in raw_path.parent.iterdir():
-            if not p.is_file() or p == raw_path or p == checks:
-                continue
-            name = p.name.lower()
-            if name.endswith(("-stderr.log", "-stdout.log")) or (
-                name.endswith(".log") and ("stderr" in name or "stdout" in name)
-            ):
-                companions.append(p)
-    except OSError:
-        pass
-    for companion in companions:
+    for companion in _raw_upload_companions(raw_path):
         try:
             _put_and_sidecar(companion, None)
         except Exception:
