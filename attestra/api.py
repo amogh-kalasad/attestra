@@ -1431,8 +1431,9 @@ def download_report(
     """View a report: sealed HTML with a sign-off record on top. File on disk is unchanged.
 
     ``branding=plain`` (or ``off`` / ``none``) returns a derivative content-only view:
-    logos, issuer/platform marks, and powered-by footers are stripped. The sealed
-    original and its SHA-256 are unchanged; use ``/reports/{rid}/sealed`` to download it.
+    logos, issuer/platform marks, and powered-by footers are stripped. Signed reports
+    keep ``#report-integrity`` (SHA-256 + signature). The sealed original on disk is
+    unchanged; use ``/reports/{rid}/sealed`` to download it.
 
     ``save=1`` (with plain) returns the plain HTML as an attachment so the browser
     saves the file instead of only opening it in a tab.

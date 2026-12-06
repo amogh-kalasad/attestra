@@ -173,9 +173,9 @@
   {% if ca.legal_name %}{{ ca.legal_name }}. {% endif %}{% if ca.address_formatted %}{{ ca.address_formatted }}. {% endif %}{% if ca.contact_email %}{{ ca.contact_email }}{% endif %}{% if ca.contact_phone %}{% if ca.contact_email %} · {% endif %}{{ ca.contact_phone }}{% endif %}{% if ca.website %}{% if ca.contact_email or ca.contact_phone %} · {% endif %}{{ ca.website }}{% endif %}
   <br>
   {% endif %}
-  QA, approval and signature are not part of this file. They are recorded separately in the Attestra sign-off record,
-  shown when you open this report in Attestra; check the SHA-256 and signature with
-  <span class="mono">attestra verify-report</span>. Confidential.
+  While this generation is unsigned, QA approval and the cryptographic signature are recorded in Attestra and are not yet printed below.
+  After QA and final sign-off, a Document integrity footer with SHA-256 and signature is published into this sealed file (and PDF/DOCX exports).
+  Verify with <span class="mono">attestra verify-report</span>. Confidential.
   {% if kind not in ("closure_letter", "attestation_letter") %}
   <br>Page numbers appear when printed or exported to PDF (Page X of Y).
   {% endif %}

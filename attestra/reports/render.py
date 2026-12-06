@@ -1726,7 +1726,14 @@ def _mongo_transition(r, *, from_status, updates: dict, actor: str, action: str,
 
 
 def _assert_hash(r: Report) -> None:
-    current = hashlib.sha256(Path(r.path).read_bytes()).hexdigest()
+    """Compare on-disk bytes to ``report.sha256``, stripping ``#report-integrity`` if present.
+
+    After sign, the sealed file includes a published integrity footer that is
+    excluded from the signed hash; verify and workflow guards must strip it too.
+    """
+    from attestra.reports.integrity import strip_integrity_block
+
+    current = hashlib.sha256(strip_integrity_block(Path(r.path).read_bytes())).hexdigest()
     if current != r.sha256:
         raise services.ServiceError("report file changed after generation; regenerate it")
 
@@ -1939,56 +1946,107 @@ def _polish_signed_placeholders(text: str, *, qa_by: str, approved_by: str) -> s
         "report in the product; the sealed file below stays unchanged.",
         1,
     )
+    # Base template draft disclaimer → point at published Document integrity footer.
+    text = text.replace(
+        "While this generation is unsigned, QA approval and the cryptographic signature are "
+        "recorded in Attestra and are not yet printed below.\n"
+        "  After QA and final sign-off, a Document integrity footer with SHA-256 and signature "
+        "is published into this sealed file (and PDF/DOCX exports).\n"
+        "  Verify with <span class=\"mono\">attestra verify-report</span>. Confidential.",
+        "This generation has been QA-reviewed and signed. SHA-256, signature, QA reviewer, and "
+        "signer appear in the Document integrity footer below. Verify with "
+        "<span class=\"mono\">attestra verify-report</span> (hash excludes that footer). "
+        "Confidential.",
+        1,
+    )
+    # Legacy sealed drafts generated before the integrity-footer wording change.
+    text = text.replace(
+        "QA, approval and signature are not part of this file. They are recorded separately "
+        "in the Attestra sign-off record,\n"
+        "  shown when you open this report in Attestra; check the SHA-256 and signature with\n"
+        "  <span class=\"mono\">attestra verify-report</span>. Confidential.",
+        "This generation has been QA-reviewed and signed. SHA-256, signature, QA reviewer, and "
+        "signer appear in the Document integrity footer below. Verify with "
+        "<span class=\"mono\">attestra verify-report</span> (hash excludes that footer). "
+        "Confidential.",
+        1,
+    )
     return text
 
 
-def _reseal_for_signing(r, *, approved_by: str, qa_by: str) -> tuple[str, bool]:
-    """Strip the baked-in background DRAFT watermark and resolve DRAFT/pending
-    placeholder text from the sealed file at sign time.
+def _reseal_payload_for_signing(r, *, approved_by: str, qa_by: str) -> tuple[bytes, str, bool]:
+    """Polish sealed HTML for signing and return the hashable payload (no integrity footer).
 
-    Every report is generated with the watermark and placeholder text present (a
-    report always starts as draft); without this, the file users download from
-    [[attestra/api.py#download_sealed_report]] — "byte for byte, exactly as it was
-    hashed and signed" — would still visually read DRAFT forever even once signed.
-    The cosmetic ``.draft-mark`` div is removed, and [[attestra/reports/render.py#_polish_signed_placeholders]]
-    fills in the few cells that describe this generation's own now-known workflow
-    state. Finding content, embedded evidence, and the hashes shown inside the
-    document are otherwise untouched, so recomputing sha256/signature over this
-    polished content at the exact moment of signing keeps the "sealed file is
-    exactly what was hashed and signed" contract intact.
-    Returns ``(sha256, changed)``; a kind that never emits these markers (closure /
-    attestation letters) is a no-op and keeps the existing ``r.sha256``.
+    Strips the DRAFT watermark, resolves DRAFT/pending placeholders, and removes any
+    existing ``#report-integrity`` block. Returns ``(payload_bytes, sha256_hex, polished)``
+    where ``polished`` is True when watermark/placeholder bytes changed vs the file on disk
+    (integrity stripping alone does not count). The SHA-256 covers ``payload_bytes`` only;
+    [[attestra/reports/render.py#_mongo_sign]] appends the published integrity footer after
+    signing so downloads show hash + signature without breaking verify.
     """
     # @lat: [[reports#Sign-off record]]
-    from attestra.reports.export import _atomic_write_readonly
+    from attestra.reports.integrity import strip_integrity_block
     from attestra.reports.signoff import _DRAFT_MARK_RE
 
     path = Path(r.path)
     raw = path.read_bytes()
     no_watermark = _DRAFT_MARK_RE.sub(b"", raw)
     text = no_watermark.decode("utf-8", errors="replace")
-    polished = _polish_signed_placeholders(text, qa_by=qa_by, approved_by=approved_by)
-    final = polished.encode("utf-8")
-    if final == raw:
-        return r.sha256, False
-    _atomic_write_readonly(path, final)
-    return hashlib.sha256(final).hexdigest(), True
+    polished_text = _polish_signed_placeholders(text, qa_by=qa_by, approved_by=approved_by)
+    polished_bytes = polished_text.encode("utf-8")
+    payload = strip_integrity_block(polished_bytes)
+    # Compare polish+strip against raw with integrity already removed so re-sign
+    # of a file that already has a footer does not look "unchanged" incorrectly.
+    polished = strip_integrity_block(no_watermark) != payload or _DRAFT_MARK_RE.search(raw) is not None
+    if polished_text != text:
+        polished = True
+    sha = hashlib.sha256(payload).hexdigest()
+    return payload, sha, polished
 
 
 def _mongo_sign(s: Session, r, *, actor: str, user_id: int | None, from_status, qa=None):
     """Mongo: sign (status+hash guarded) and audit in one transaction, then notify."""
+    from attestra.reports.export import _atomic_write_readonly
+    from attestra.reports.integrity import append_integrity, build_integrity_html
+
     qa_by_name = qa[0] if qa is not None else (r.qa_by or "")
-    sha256, resealed = _reseal_for_signing(r, approved_by=actor, qa_by=qa_by_name)
+    payload, sha256, resealed = _reseal_payload_for_signing(r, approved_by=actor, qa_by=qa_by_name)
     signature = signing.sign(sha256)
     algorithm = signing.algorithm_of(signature)
-    updates = {"status": "signed", "signature": signature, "algorithm": algorithm,
-               "approved_by": actor, "approved_by_user_id": user_id, "signed_at": utcnow()}
-    if resealed:
-        updates["sha256"] = sha256
+    signed_at = utcnow()
+    integrity = build_integrity_html(
+        sha256=sha256,
+        signature=signature,
+        algorithm=algorithm,
+        qa_by=qa_by_name,
+        approved_by=actor,
+        signed_at=signed_at.strftime("%Y-%m-%d %H:%M UTC") if hasattr(signed_at, "strftime") else str(signed_at),
+    )
+    final = append_integrity(payload, integrity)
+    _atomic_write_readonly(Path(r.path), final)
+    updates = {
+        "status": "signed",
+        "signature": signature,
+        "algorithm": algorithm,
+        "approved_by": actor,
+        "approved_by_user_id": user_id,
+        "signed_at": signed_at,
+        "sha256": sha256,
+    }
     if qa is not None:
         updates["qa_by"], updates["qa_by_user_id"] = qa
-    signed = _mongo_transition(r, from_status=from_status, updates=updates, actor=actor, action="report.sign",
-                               sha256=sha256, signature=signature, algorithm=algorithm, resealed=resealed)
+    signed = _mongo_transition(
+        r,
+        from_status=from_status,
+        updates=updates,
+        actor=actor,
+        action="report.sign",
+        sha256=sha256,
+        signature=signature,
+        algorithm=algorithm,
+        resealed=resealed,
+        integrity_published=True,
+    )
     from attestra.webhooks.service import safe_emit_report
 
     safe_emit_report(s, signed, actor=actor)
@@ -1999,8 +2057,11 @@ def _mongo_sign(s: Session, r, *, actor: str, user_id: int | None, from_status, 
 
 
 def verify_report(s: Session, report_id: int) -> dict:
+    from attestra.reports.integrity import strip_integrity_block
+
     r = _get_report(s, report_id)
-    current = hashlib.sha256(Path(r.path).read_bytes()).hexdigest()
+    raw = Path(r.path).read_bytes()
+    current = hashlib.sha256(strip_integrity_block(raw)).hexdigest()
     return {
         "report_id": r.id,
         "status": r.status,

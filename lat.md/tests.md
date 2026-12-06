@@ -4264,13 +4264,21 @@ The `GET /reports/{rid}` page shows the sealed file's background "DRAFT" waterma
 
 ### Sealed download drops mark and stays verifiable
 
-`GET /reports/{rid}/sealed` also loses the background watermark once signed (re-sealed by [[attestra/reports/render.py#_reseal_for_signing]] with a fresh sha256), and `verify_report` still reports a matching hash and a valid signature afterward.
+`GET /reports/{rid}/sealed` also loses the background watermark once signed (re-sealed by [[attestra/reports/render.py#_reseal_payload_for_signing]] with a fresh sha256), publishes `#report-integrity`, and `verify_report` still reports a matching hash and a valid signature afterward.
 
 ### Signed report resolves DRAFT placeholder text
 
 Once signed, the "this generation" Document control/Sign-off rows show the real reviewer/signer names instead of "Pending QA/approval (DRAFT)" text.
 
 [[attestra/reports/render.py#_polish_signed_placeholders]] leaves an *other*, still-unsigned prior version's own history row untouched even though it is baked into the same signed report's HTML.
+
+### Integrity footer published after sign
+
+After sign, sealed HTML contains `#report-integrity` with SHA-256 and signature; strip-before-hash keeps verify stable (`tests/test_report_integrity.py`, [[reports#Sign-off record#Document integrity footer]]).
+
+### Plain branding keeps integrity footer
+
+[[attestra/reports/plain.py#strip_report_branding]] removes brand chrome but keeps `#report-integrity` so unbranded downloads still show hash and signature.
 
 ## AASI V5.1 native egress
 

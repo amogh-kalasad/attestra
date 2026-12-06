@@ -19,7 +19,7 @@ SAMPLE = b"""<!doctype html><html><body>
 <footer>
   Generated 2026-01-01 by lead with Attestra 1.2.3.
   Acme Security Ltd. qa@example.com
-  QA, approval and signature are not part of this file. They are recorded separately in the Attestra sign-off record.
+  While this generation is unsigned, QA approval and the cryptographic signature are recorded in Attestra and are not yet printed below.
 </footer>
 </body></html>"""
 

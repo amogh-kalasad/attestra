@@ -205,6 +205,9 @@ def test_sealed_download_resealed_without_draft_mark(client, loaded, monkeypatch
     assert b"Pending QA (DRAFT)" not in signed_sealed.content
     assert b"Pending approval (DRAFT)" not in signed_sealed.content
     assert b"Generated (DRAFT)" not in signed_sealed.content
+    # Document integrity footer publishes SHA-256 + signature (excluded from signed hash).
+    assert b'id="report-integrity"' in signed_sealed.content
+    assert b"Document integrity" in signed_sealed.content
 
     with db.session() as s:
         r = s.get(Report, rid)
@@ -212,6 +215,8 @@ def test_sealed_download_resealed_without_draft_mark(client, loaded, monkeypatch
     assert check["hash_matches"] is True
     assert check["signature_valid"] is True
     assert check["sha256"] == r.sha256 != original_sha
+    assert r.sha256.encode() in signed_sealed.content
+    assert (r.signature or "").encode() in signed_sealed.content
 
 
 # @lat: [[tests#Phase 10 report genuineness#Signed report resolves DRAFT placeholder text]]

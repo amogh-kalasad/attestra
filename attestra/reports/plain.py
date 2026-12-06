@@ -3,12 +3,15 @@
 The sealed file on disk is never modified. Plain views strip logos, issuer /
 Attestra brand chrome, and powered-by footers so clients can open content-only
 pages from the portal. Hashes and verify still refer to the sealed original.
+Signed reports keep ``#report-integrity`` (SHA-256 + signature) visible.
 """
 # @lat: [[interfaces#Client remediation portal]]
 
 from __future__ import annotations
 
 import re
+
+from attestra.reports.integrity import extract_integrity_block
 
 # Cover / header logos (tenant or CA).
 _COVER_LOGO = re.compile(
@@ -24,8 +27,10 @@ _BRAND_SPAN = re.compile(
 _COVER_BAND_BRAND = re.compile(
     rb'(?is)<span\b[^>]*\bclass\s*=\s*["\'][^"\']*cover-band-brand[^"\']*["\'][^>]*>.*?</span>'
 )
-# Full report footer (Attestra / CA powered-by + verify prose).
-_FOOTER = re.compile(rb"(?is)<footer\b[^>]*>.*?</footer>")
+# Brand / powered-by footers only — never match ``#report-integrity``.
+_BRAND_FOOTER = re.compile(
+    rb"(?is)<footer\b(?![^>]*\bid\s*=\s*[\"']report-integrity[\"'])[^>]*>.*?</footer>"
+)
 # Common "ATTESTRA" wordmarks left in plain text nodes of the cover meta strip.
 _ATTESTRA_WORD = re.compile(rb"(?i)\bATTESTRA\b")
 _POWERED_BY = re.compile(rb"(?is)[Gg]enerated\s+[^.<]{0,120}\bwith\s+[Aa]ttestra[^.<]{0,80}\.")
@@ -34,11 +39,14 @@ _POWERED_BY = re.compile(rb"(?is)[Gg]enerated\s+[^.<]{0,120}\bwith\s+[Aa]ttestra
 def strip_report_branding(html: bytes) -> bytes:
     """Return a content-focused copy of sealed report HTML with brand chrome removed.
 
-    Removes cover logos, brand wordmarks, and the Attestra/CA footer. Leaves
-    findings, tables, and body content intact. Does not touch the file on disk.
+    Removes cover logos, brand wordmarks, and the Attestra/CA powered-by footer.
+    Preserves ``#report-integrity`` when present so plain downloads still show
+    SHA-256 and signature after QA/sign. Leaves findings and body content intact.
+    Does not touch the file on disk.
     """
     if not html:
         return html
+    integrity = extract_integrity_block(html)
     out = html
     out = _COVER_LOGO.sub(b"", out)
     out = _COVER_BAND_BRAND.sub(b"", out)
@@ -49,11 +57,16 @@ def strip_report_branding(html: bytes) -> bytes:
         b"<footer>Confidential. Plain content view - issuer branding and "
         b"platform marks are omitted. The sealed original remains unchanged for verify.</footer>"
     )
-    if _FOOTER.search(out):
-        out = _FOOTER.sub(plain_footer, out, count=1)
-    else:
-        # Ensure a closing note before </body>
+    if _BRAND_FOOTER.search(out):
+        out = _BRAND_FOOTER.sub(plain_footer, out, count=1)
+    elif integrity is None:
+        # Unsigned / no integrity: ensure a closing note before </body>
         out = re.sub(rb"(?is)</body>", plain_footer + b"</body>", out, count=1)
+    # Re-assert integrity footer if a prior strip path ever dropped it.
+    if integrity is not None and b'id="report-integrity"' not in out and b"id='report-integrity'" not in out:
+        from attestra.reports.integrity import append_integrity
+
+        out = append_integrity(out, integrity)
     out = _POWERED_BY.sub(b"", out)
     # Soften leftover ATTESTRA tokens in chrome (keep body finding text if any mention).
     # Only replace outside <pre> / finding evidence blocks is hard; limit to header meta lines.
