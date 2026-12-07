@@ -53,7 +53,7 @@
         <div>
           <label for="recipients">Email addresses</label>
           <textarea id="recipients" name="recipients" rows="4" placeholder="lead@example.com&#10;secops@example.com" aria-describedby="recipients_hint">{{ settings.recipients|join('\n') }}</textarea>
-          <div class="hint" id="recipients_hint">One address per line (or comma-separated). Lead or admin only. Emails only — no evidence or secrets in the message.</div>
+          <div class="hint" id="recipients_hint">One address per line (or comma-separated). Lead or admin only. Emails only - no evidence or secrets in the message.</div>
         </div>
         {% if known_emails %}
         <div class="hint">Known invite emails for this tenant: {{ known_emails|join(', ') }}</div>

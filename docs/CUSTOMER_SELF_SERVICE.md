@@ -30,7 +30,9 @@ Login page links to `/register` when the flag is on.
 
 ## Welcome email
 
-Uses [[attestra/users/mailer.py]] (`ATTESTRA_SMTP_*`). Includes organization name, username, and login URL from `ATTESTRA_PUBLIC_URL`. Never includes the password. Failures are logged; registration still succeeds.
+Uses [[attestra/users/mailer.py#send_welcome]] (`ATTESTRA_SMTP_*`). Positions Attestra as a **security assessment governance, evidence, and attestation** platform (not a scanner dashboard). Uses the **portal light theme** palette from [[attestra/web/static/attestra.css]] (Deep Navy `#244A73`, Steel Blue `#2D6FA8`, muted cyan `#276678`, soft grey `#F4F6F8`, white cards); optional static product image (`/static/email/welcome-hero.jpg`); five lifecycle steps (Authorise → Test → Consolidate → Evidence/compliance → Review/attest); workspace details; **one** primary navy CTA (**Access your Attestra workspace**); first-run authorisation checklist; frameworks strip; AntHive footer. Subject: `Welcome to Attestra - {org} is ready`. No Unicode emdash. Fluid `100%` / `max-width:720px`. Login link from [[attestra/users/mailer.py#public_base_url]]. Never includes the password. Failures are logged; registration still succeeds.
+
+**Spam / broken link tip:** if the sign-in URL shows `127.0.0.1` or `localhost`, set `ATTESTRA_PUBLIC_URL=https://your-public-host` on the API host and recreate `api`. Localhost links are a common spam-folder cause.
 
 ## Subscription / feature access
 

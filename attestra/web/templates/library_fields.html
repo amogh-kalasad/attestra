@@ -11,7 +11,7 @@
   <div><label for="lf_sev">Default severity</label><select id="lf_sev" name="default_severity">{% for s in severities %}<option value="{{ s }}" {% if (e.default_severity if e else 'medium') == s %}selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}</select></div>
   <div><label for="lf_importance">Importance</label>
     <select id="lf_importance" name="importance">
-      <option value="">—</option>
+      <option value="">-</option>
       {% for v in ('High', 'Medium', 'Low') %}
       <option value="{{ v }}" {% if e and e.importance == v %}selected{% endif %}>{{ v }}</option>
       {% endfor %}
@@ -19,7 +19,7 @@
   </div>
   <div><label for="lf_effort">Effort</label>
     <select id="lf_effort" name="effort">
-      <option value="">—</option>
+      <option value="">-</option>
       {% for v in ('Easy', 'Medium', 'Hard') %}
       <option value="{{ v }}" {% if e and e.effort == v %}selected{% endif %}>{{ v }}</option>
       {% endfor %}

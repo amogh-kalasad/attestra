@@ -137,7 +137,7 @@
       <td class="ftitle"><span class="ftitle-t">{{ f.title }}</span><div class="mono meta truncate" title="{{ f.location }}">{{ f.location[:80] }}</div>{% if f.tools %}<div class="meta finding-tools">Detected by: {{ detected_by(f.tools) }}</div>{% endif %}{% if f.cross_sources is defined and f.cross_sources|length > 1 %}<div class="meta cross-sources">Sources: {% for src in f.cross_sources %}<a href="/engagements/{{ e.id }}/findings/{{ src.finding_id }}">F-{{ src.finding_id }}</a> ({{ src.tool_label }}: {{ src.severity_label }}){{ ", " if not loop.last }}{% endfor %}</div>{% endif %}</td>
       <td class="ftarget">{% if f.asset %}<span class="env env-{{ f.asset.environment or 'production' }}">{{ f.asset.environment or "production" }}</span><div class="meta truncate" title="{{ f.asset.identifier }}">{{ f.asset.name or f.asset.identifier }}</div>{% else %}<span class="meta">Unmatched</span>{% endif %}</td>
       <td>{% if f.cwe %}CWE-{{ f.cwe }}{% endif %} {{ f.cves|join(" ") }}{% if f.owasp_top10 %}<div class="meta">{{ f.owasp_top10 }}</div>{% endif %}</td>
-      <td class="meta">{{ asg or "—" }}</td>
+      <td class="meta">{{ asg or "-" }}</td>
       <td>
         <div class="status-cell">
           <div class="status-head"><span class="st fs fs-{{ f.status }}">{{ f.status|label }}</span><span class="meta fix-by">Fix by {{ f.sla_due or "-" }}</span></div>
@@ -215,10 +215,10 @@
   <h2>Signed authorization</h2>
   <p class="meta">The client's signed letter or rules of engagement, and the environments it approves. Scans and imports are only allowed for targets in an authorized environment.</p>
   {% if auth_bypass %}
-  <p class="hint" role="status"><b>Signature verification bypassed (local testing)</b>. Signed authorization gate bypassed (local testing) — <span class="mono">{{ local_bypass_status }}</span>. This does not mean a signature was cryptographically verified. You can still record authorizations for the engagement record.</p>
+  <p class="hint" role="status"><b>Signature verification bypassed (local testing)</b>. Signed authorization gate bypassed (local testing) - <span class="mono">{{ local_bypass_status }}</span>. This does not mean a signature was cryptographically verified. You can still record authorizations for the engagement record.</p>
   {% endif %}
   {% if sample_authorization_available() %}
-  <p class="hint">Need a sample for demos? <a href="/static/samples/anthive-signed-authorization.pdf" download="anthive-signed-authorization.pdf">Download AntHive sample signed authorization (PDF)</a> — upload it below; suggested signer <span class="mono">Priya Sharma, CISO</span>, environments <span class="mono">staging</span> and <span class="mono">uat</span>.</p>
+  <p class="hint">Need a sample for demos? <a href="/static/samples/anthive-signed-authorization.pdf" download="anthive-signed-authorization.pdf">Download AntHive sample signed authorization (PDF)</a> - upload it below; suggested signer <span class="mono">Priya Sharma, CISO</span>, environments <span class="mono">staging</span> and <span class="mono">uat</span>.</p>
   {% endif %}
   <div class="table-wrap"><table class="auth-table">
     <tr><th>Document</th><th>Signed by</th><th>Valid</th><th>Environments approved</th><th>Rules of engagement</th><th>SHA-256</th><th></th></tr>
@@ -292,7 +292,7 @@
         <div class="meta own-help">
           {% if can(principal.role, "asset.verify_ownership") %}
           <a href="/settings/domain-ownership?tenant_id={{ e.tenant_id }}">Manage on organization Domain ownership</a>
-          <span class="meta"> — download <span class="mono">attestra-verify.txt</span>, publish DNS, Check now once for this hostname.</span>
+          <span class="meta"> - download <span class="mono">attestra-verify.txt</span>, publish DNS, Check now once for this hostname.</span>
           {% else %}
           Ask a lead or admin to complete Domain ownership for this organization.
           {% endif %}
@@ -334,7 +334,7 @@
         <div><label for="tname">Friendly name</label><input type="text" id="tname" name="name" placeholder="Customer portal (staging)"></div>
         <div><label for="environment">Environment *</label>
           <select id="environment" name="environment">{% for env in environments %}<option value="{{ env }}" {{ "selected" if env == "staging" }}>{{ env|capitalize }}{{ "" if env in authorized_envs else " (not authorized)" }}</option>{% endfor %}</select>
-          <div class="hint" id="env_hint" hidden>{% if auth_required %}This environment is not in a valid signed authorization. You can add the target, but scans and imports for it will be refused.{% elif auth_bypass %}This environment is not covered by a recorded authorization. Signed authorization gate bypassed (local testing) — <span class="mono">{{ local_bypass_status }}</span> — so scans and imports can still proceed.{% else %}This environment is not covered by a recorded authorization. Signed authorization is not required on this deployment, so scans and imports can still proceed.{% endif %}</div></div>
+          <div class="hint" id="env_hint" hidden>{% if auth_required %}This environment is not in a valid signed authorization. You can add the target, but scans and imports for it will be refused.{% elif auth_bypass %}This environment is not covered by a recorded authorization. Signed authorization gate bypassed (local testing) - <span class="mono">{{ local_bypass_status }}</span> - so scans and imports can still proceed.{% else %}This environment is not covered by a recorded authorization. Signed authorization is not required on this deployment, so scans and imports can still proceed.{% endif %}</div></div>
         <div><label for="criticality">Business criticality</label>
           <select id="criticality" name="criticality">{% for c, lbl in [(5, "crown jewel"), (4, "high"), (3, "medium"), (2, "low-medium"), (1, "low")] %}<option value="{{ c }}" {{ "selected" if c == 3 }}>{{ c }} ({{ lbl }})</option>{% endfor %}</select></div>
         <div><label for="exposure">Exposure</label>
@@ -396,8 +396,8 @@
       {% for s in ct_suggestions %}
       <tr>
         <td class="mono">{{ s.name }}</td>
-        <td class="meta">{{ s.first_seen or "—" }}</td>
-        <td class="meta">{{ s.issuer or "—" }}</td>
+        <td class="meta">{{ s.first_seen or "-" }}</td>
+        <td class="meta">{{ s.issuer or "-" }}</td>
         <td>
           <button type="button" class="secondary small" data-copy="{{ s.name }}">Copy</button>
         </td>
@@ -663,7 +663,7 @@
     </div>
     <div class="checks" id="elite_cases" role="group" aria-labelledby="elite_cases_label">
       {% for c in elite_test_cases %}
-      <label><input type="checkbox" name="test_case_id" value="{{ c.id }}" {% if c.id == 'SCOPE_SMOKE' %}checked{% endif %}> {{ c.id }} — {{ c.title }} <span class="meta">({{ c.category }})</span></label>
+      <label><input type="checkbox" name="test_case_id" value="{{ c.id }}" {% if c.id == 'SCOPE_SMOKE' %}checked{% endif %}> {{ c.id }} - {{ c.title }} <span class="meta">({{ c.category }})</span></label>
       {% else %}
       <p class="hint">No catalogue test cases are available. Enable automated VAPT and reload.</p>
       {% endfor %}
@@ -842,7 +842,7 @@
       <td>{{ c.name }}</td>
       <td>{% if c.status == "passed" %}<span class="st st-met chk">Passed</span>{% elif c.status == "failed" %}<span class="st st-not_met chk">Failed</span>{% else %}<span class="meta">Skipped</span>{% endif %}</td>
       <td>{{ c.source }}</td>
-      <td class="mono">{{ c.evidence or "—" }}</td>
+      <td class="mono">{{ c.evidence or "-" }}</td>
     </tr>
     {% else %}<tr><td colspan="4" class="empty">No check list yet. Import a ZAP or webcheck report, or run a scan that writes checks.</td></tr>{% endfor %}
   </table></div>

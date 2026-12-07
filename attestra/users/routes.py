@@ -437,5 +437,5 @@ async def ui_register(request: Request):
     if out.get("emailed"):
         msg += " A welcome email was sent."
     elif out.get("email"):
-        msg += " (Welcome email was not sent — SMTP may be unset.)"
+        msg += " (Welcome email was not sent - SMTP may be unset.)"
     return _back("/login", msg=msg)

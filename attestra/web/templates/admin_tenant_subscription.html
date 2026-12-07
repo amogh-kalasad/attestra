@@ -7,7 +7,7 @@
 </nav>
 <div class="page-head"><div>
   <h1>{{ d.organization.name }} <span class="meta">#{{ d.organization.id }}</span></h1>
-  <p class="meta">Account type: <strong>{{ d.account_type|label }}</strong>{% if d.organization.classification_review_required %} — <span class="pill">needs review</span> (classified by {{ d.organization.classification_source }}){% endif %} · Legacy plan label: <span class="mono">{{ d.organization.legacy_plan_label or "—" }}</span> (informational only)</p>
+  <p class="meta">Account type: <strong>{{ d.account_type|label }}</strong>{% if d.organization.classification_review_required %} - <span class="pill">needs review</span> (classified by {{ d.organization.classification_source }}){% endif %} · Legacy plan label: <span class="mono">{{ d.organization.legacy_plan_label or "-" }}</span> (informational only)</p>
 </div></div>
 
 <div class="stat-strip">
@@ -21,15 +21,15 @@
   <div class="card">
     <h2 data-ico="link">Provider</h2>
     <table>
-      <tr><th scope="row">Provider</th><td>{{ d.provider.provider or "—" }}{% if d.provider.livemode is not none %} ({{ "live" if d.provider.livemode else "test" }} mode){% endif %}</td></tr>
-      <tr><th scope="row">Customer</th><td class="mono">{{ d.provider.customer_id or "—" }}</td></tr>
-      <tr><th scope="row">Subscription</th><td class="mono">{{ d.provider.subscription_id or "—" }}</td></tr>
-      <tr><th scope="row">Price</th><td class="mono">{{ d.provider.price_id or "—" }}</td></tr>
-      <tr><th scope="row">Provider status</th><td>{{ d.provider.provider_status or "—" }}</td></tr>
+      <tr><th scope="row">Provider</th><td>{{ d.provider.provider or "-" }}{% if d.provider.livemode is not none %} ({{ "live" if d.provider.livemode else "test" }} mode){% endif %}</td></tr>
+      <tr><th scope="row">Customer</th><td class="mono">{{ d.provider.customer_id or "-" }}</td></tr>
+      <tr><th scope="row">Subscription</th><td class="mono">{{ d.provider.subscription_id or "-" }}</td></tr>
+      <tr><th scope="row">Price</th><td class="mono">{{ d.provider.price_id or "-" }}</td></tr>
+      <tr><th scope="row">Provider status</th><td>{{ d.provider.provider_status or "-" }}</td></tr>
       <tr><th scope="row">Last synced</th><td>{{ d.provider.last_synced_at|dt }}</td></tr>
       {% if d.provider.last_reconcile_error %}<tr><th scope="row">Reconcile error</th><td class="meta">{{ d.provider.last_reconcile_error }}</td></tr>{% endif %}
       {% if d.provider.plan_mapping_error %}<tr><th scope="row">Plan mapping</th><td class="text-danger">{{ d.provider.plan_mapping_error }}</td></tr>{% endif %}
-      {% if d.admin.granted_by %}<tr><th scope="row">Granted by</th><td>{{ d.admin.granted_by }} — {{ d.admin.grant_reason }}</td></tr>{% endif %}
+      {% if d.admin.granted_by %}<tr><th scope="row">Granted by</th><td>{{ d.admin.granted_by }} - {{ d.admin.grant_reason }}</td></tr>{% endif %}
     </table>
     {% if d.provider.subscription_id %}
     <form method="post" action="/admin/tenants/{{ d.tenant_id }}/subscription/reconcile"><button type="submit" class="btn secondary">Reconcile with provider</button></form>

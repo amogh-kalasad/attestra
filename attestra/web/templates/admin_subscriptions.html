@@ -24,7 +24,7 @@
       <td>{{ r.account_type|label }}{% if r.review_required %} <span class="pill" title="Classified automatically by migration; confirm or change">review</span>{% endif %}</td>
       <td>{{ r.plan }}{% if r.paid %} <span class="chip done">paid features</span>{% endif %}</td>
       <td>{{ r.status|label }}{% if r.needs_reconcile %} <span class="pill" title="Waiting for reconciliation">sync</span>{% endif %}</td>
-      <td>{{ r.source|label if r.source else "—" }}</td>
+      <td>{{ r.source|label if r.source else "-" }}</td>
       <td>{{ r.current_period_end|dt("%Y-%m-%d") }}</td>
       <td><a href="/admin/tenants/{{ r.tenant_id }}/subscription" aria-label="Manage {{ r.name }}">Manage</a></td>
     </tr>

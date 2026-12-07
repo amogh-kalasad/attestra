@@ -59,7 +59,7 @@
           {{ r.last_scan_at|dt }}
           <div class="meta">{{ r.last_scan_status }}</div>
         {% else %}
-          <span class="meta">—</span>
+          <span class="meta">-</span>
         {% endif %}
       </td>
       {% for sev, cls in [("critical", "n-crit"), ("high", "n-high"), ("medium", "n-med"), ("low", "n-low")] %}
@@ -74,7 +74,7 @@
         {% elif r.trend == 'same' %}
           <span class="trend same" title="Score unchanged vs previous finished scan"><span aria-hidden="true">→</span><span class="sr-only">same</span></span>
         {% else %}
-          <span class="meta">—</span>
+          <span class="meta">-</span>
         {% endif %}
       </td>
     </tr>

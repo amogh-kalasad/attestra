@@ -800,7 +800,7 @@
             return res.json();
           })
           .then(function (data) { onPayload(data); })
-          .catch(function () { setStatus("Log poll failed — retrying…"); });
+          .catch(function () { setStatus("Log poll failed - retrying…"); });
       }
       tick();
       if (!terminal[cfg.status]) timer = window.setInterval(tick, pollMs);
@@ -827,7 +827,7 @@
       es.onerror = function () {
         if (stopped) return;
         if (es) { try { es.close(); } catch (e2) {} es = null; }
-        setStatus("SSE interrupted — falling back to poll…");
+        setStatus("SSE interrupted - falling back to poll…");
         startPoll();
       };
     }
@@ -836,7 +836,7 @@
     else startSSE();
   }
 
-  /* Live worker log stream for a scan page — mirrors docker compose logs. */
+  /* Live worker log stream for a scan page - mirrors docker compose logs. */
   function initScanLiveLog() {
     var cfg = readJsonScript("scan-live-log-poll", null);
     if (!cfg || !cfg.engagement_id || !cfg.scan_id) return;
@@ -951,7 +951,7 @@
           if (!active) actions.innerHTML = "";
         }
         if (prev && prev !== row.status && terminalScan[row.status]) {
-          /* status moved to terminal — keep row updated; no reload needed for scans */
+          /* status moved to terminal - keep row updated; no reload needed for scans */
         }
       });
     }
@@ -1015,10 +1015,10 @@
         var active = data.active && data.active.any;
         if (active) sawActive = true;
         if (!active && sawActive) {
-          /* Drain complete — one last paint already applied; stop timer. */
+          /* Drain complete - one last paint already applied; stop timer. */
           if (timer) { window.clearInterval(timer); timer = null; }
         } else if (!active && !sawActive) {
-          /* Nothing active on first poll — stop soon unless user queues later via navigation. */
+          /* Nothing active on first poll - stop soon unless user queues later via navigation. */
           if (timer) { window.clearInterval(timer); timer = null; }
         }
       }).catch(function () {
@@ -1719,7 +1719,7 @@
 /* W-B page scripts (written in Phase 5 as carbon-pages-b.js).
    Wrap in an IIFE, key on page ids, and no-op when they are absent. */
 
-/* New-engagement wizard (P09–P18) — progressive enhancement of form#new_eng_form[data-wiz].
+/* New-engagement wizard (P09–P18) - progressive enhancement of form#new_eng_form[data-wiz].
    Without JS the template is one long form posting /engagements/new (D41). With JS:
    7 steps, per-step validation, review, then
      fetch POST /engagements/new  -> eid from the redirected URL
@@ -1731,8 +1731,8 @@
   "use strict";
 
   var LAST = 7;
-  var NONE_TARGETS = "None in this wizard — you can add targets after create.";
-  var NONE_AUTH = "None in this wizard — you can record it after create.";
+  var NONE_TARGETS = "None in this wizard - you can add targets after create.";
+  var NONE_AUTH = "None in this wizard - you can record it after create.";
 
   function $(sel, root) { return (root || document).querySelector(sel); }
   function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
@@ -1959,7 +1959,7 @@
     /* ------------------------------------------------------------ review (step 7) */
     function setRev(key, text) {
       var dd = form.querySelector('[data-rev="' + key + '"]');
-      if (dd) dd.textContent = text || "—";
+      if (dd) dd.textContent = text || "-";
     }
     function fillReview() {
       var tenant = document.getElementById("tenant");
@@ -1973,12 +1973,12 @@
       });
       setRev("frameworks", fws.length ? fws.join(", ") : "None selected");
       var ws = val(document.getElementById("window_start")), we = val(document.getElementById("window_end"));
-      setRev("window", (ws || "—") + " → " + (we || "—"));
+      setRev("window", (ws || "-") + " → " + (we || "-"));
       var n = filledTargets().length;
       setRev("targets", n ? n + (n === 1 ? " target will" : " targets will") + " be added after create." : NONE_TARGETS);
       if (authFilled()) {
         var f = authFile();
-        setRev("authorization", "Signed by " + (val(authSigner) || "—") + ", valid until " + (val(authExpires) || "—") +
+        setRev("authorization", "Signed by " + (val(authSigner) || "-") + ", valid until " + (val(authExpires) || "-") +
           " (" + authEnvs().join(", ") + ")" + (f ? " · " + f.name : ""));
       } else {
         setRev("authorization", NONE_AUTH);

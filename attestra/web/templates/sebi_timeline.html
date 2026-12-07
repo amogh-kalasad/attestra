@@ -40,8 +40,8 @@
     <tr>
       <td>{{ m.label }}</td>
       <td><span class="status-pill {{ m.status }} sp-{{ m.status|replace("/", "") }}">{{ m.status|label }}</span></td>
-      <td>{{ m.date or "—" }}</td>
-      <td>{{ m.detail or "—" }}</td>
+      <td>{{ m.date or "-" }}</td>
+      <td>{{ m.detail or "-" }}</td>
     </tr>
     {% else %}
     <tr><td colspan="4" class="empty">No milestones derived yet.</td></tr>

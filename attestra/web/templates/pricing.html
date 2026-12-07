@@ -48,11 +48,11 @@
       {% elif p.contact_sales %}
         <strong>Custom</strong><span class="meta">Contact sales for pricing</span>
       {% else %}
-        <strong>—</strong><span class="meta">Not offered with {{ "monthly" if interval == "month" else "annual" }} billing</span>
+        <strong>-</strong><span class="meta">Not offered with {{ "monthly" if interval == "month" else "annual" }} billing</span>
       {% endif %}
     </div>
     <ul class="limits">
-      <li>Seats: {{ p.limits.users if p.limits.users else ("Not limited by plan" if p.role == "paid" else "—") }}</li>
+      <li>Seats: {{ p.limits.users if p.limits.users else ("Not limited by plan" if p.role == "paid" else "-") }}</li>
       <li>Active engagements: {{ p.limits.engagements if p.limits.engagements else ("Not limited by plan" if p.role == "paid" else "View existing only") }}</li>
       <li>Included scan credits per billing period: {{ p.included_credits_per_period if p.included_credits_per_period else "None included" }}</li>
     </ul>
@@ -102,7 +102,7 @@
       <tr class="group"><th colspan="{{ plans|length + 1 }}" scope="rowgroup">{{ group }}</th></tr>
       {% for f in feats %}
       <tr><th scope="row">{{ f.label }}</th>
-        {% for p in plans %}<td>{% if f.id in p.features %}<span class="yes" role="img" aria-label="Included">✓</span>{% else %}<span class="no" role="img" aria-label="Not included">—</span>{% endif %}</td>{% endfor %}
+        {% for p in plans %}<td>{% if f.id in p.features %}<span class="yes" role="img" aria-label="Included">✓</span>{% else %}<span class="no" role="img" aria-label="Not included">-</span>{% endif %}</td>{% endfor %}
       </tr>
       {% endfor %}
     {% endfor %}

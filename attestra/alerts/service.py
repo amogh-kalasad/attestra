@@ -195,8 +195,8 @@ def known_tenant_emails(s: Session, tenant_id: int) -> list[str]:
     # @lat: [[interfaces#Email alerts]]
     from attestra.persistence.mongo import collections as C
 
-    # Autoflush (SQLAlchemy semantics): pending invite changes in this session — e.g. one just
-    # marked used or revoked — must be visible to the direct Mongo read below.
+    # Autoflush (SQLAlchemy semantics): pending invite changes in this session - e.g. one just
+    # marked used or revoked - must be visible to the direct Mongo read below.
     if s is not None and hasattr(s, "flush"):
         s.flush()
     q = {"tenant_id": int(tenant_id), "email": {"$nin": ["", None]}, "used_at": None, "revoked_at": None}
@@ -560,7 +560,7 @@ def notify_sla_missed(s: Session, finding: Finding, *, actor: str = "system") ->
     asset = s.get(Asset, finding.asset_id) if finding.asset_id else None
     target = (asset.name or asset.identifier) if asset else finding.location
     link = finding_url(eng.id, finding.id)
-    subject = f"Attestra: SLA missed — [{finding.severity}] {finding.title}"
+    subject = f"Attestra: SLA missed - [{finding.severity}] {finding.title}"
     text = (
         f"Engagement #{eng.id}: {eng.name}\n"
         f"Target: {target}\n"

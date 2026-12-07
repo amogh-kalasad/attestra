@@ -20,7 +20,7 @@
       <td>{{ p.visibility|label }}</td>
       <td>{{ fmt(p.prices.month.amount_minor, p.currency) }}</td>
       <td>{{ fmt(p.prices.year.amount_minor, p.currency) }}</td>
-      <td>{{ "Checkout" if p.purchasable else ("Contact sales" if p.contact_sales else "—") }}</td>
+      <td>{{ "Checkout" if p.purchasable else ("Contact sales" if p.contact_sales else "-") }}</td>
       <td><a href="/admin/plans/{{ p.plan_id }}" aria-label="Edit {{ p.name }}">Edit</a></td>
     </tr>
     {% else %}

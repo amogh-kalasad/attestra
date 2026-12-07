@@ -9,7 +9,7 @@
     <div class="form-actions"><a class="btn" href="/">Go to dashboard</a><a class="btn secondary" href="/account/subscription">View subscription</a></div>
   {% elif state.state == "pending" %}
     <h1>Payment is being confirmed</h1>
-    <p>Thanks — we are waiting for the payment provider to confirm the payment. Paid features unlock automatically as soon as confirmation arrives (usually within a minute; some payment methods take longer). You do not need to pay again.</p>
+    <p>Thanks - we are waiting for the payment provider to confirm the payment. Paid features unlock automatically as soon as confirmation arrives (usually within a minute; some payment methods take longer). You do not need to pay again.</p>
     <div class="form-actions"><a class="btn" href="/account/subscription/return?session_id={{ request.query_params.get('session_id', '')|urlencode }}">Check again</a><a class="btn secondary" href="/account/subscription">Subscription status</a></div>
   {% else %}
     <h1>Checkout status unknown</h1>

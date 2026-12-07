@@ -31,7 +31,7 @@
     {% if create_allowed %}
     <a class="btn home-new" href="/engagements/new"><span aria-hidden="true">+</span> New engagement</a>
     {% else %}
-    <a class="btn ghost home-new is-locked" href="/pricing" title="New engagements need a paid subscription"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> New engagement <span class="sr-only">— view plans</span></a>
+    <a class="btn ghost home-new is-locked" href="/pricing" title="New engagements need a paid subscription"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> New engagement <span class="sr-only">- view plans</span></a>
     {% endif %}
   </div>
   {% endif %}
@@ -104,7 +104,7 @@
         </td>
         <td>{{ r.e.tenant.name }}{% if r.e.tenant.contact_name %}<span class="meta cell-sub">{{ r.e.tenant.contact_name }}</span>{% endif %}</td>
         <td class="c-type">{{ r.e.type|type_label }}</td>
-        <td class="c-fw"><span class="cell-chips">{% set fws = r.e.frameworks|list %}{% for k in fws[:2] %}<span class="chip" title="{{ k|fw_name }}">{{ k|fw_name }}</span>{% endfor %}{% if fws|length > 2 %}<span class="chip chip-more" title="{% for k in fws[2:] %}{{ k|fw_name }}{{ " · " if not loop.last }}{% endfor %}">+{{ fws|length - 2 }} more</span>{% endif %}{% if not fws %}<span class="meta">—</span>{% endif %}</span></td>
+        <td class="c-fw"><span class="cell-chips">{% set fws = r.e.frameworks|list %}{% for k in fws[:2] %}<span class="chip" title="{{ k|fw_name }}">{{ k|fw_name }}</span>{% endfor %}{% if fws|length > 2 %}<span class="chip chip-more" title="{% for k in fws[2:] %}{{ k|fw_name }}{{ " · " if not loop.last }}{% endfor %}">+{{ fws|length - 2 }} more</span>{% endif %}{% if not fws %}<span class="meta">-</span>{% endif %}</span></td>
         <td><span class="cell-chips">{% for env in r.envs %}<span class="env env-{{ env }}">{{ env|capitalize }}</span>{% else %}<span class="badge">No authorization</span>{% endfor %}</span></td>
         <td><span class="cell-chips">
           {% set any_open = namespace(v=false) %}

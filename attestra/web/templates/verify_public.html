@@ -17,9 +17,9 @@
   </p>
   <dl class="kv">
     <div><dt>Kind</dt><dd>{{ v.kind }}{% if v.framework %} · {{ v.framework }}{% endif %} · version {{ v.version }}</dd></div>
-    <div><dt>Signer</dt><dd>{{ v.signer or "—" }}</dd></div>
-    <div><dt>Signed</dt><dd>{% if v.signed_at %}{{ v.signed_at.strftime('%Y-%m-%d %H:%M UTC') }}{% else %}—{% endif %}</dd></div>
-    <div><dt>Algorithm</dt><dd><code>{{ v.algorithm or "—" }}</code></dd></div>
+    <div><dt>Signer</dt><dd>{{ v.signer or "-" }}</dd></div>
+    <div><dt>Signed</dt><dd>{% if v.signed_at %}{{ v.signed_at.strftime('%Y-%m-%d %H:%M UTC') }}{% else %}-{% endif %}</dd></div>
+    <div><dt>Algorithm</dt><dd><code>{{ v.algorithm or "-" }}</code></dd></div>
     <div><dt>SHA-256</dt><dd><code class="wrap-any">{{ v.sha256 }}</code></dd></div>
     <div><dt>Checks</dt><dd>
       Hash {% if v.hash_matches %}<span class="ok">matches</span>{% else %}<span class="bad">mismatch</span>{% endif %}

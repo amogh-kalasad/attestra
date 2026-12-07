@@ -1,5 +1,5 @@
 {% extends "_layout.html" %}
-{% block title %}Organization credits — Attestra{% endblock %}
+{% block title %}Organization credits - Attestra{% endblock %}
 {% block main_class %}pg-set pg-credits{% endblock %}
 {% block main %}
 <nav class="breadcrumb" aria-label="Breadcrumb">
@@ -8,7 +8,7 @@
 
 <div class="card credits-card">
   <h1>Organization credits</h1>
-  <p class="meta">Test-run credits are shared by everyone in the organization. Creating or editing an engagement does not consume a credit. One credit is used when a scan is successfully admitted{% if org_credits and not org_credits.enforcement %} (subscription enforcement is currently off — balances are informational){% endif %}.</p>
+  <p class="meta">Test-run credits are shared by everyone in the organization. Creating or editing an engagement does not consume a credit. One credit is used when a scan is successfully admitted{% if org_credits and not org_credits.enforcement %} (subscription enforcement is currently off - balances are informational){% endif %}.</p>
 
   {% if can_allocate and tenants|length > 1 %}
   <form method="get" action="/credits" class="form-follow credits-org">

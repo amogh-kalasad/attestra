@@ -89,7 +89,7 @@ def ai_default_tenant(s, principal) -> int:
         return alert_default_tenant(s, principal)
     except alerts.AlertError as e:
         raise ai_cfg.AiSettingsError(
-            "no tenant in scope for AI provider settings — create a tenant first"
+            "no tenant in scope for AI provider settings - create a tenant first"
         ) from e
 
 

@@ -24,7 +24,7 @@
       <td class="mono">{{ e.event_id }}</td>
       <td class="mono">{{ e.type }}</td>
       <td>{{ "live" if e.livemode else "test" }}</td>
-      <td>{% if e.tenant_id %}<a href="/admin/tenants/{{ e.tenant_id }}/subscription">#{{ e.tenant_id }}</a>{% else %}—{% endif %}</td>
+      <td>{% if e.tenant_id %}<a href="/admin/tenants/{{ e.tenant_id }}/subscription">#{{ e.tenant_id }}</a>{% else %}-{% endif %}</td>
       <td><span class="st st-{{ e.status }}">{{ e.status|label }}</span></td>
       <td>{{ e.attempts }}</td>
       <td class="meta">{{ e.error or e.outcome }}</td>

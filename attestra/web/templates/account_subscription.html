@@ -16,13 +16,13 @@
 {% if sub.payment_action_required %}
 <div class="flash warn" role="alert"><strong>Payment action required.</strong> {% if sub.last_payment_failed_at %}The last payment attempt on {{ sub.last_payment_failed_at|dt }} failed. {% endif %}{% if sub.paid_access %}Paid features remain available until {{ sub.paid_access_until|dt }} (grace period).{% else %}Paid features are paused until payment succeeds.{% endif %} Existing data stays available.{% if can_manage and sub.billing_enabled %} Use <strong>Manage billing</strong> to update your payment method.{% endif %}</div>
 {% elif sub.status in ("expired", "cancelled", "suspended") and not sub.paid_access %}
-<div class="flash warn" role="status">Your subscription is <strong>{{ sub.status|label|lower }}</strong>. Your organization has read-only Basic access — existing engagements, findings, and reports remain available; new paid work is blocked. <a href="/pricing">Choose a plan</a> to reactivate.</div>
+<div class="flash warn" role="status">Your subscription is <strong>{{ sub.status|label|lower }}</strong>. Your organization has read-only Basic access - existing engagements, findings, and reports remain available; new paid work is blocked. <a href="/pricing">Choose a plan</a> to reactivate.</div>
 {% endif %}
 
 <div class="stat-strip">
   <div class="stat-card"><div class="label">Current access</div><div class="value">{{ sub.plan.name }}</div><div class="note">{{ "Paid features active" if sub.paid_access else "Basic (read-only) access" }}</div></div>
   <div class="stat-card"><div class="label">Status</div><div class="value">{{ ("Managed" if sub.account_type == "managed" else (sub.status|label)) }}</div><div class="note">{% if sub.source == "manual" %}Granted by an Attestra administrator{% elif sub.source == "provider" %}Billed {{ sub.interval|label|lower if sub.interval else "" }}{% else %}No paid subscription{% endif %}</div></div>
-  <div class="stat-card"><div class="label">{{ "Ends" if sub.cancel_at_period_end else "Renews" }}</div><div class="value value-sm">{{ (sub.current_period_end or sub.expires_at)|dt("%Y-%m-%d") }}</div><div class="note">{% if sub.current_period_start %}Period started {{ sub.current_period_start|dt("%Y-%m-%d") }}{% else %}—{% endif %}</div></div>
+  <div class="stat-card"><div class="label">{{ "Ends" if sub.cancel_at_period_end else "Renews" }}</div><div class="value value-sm">{{ (sub.current_period_end or sub.expires_at)|dt("%Y-%m-%d") }}</div><div class="note">{% if sub.current_period_start %}Period started {{ sub.current_period_start|dt("%Y-%m-%d") }}{% else %}-{% endif %}</div></div>
   <div class="stat-card"><div class="label">Test-run credits</div><div class="value">{{ sub.credits.balance }}</div><div class="note">of {{ sub.credits.grant_total }} granted{% if not sub.credits.enforcement %} (informational){% endif %}</div></div>
 </div>
 
@@ -31,9 +31,9 @@
     <h2 data-ico="doc">Plan details</h2>
     <table>
       <tr><th scope="row">Plan</th><td>{{ (sub.subscribed_plan.name if sub.subscribed_plan else sub.plan.name) }}{% if sub.subscribed_plan %} <span class="meta">v{{ sub.subscribed_plan.version }}</span>{% endif %}</td></tr>
-      <tr><th scope="row">Billing interval</th><td>{{ sub.interval|label if sub.interval else "—" }}</td></tr>
+      <tr><th scope="row">Billing interval</th><td>{{ sub.interval|label if sub.interval else "-" }}</td></tr>
       <tr><th scope="row">Started</th><td>{{ sub.started_at|dt }}</td></tr>
-      <tr><th scope="row">Current period</th><td>{% if sub.current_period_start %}{{ sub.current_period_start|dt("%Y-%m-%d") }} → {{ sub.current_period_end|dt("%Y-%m-%d") }}{% else %}—{% endif %}</td></tr>
+      <tr><th scope="row">Current period</th><td>{% if sub.current_period_start %}{{ sub.current_period_start|dt("%Y-%m-%d") }} → {{ sub.current_period_end|dt("%Y-%m-%d") }}{% else %}-{% endif %}</td></tr>
       <tr><th scope="row">Cancellation</th><td>{% if sub.cancel_at_period_end %}Scheduled for {{ sub.current_period_end|dt("%Y-%m-%d") }}{% elif sub.cancelled_at %}Cancelled {{ sub.cancelled_at|dt }}{% else %}Not scheduled{% endif %}</td></tr>
       {% if sub.scheduled_change %}<tr><th scope="row">Scheduled change</th><td>Moves to {{ sub.scheduled_change.plan_id|label }} on {{ sub.scheduled_change.effective_at|dt("%Y-%m-%d") }}</td></tr>{% endif %}
       <tr><th scope="row">Last payment</th><td>{{ sub.last_payment_succeeded_at|dt }}</td></tr>
@@ -71,7 +71,7 @@
     <form method="post" action="/account/subscription/cancel">
       <fieldset>
         <legend class="meta">When should the subscription end?</legend>
-        <label class="check-row"><input type="radio" name="mode" value="period_end" checked> <span>At the end of the current billing period (recommended — paid features stay until {{ sub.current_period_end|dt("%Y-%m-%d") }})</span></label>
+        <label class="check-row"><input type="radio" name="mode" value="period_end" checked> <span>At the end of the current billing period (recommended - paid features stay until {{ sub.current_period_end|dt("%Y-%m-%d") }})</span></label>
         <label class="check-row"><input type="radio" name="mode" value="immediate"> <span>Immediately (no refund for the remaining period)</span></label>
         <label class="check-row"><input type="checkbox" name="confirm" value="yes"> <span>I understand immediate cancellation removes paid features now</span></label>
       </fieldset>
@@ -90,7 +90,7 @@
   <table>
     <thead><tr><th>Invoice</th><th>Date</th><th>Status</th><th>Amount</th><th></th></tr></thead>
     {% for i in invoices %}
-    <tr><td class="mono">{{ i.number or "—" }}</td><td>{{ i.created|dt("%Y-%m-%d") }}</td><td>{{ i.status|label }}</td>
+    <tr><td class="mono">{{ i.number or "-" }}</td><td>{{ i.created|dt("%Y-%m-%d") }}</td><td>{{ i.status|label }}</td>
       <td>{{ fmt(i.amount_paid or i.amount_due, i.currency) }}</td>
       <td>{% if i.hosted_invoice_url %}<a href="{{ i.hosted_invoice_url }}" rel="noopener noreferrer" target="_blank">View</a>{% endif %}{% if i.invoice_pdf %} · <a href="{{ i.invoice_pdf }}" rel="noopener noreferrer">PDF</a>{% endif %}</td></tr>
     {% endfor %}

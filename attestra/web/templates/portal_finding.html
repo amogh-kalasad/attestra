@@ -114,7 +114,7 @@
   <p class="meta portal-counts">Open retest request{{ "s" if open_retests|length != 1 }}:</p>
   <ul class="retest-list">
     {% for rt in open_retests %}
-    <li class="meta">#{{ rt.id }} requested by {{ rt.requested_by }}{% if rt.note %} — {{ rt.note }}{% endif %}</li>
+    <li class="meta">#{{ rt.id }} requested by {{ rt.requested_by }}{% if rt.note %} - {{ rt.note }}{% endif %}</li>
     {% endfor %}
   </ul>
   {% else %}

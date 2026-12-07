@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1>AI provider</h1>
-    <p class="lede">Choose the LLM for AI drafts and AASI for this tenant. Paste an API key and save — it is encrypted in MongoDB. API and worker pick up changes automatically (no Docker restart).</p>
+    <p class="lede">Choose the LLM for AI drafts and AASI for this tenant. Paste an API key and save - it is encrypted in MongoDB. API and worker pick up changes automatically (no Docker restart).</p>
   </div>
 </div>
 
@@ -60,7 +60,7 @@
     <div class="fields fields-1">
       <div>
         <label for="api_key">Paste API key</label>
-        <input id="api_key" name="api_key" type="password" value="" autocomplete="new-password" aria-describedby="api_key_hint" placeholder="{% if settings.has_api_key %}Key saved — paste a new key to replace{% else %}Paste API key, then Save{% endif %}">
+        <input id="api_key" name="api_key" type="password" value="" autocomplete="new-password" aria-describedby="api_key_hint" placeholder="{% if settings.has_api_key %}Key saved - paste a new key to replace{% else %}Paste API key, then Save{% endif %}">
         <div class="hint" id="api_key_hint">
           {% if settings.has_api_key %}
           A key is saved for this tenant (encrypted). Leave blank to keep it. Values are never shown after save.

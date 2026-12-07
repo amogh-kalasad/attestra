@@ -8,7 +8,7 @@
     {% elif ent.status in ("expired", "cancelled", "suspended", "incomplete_expired") %}
     <div class="warn" role="status"><strong>Your subscription is {{ ent.status|label|lower }}.</strong> Your organization has read-only Basic access: existing records stay available, new paid work is blocked. <a href="/pricing">Reactivate a plan</a></div>
     {% else %}
-    <div class="sub-banner" role="status"><div><strong>Basic access</strong> — view your organization, existing engagements, findings, and reports. Creating engagements, adding targets, and running tests need a paid plan.</div><a class="btn" href="/pricing">View plans</a></div>
+    <div class="sub-banner" role="status"><div><strong>Basic access</strong> - view your organization, existing engagements, findings, and reports. Creating engagements, adding targets, and running tests need a paid plan.</div><a class="btn" href="/pricing">View plans</a></div>
     {% endif %}
   {% endif %}
 {% endif %}

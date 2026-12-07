@@ -333,7 +333,7 @@ def login_form(request: Request, next: str = "/"):
         from attestra.users.registration import self_service_registration_enabled
 
         signup_on = self_service_registration_enabled()
-    except Exception:  # noqa: BLE001 — login must render even if registration module fails
+    except Exception:  # noqa: BLE001 - login must render even if registration module fails
         signup_on = False
     return _render(
         request,
@@ -789,7 +789,7 @@ def _mutation_approvals_for(s, eid: int, principal) -> list[dict]:
         # Newest first
         rows.sort(key=lambda r: r.created_at or "", reverse=True)
         return [r.to_public() for r in rows[:50]]
-    except Exception:  # noqa: BLE001 — never break the engagement page
+    except Exception:  # noqa: BLE001 - never break the engagement page
         return []
 
 
@@ -2365,7 +2365,7 @@ def _evidence_text_previews(evidence_rows: list) -> dict[int, str]:
         except (OSError, LookupError):
             continue
         if len(raw) > 200_000:
-            out[ev.id] = "(preview omitted — file too large; use Download)"
+            out[ev.id] = "(preview omitted - file too large; use Download)"
             continue
         text = raw.decode("utf-8", "replace")
         if len(text) > _TEXT_PREVIEW_CAP:
@@ -2577,7 +2577,7 @@ def change_finding_status(request: Request, eid: int, fid: int, to: str = Form(.
         return redirect
     if not has_permission(principal.role, "finding.write"):
         return _back(url, error="Your role can't change finding status.", anchor="#findings")
-    # P0-3: risk acceptance needs owner/expiry/rationale — send the user to that form.
+    # P0-3: risk acceptance needs owner/expiry/rationale - send the user to that form.
     if to == "risk_accepted":
         from fastapi.responses import RedirectResponse
 

@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1>Domain ownership</h1>
-    <p class="lede">Prove control of each hostname once for this organization. Publish one DNS TXT value <b>or</b> download <code>{{ file_name }}</code> and upload it to your <b>website root</b> (same place as the homepage — no special folders). This is not session-based: the same key stays until it expires ({{ validity_days }} days), then Attestra renews a new value.</p>
+    <p class="lede">Prove control of each hostname once for this organization. Publish one DNS TXT value <b>or</b> download <code>{{ file_name }}</code> and upload it to your <b>website root</b> (same place as the homepage - no special folders). This is not session-based: the same key stays until it expires ({{ validity_days }} days), then Attestra renews a new value.</p>
   </div>
 </div>
 
@@ -50,7 +50,7 @@
   <p class="meta">Keep the DNS TXT or <code>{{ h.file_name }}</code> published. All engagements for this hostname in this organization stay verified until expiry.</p>
   {% elif h.expired %}
   <p class="dom-status"><span class="st-not_met">Expired</span>
-    <span class="meta"> · last checked {{ h.verified_at|dt }} · token renewed — update DNS or re-upload the file</span></p>
+    <span class="meta"> · last checked {{ h.verified_at|dt }} · token renewed - update DNS or re-upload the file</span></p>
   {% else %}
   <p class="st-not_met dom-status">Not verified</p>
   <p class="meta">Do <b>one</b> of the steps below, then click Check now.</p>
@@ -61,10 +61,10 @@
     <code class="code-inline wrap-any">{{ h.txt_value }}</code>
     <button type="button" class="secondary small" data-copy="{{ h.txt_value }}" aria-label="Copy DNS TXT value for {{ h.hostname }}">Copy</button>
   </div>
-  <p class="meta">Create a TXT record on <span class="mono">{{ h.hostname }}</span> with this exact value (the token only — no <code>attestra-verify=</code> prefix).</p>
+  <p class="meta">Create a TXT record on <span class="mono">{{ h.hostname }}</span> with this exact value (the token only - no <code>attestra-verify=</code> prefix).</p>
 
   <h3 class="dom-sub">Or upload the verification file</h3>
-  <p class="meta">Download <code>{{ h.file_name }}</code>, then upload that file to your website root (next to the homepage). It must open at <span class="mono wrap-any">{{ h.file_url }}</span> — no <code>.well-known</code> folder required.</p>
+  <p class="meta">Download <code>{{ h.file_name }}</code>, then upload that file to your website root (next to the homepage). It must open at <span class="mono wrap-any">{{ h.file_url }}</span> - no <code>.well-known</code> folder required.</p>
   <div class="row dom-actions">
     <a class="btn secondary" href="/settings/domain-ownership/hosts/{{ h.id }}/attestra-verify.txt">Download {{ h.file_name }}</a>
     <form method="post" action="/settings/domain-ownership/hosts/{{ h.id }}/verify" class="inline-form">

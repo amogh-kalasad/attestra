@@ -47,7 +47,7 @@
   {% if not plan or plan.role == "paid" %}
   <div class="card">
     <h2 data-ico="award">Pricing and provider mapping</h2>
-    <p class="meta">Amounts here are shown to customers; the charge itself always uses the mapped provider Price. Keep them identical to the Stripe Price. Leave an interval empty to not offer it — unconfigured prices are never shown as free.</p>
+    <p class="meta">Amounts here are shown to customers; the charge itself always uses the mapped provider Price. Keep them identical to the Stripe Price. Leave an interval empty to not offer it - unconfigured prices are never shown as free.</p>
     <div class="fields cols-3">
       <div><label for="currency">Currency (ISO 4217)</label><input id="currency" name="currency" maxlength="3" pattern="[A-Za-z]{3}" value="{{ plan.currency if plan and plan.currency else default_currency }}" placeholder="USD"></div>
       <div><label for="stripe_product">Stripe product id</label><input id="stripe_product" name="stripe_product" value="{{ plan.provider_product_ids.stripe if plan else '' }}" placeholder="prod_..."></div>

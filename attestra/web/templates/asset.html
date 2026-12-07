@@ -34,7 +34,7 @@
   {% elif ownership_bypass %}
   <p><span class="st-partial"><b>Bypassed (local testing)</b></span>
     <span class="meta mono"> · {{ local_bypass_status }}</span></p>
-  <p class="meta">Ownership gate bypassed for local testing — this is not verified ownership. Verify details below remain available.</p>
+  <p class="meta">Ownership gate bypassed for local testing - this is not verified ownership. Verify details below remain available.</p>
   {% else %}
   <p class="st-not_met">Not verified</p>
   <p class="meta">Complete DNS / file proof on the organization <a href="/settings/domain-ownership?tenant_id={{ e.tenant_id }}">Domain ownership</a> page (download <code>attestra-verify.txt</code>). Proof stays valid for {{ ownership_validity_days }} days.</p>
@@ -188,7 +188,7 @@
     Pick a profile in the Queue a Scan form. Secrets are encrypted at rest, masked here, and never written to exports, logs, or audit detail.
   </p>
   <div class="warn" role="note">
-    Use disposable test accounts authorized in the signed rules of engagement &mdash; never production passwords. A pre-scan login check runs before each authenticated scan and fails the scan with a clear message if the session is not logged in.
+    Use disposable test accounts authorized in the signed rules of engagement - never production passwords. A pre-scan login check runs before each authenticated scan and fails the scan with a clear message if the session is not logged in.
   </div>
 
   {% if auth_profiles %}
@@ -199,10 +199,10 @@
       {% for p in auth_profiles %}
       <tr>
         <td>{{ p.label }}</td>
-        <td>{{ p.role_name or "&mdash;"|safe }}</td>
+        <td>{{ p.role_name or "-"|safe }}</td>
         <td>{{ p.method }}</td>
         <td><span class="st st-{{ p.status }}">{{ p.status|label }}</span>{% if p.last_validation_note %}<div class="meta">{{ p.last_validation_note }}</div>{% endif %}</td>
-        <td class="mono">{{ p.secret_ref or "&mdash;"|safe }}</td>
+        <td class="mono">{{ p.secret_ref or "-"|safe }}</td>
         <td class="meta">{% if p.last_validated_at %}{{ p.last_validated_at }}{% else %}Never{% endif %}</td>
         {% if can_manage_auth %}
         <td>
@@ -245,7 +245,7 @@
                 <div>
                   <label for="xh_{{ p.id }}">Extra Headers</label>
                   <textarea id="xh_{{ p.id }}" name="extra_headers" rows="3" spellcheck="false" placeholder="x-tenant-id: abc">{{ p.extra_headers }}</textarea>
-                  <div class="hint">One "Name: value" per line (max 10). Not encrypted &mdash; put secrets in Secret. Leave empty to remove.</div>
+                  <div class="hint">One "Name: value" per line (max 10). Not encrypted - put secrets in Secret. Leave empty to remove.</div>
                 </div>
               </div>
               <div class="form-actions"><button type="submit" class="secondary">Save Extra Headers</button></div>
@@ -386,7 +386,7 @@
         <div>
           <label for="ap_extra_headers">Extra Headers</label>
           <textarea id="ap_extra_headers" name="extra_headers" rows="3" spellcheck="false" placeholder="x-tenant-id: abc"></textarea>
-          <div class="hint">Extra headers your site's requests send (e.g. x-tenant-id: abc), one "Name: value" per line, max 10. Not encrypted &mdash; put tokens in Secret above.</div>
+          <div class="hint">Extra headers your site's requests send (e.g. x-tenant-id: abc), one "Name: value" per line, max 10. Not encrypted - put tokens in Secret above.</div>
         </div>
         <div>
           <label for="ap_extra_cookies">Extra Cookies</label>
@@ -400,7 +400,7 @@
       <div class="fields">
         <div><label for="ap_username">Username</label><input type="text" id="ap_username" name="username" autocomplete="off" placeholder="test-user@example.com"></div>
         <div><label for="ap_username_field">Username Field Name</label><input type="text" id="ap_username_field" name="username_field" placeholder="username" autocomplete="off"><div class="hint">HTML input name on the login form (e.g. username or email).</div></div>
-        <div><label for="ap_password_field">Password Field Name</label><input type="text" id="ap_password_field" name="password_field" placeholder="password" autocomplete="off"><div class="hint">HTML input name only — put the real password in Secret above.</div></div>
+        <div><label for="ap_password_field">Password Field Name</label><input type="text" id="ap_password_field" name="password_field" placeholder="password" autocomplete="off"><div class="hint">HTML input name only - put the real password in Secret above.</div></div>
         <div><label for="ap_success">Success URL Contains</label><input type="text" id="ap_success" name="success_url_contains" placeholder="/dashboard" autocomplete="off"></div>
       </div>
       <p class="hint">Token apps (single-page apps that return a JWT instead of setting a cookie, e.g. Juice Shop): choose JSON, and the token in the login reply is sent as a header on every request. If the login sets a cookie, the cookie is used as before.</p>
@@ -498,7 +498,7 @@
     </tr>
     {% for row in history %}
     <tr>
-      <td>{% if row.ended_at %}{{ row.ended_at|dt }}{% else %}<span class="meta">—</span>{% endif %}</td>
+      <td>{% if row.ended_at %}{{ row.ended_at|dt }}{% else %}<span class="meta">-</span>{% endif %}</td>
       <td>{{ row.tool }}{% if row.profile and row.profile != "baseline" %} <span class="meta">({{ row.profile }})</span>{% endif %}</td>
       <td>{{ row.status }}</td>
       <td><b>{{ row.grade }}</b></td>
@@ -507,9 +507,9 @@
       <td>{{ row.by_sev.medium }}</td>
       <td>{{ row.by_sev.low }}</td>
       <td>{{ row.by_sev.info }}</td>
-      <td>{% if row.new is not none %}{{ row.new }}{% else %}<span class="meta">—</span>{% endif %}</td>
-      <td>{% if row.fixed is not none %}{{ row.fixed }}{% else %}<span class="meta">—</span>{% endif %}</td>
-      <td>{% if row.still_open is not none %}{{ row.still_open }}{% else %}<span class="meta">—</span>{% endif %}</td>
+      <td>{% if row.new is not none %}{{ row.new }}{% else %}<span class="meta">-</span>{% endif %}</td>
+      <td>{% if row.fixed is not none %}{{ row.fixed }}{% else %}<span class="meta">-</span>{% endif %}</td>
+      <td>{% if row.still_open is not none %}{{ row.still_open }}{% else %}<span class="meta">-</span>{% endif %}</td>
     </tr>
     {% endfor %}
   </table>
