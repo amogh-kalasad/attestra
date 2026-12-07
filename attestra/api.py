@@ -66,7 +66,7 @@ app.add_middleware(SessionCookieMiddleware)  # access/refresh Set-Cookie after t
 app.add_middleware(RequestIdMiddleware)  # OBS-002: outermost, so every response carries X-Request-ID
 if observability.METRICS_ENABLED:
     app.add_middleware(observability.MetricsMiddleware)
-observability.configure_json_logging()
+observability.configure_logging()
 observability.setup_otel(app)
 observability.instrument_engine()  # WP4: no-op unless OTel + pymongo instrumentation are present
 

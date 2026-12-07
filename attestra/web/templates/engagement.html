@@ -705,6 +705,16 @@
       {% elif x.status in ('QUEUED', 'RUNNING') %}
       <p class="meta" data-role="auto-wait">Waiting for the worker to pick this up (status updates automatically).</p>
       {% endif %}
+      <details class="av-live-log" {% if x.status in ('QUEUED', 'RUNNING') %}open{% endif %}>
+        <summary>Worker log stream</summary>
+        <p class="meta" id="auto-live-log-status-{{ x.id }}" role="status">
+          {% if x.status in ('QUEUED', 'RUNNING') %}Connecting to live worker stream…{% else %}Final worker log{% endif %}
+        </p>
+        <p class="meta">Same lines as <span class="mono">docker compose logs -f worker</span> for this automated run (redacted). File: <span class="mono">data/raw/automated-{{ x.id }}/live.log</span></p>
+        <label class="meta"><input type="checkbox" id="auto-live-log-autoscroll-{{ x.id }}" checked> Auto-scroll</label>
+        <pre class="mono scan-live-log" id="auto-live-log-{{ x.id }}" aria-live="polite">{% if x.status in ('QUEUED', 'RUNNING') %}Waiting for worker…{% else %}Loading log…{% endif %}</pre>
+        <script type="application/json" class="auto-live-log-poll">{"engagement_id": {{ e.id }}, "execution_id": {{ x.id }}, "status": {{ x.status|tojson }}, "poll_ms": 1000, "stream": true}</script>
+      </details>
       {% if guided_plans_enabled and guided_plans %}
       <details class="av-guided" id="guided-{{ x.id }}"><summary>Guided manual plans (D-05)</summary>
         <p class="hint">Manual business-logic plans for the tester. Nothing is sent by Attestra; record what you observed. PASSED and FINDING need evidence ids.</p>

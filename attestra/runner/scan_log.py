@@ -29,12 +29,18 @@ _FMT = logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s", datef
 
 @dataclass(frozen=True)
 class ScanLogContext:
-    """Bound by the durable worker around ``adapter.scan``."""
+    """Bound by the durable worker around ``adapter.scan`` or Elite ``run_execution``."""
 
     scan_run_id: int = 0
     tool: str = ""
     out_dir: Path | None = None
     redact_values: tuple[str, ...] = ()
+    # ``scan`` → auto-scanners; ``automated`` → Elite automated security testing.
+    kind: str = "scan"
+
+    @property
+    def label(self) -> str:
+        return "automated" if self.kind == "automated" else "scan"
 
 
 _CTX: ContextVar[ScanLogContext | None] = ContextVar("attestra_scan_log_ctx", default=None)
@@ -95,13 +101,16 @@ def scan_log_context(
     tool: str,
     out_dir: Path | None,
     redact_values: tuple[str, ...] | list[str] = (),
+    kind: str = "scan",
 ) -> Iterator[ScanLogContext]:
     """Bind live-log context and mirror ``attestra.*`` logs into live.log."""
+    kind_norm = "automated" if str(kind or "").lower() in ("automated", "automated_vapt", "elite") else "scan"
     ctx = ScanLogContext(
         scan_run_id=int(scan_run_id or 0),
         tool=str(tool or ""),
         out_dir=Path(out_dir) if out_dir else None,
         redact_values=tuple(str(v) for v in (redact_values or ()) if v),
+        kind=kind_norm,
     )
     handler: _LiveLogHandler | None = None
     root = logging.getLogger("attestra")
@@ -118,16 +127,17 @@ def scan_log_context(
             handler = _LiveLogHandler(live, redact_values=ctx.redact_values)
             root.addHandler(handler)
         except OSError:
-            _log.debug("live.log init soft-fail scan=%s", ctx.scan_run_id, exc_info=True)
+            _log.debug("live.log init soft-fail %s=%s", ctx.label, ctx.scan_run_id, exc_info=True)
     token = _CTX.set(ctx)
     try:
         _log.info(
-            "scan=%s tool=%s live worker log stream started (mirrors docker compose logs)",
+            "%s %s (%s) live log stream started",
+            ctx.label,
             ctx.scan_run_id,
             ctx.tool or "-",
         )
         yield ctx
-        _log.info("scan=%s tool=%s live worker log stream ended", ctx.scan_run_id, ctx.tool or "-")
+        _log.info("%s %s (%s) live log stream ended", ctx.label, ctx.scan_run_id, ctx.tool or "-")
     finally:
         _CTX.reset(token)
         if handler is not None:
@@ -147,9 +157,14 @@ class _StreamTee:
     redact_values: tuple[str, ...] = ()
     scan_run_id: int = 0
     tool: str = ""
+    kind: str = "scan"
     offset: int = 0
     partial: bytes = b""
     _line_times: list[float] = field(default_factory=list)
+
+    @property
+    def label(self) -> str:
+        return "automated" if self.kind == "automated" else "scan"
 
     def poll(self) -> None:
         try:
@@ -193,8 +208,16 @@ class _StreamTee:
         if not text.strip():
             return
         # Same channel as docker compose logs -f worker; live.log mirrors via _LiveLogHandler.
+        # Compact form matches WorkerPool job lines: ``scan 42 (zap) stdout: …``
         try:
-            _log.info("scan=%s tool=%s %s %s", self.scan_run_id, self.tool or "-", self.name, text)
+            _log.info(
+                "%s %s (%s) %s: %s",
+                self.label,
+                self.scan_run_id,
+                self.tool or "-",
+                self.name,
+                text,
+            )
         except Exception:
             pass
 
@@ -207,12 +230,15 @@ def make_stream_tees(
     scan_run_id: int = 0,
     tool: str = "",
     out_dir: Path | None = None,
+    kind: str = "scan",
 ) -> tuple[_StreamTee, _StreamTee]:
     del out_dir  # live.log is fed by the logging handler, not a second write path
+    kind_norm = "automated" if str(kind or "").lower() in ("automated", "automated_vapt", "elite") else "scan"
     common = dict(
         redact_values=redact_values,
         scan_run_id=scan_run_id,
         tool=tool,
+        kind=kind_norm,
     )
     return (
         _StreamTee(name="stdout", fh=out_fh, **common),
@@ -227,6 +253,13 @@ def live_log_path_for_scan(scan_run_id: int) -> Path:
     return config.DATA_DIR / "raw" / f"scan-{int(scan_run_id)}" / LIVE_LOG_NAME
 
 
+def live_log_path_for_execution(execution_id: int) -> Path:
+    """Canonical live.log path for an Elite automated execution under DATA_DIR."""
+    from attestra.automated_vapt.evidence.run_evidence import run_dir
+
+    return run_dir(int(execution_id)) / LIVE_LOG_NAME
+
+
 _CHUNK_MAX = 64 * 1024
 _FALLBACK_TOOL_LOGS = (
     LIVE_LOG_NAME,
@@ -236,31 +269,19 @@ _FALLBACK_TOOL_LOGS = (
 )
 
 
-def read_scan_log_chunk(scan_run_id: int, *, offset: int = 0, tool: str = "") -> dict:
-    """Return a byte-offset chunk of the scan live log for poll / SSE.
-
-    Prefers ``live.log`` (worker logger mirror). Falls back to tool log files when
-    live.log is missing. Follows storage URI sidecars via
-    [[attestra/storage/resolve.py#read_path_bytes]].
-    """
+def _read_raw_dir_log_chunk(out_dir: Path, *, offset: int = 0, names: list[str] | None = None) -> dict:
+    """Shared byte-offset reader for ``DATA_DIR/raw/...`` live / tool logs."""
     from attestra import config
     from attestra.storage.resolve import parse_sidecar_uri, read_path_bytes
 
-    out_dir = (config.DATA_DIR / "raw" / f"scan-{int(scan_run_id)}").resolve()
     root = (config.DATA_DIR / "raw").resolve()
+    out_dir = out_dir.resolve()
     if not str(out_dir).startswith(str(root)):
-        raise LookupError("scan log not found")
+        raise LookupError("log not found")
 
     offset = max(0, int(offset or 0))
-    names = [LIVE_LOG_NAME]
-    if tool == "zap":
-        names.append("zap-output.log")
-    elif tool == "nuclei":
-        names.append("nuclei-stderr.log")
-    names.extend(n for n in _FALLBACK_TOOL_LOGS if n not in names)
-
     path: Path | None = None
-    for name in names:
+    for name in names or [LIVE_LOG_NAME]:
         candidate = out_dir / name
         if candidate.is_file():
             path = candidate
@@ -291,3 +312,29 @@ def read_scan_log_chunk(scan_run_id: int, *, offset: int = 0, tool: str = "") ->
         "bytes_total": total,
         "path": path.name,
     }
+
+
+def read_scan_log_chunk(scan_run_id: int, *, offset: int = 0, tool: str = "") -> dict:
+    """Return a byte-offset chunk of the scan live log for poll / SSE.
+
+    Prefers ``live.log`` (worker logger mirror). Falls back to tool log files when
+    live.log is missing. Follows storage URI sidecars via
+    [[attestra/storage/resolve.py#read_path_bytes]].
+    """
+    from attestra import config
+
+    out_dir = config.DATA_DIR / "raw" / f"scan-{int(scan_run_id)}"
+    names = [LIVE_LOG_NAME]
+    if tool == "zap":
+        names.append("zap-output.log")
+    elif tool == "nuclei":
+        names.append("nuclei-stderr.log")
+    names.extend(n for n in _FALLBACK_TOOL_LOGS if n not in names)
+    return _read_raw_dir_log_chunk(out_dir, offset=offset, names=names)
+
+
+def read_execution_log_chunk(execution_id: int, *, offset: int = 0) -> dict:
+    """Return a byte-offset chunk of an Elite execution ``live.log`` for poll / SSE."""
+    from attestra.automated_vapt.evidence.run_evidence import run_dir
+
+    return _read_raw_dir_log_chunk(run_dir(int(execution_id)), offset=offset, names=[LIVE_LOG_NAME])

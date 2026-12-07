@@ -129,7 +129,5 @@
   </div>
 </div>
 
-{% if can(principal.role if principal else "", "engagement.write") %}
 {% include "_auth_profiles_section.html" %}
-{% endif %}
 {% endblock %}

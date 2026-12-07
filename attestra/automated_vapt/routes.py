@@ -322,6 +322,108 @@ def get_one_execution(xid: int, principal=Depends(_principal)):
         raise _err(e) from e
 
 
+@api_router.get("/engagements/{eid}/executions/{xid}/logs")
+def get_execution_logs(eid: int, xid: int, offset: int = 0, principal=Depends(_principal)):
+    """Poll growing Elite execution live.log (same lines as docker compose logs for this run)."""
+    if not has_permission(principal.role, "engagement.read"):
+        raise HTTPException(403, "permission denied: engagement.read")
+    from attestra.runner.scan_log import read_execution_log_chunk
+
+    try:
+        with db.session() as s:
+            ex = orch.get_execution(s, xid, principal=principal)
+            if int(ex.engagement_id) != int(eid):
+                raise services.ServiceError("execution not found")
+            chunk = read_execution_log_chunk(xid, offset=offset)
+            status = str(ex.status or "")
+            done = status not in ("QUEUED", "RUNNING")
+            return {
+                "id": ex.id,
+                "engagement_id": eid,
+                "status": status,
+                "done": done,
+                "offset": chunk["offset"],
+                "text": chunk["text"],
+                "bytes_total": chunk["bytes_total"],
+                "source": chunk["path"],
+            }
+    except services.ServiceError as e:
+        raise _err(e) from e
+
+
+@api_router.get("/engagements/{eid}/executions/{xid}/logs/stream")
+async def stream_execution_logs(eid: int, xid: int, offset: int = 0, principal=Depends(_principal)):
+    """SSE live tail of Elite execution live.log (mirrors docker compose logs -f worker)."""
+    if not has_permission(principal.role, "engagement.read"):
+        raise HTTPException(403, "permission denied: engagement.read")
+    import asyncio
+    import json
+
+    from starlette.responses import StreamingResponse
+
+    from attestra.runner.scan_log import read_execution_log_chunk
+
+    def _auth():
+        with db.session() as s:
+            ex = orch.get_execution(s, xid, principal=principal)
+            if int(ex.engagement_id) != int(eid):
+                raise services.ServiceError("execution not found")
+            return str(ex.status or "")
+
+    try:
+        _status0 = await asyncio.to_thread(_auth)
+    except services.ServiceError as e:
+        raise _err(e) from e
+    del _status0
+
+    async def events():
+        pos = max(0, int(offset or 0))
+        idle_rounds = 0
+        while True:
+            def _snap():
+                with db.session() as s:
+                    ex = orch.get_execution(s, xid, principal=principal)
+                    st = str(ex.status or "")
+                    chunk = read_execution_log_chunk(xid, offset=pos)
+                    return st, chunk
+
+            try:
+                status, chunk = await asyncio.to_thread(_snap)
+            except services.ServiceError:
+                payload = {"done": True, "status": "missing", "offset": pos, "text": ""}
+                yield f"data: {json.dumps(payload)}\n\n"
+                return
+            text = chunk.get("text") or ""
+            pos = int(chunk.get("offset") or pos)
+            done = status not in ("QUEUED", "RUNNING")
+            if text or idle_rounds % 4 == 0:
+                payload = {
+                    "id": xid,
+                    "engagement_id": eid,
+                    "status": status,
+                    "done": done,
+                    "offset": pos,
+                    "text": text,
+                    "bytes_total": chunk.get("bytes_total") or 0,
+                    "source": chunk.get("path") or "",
+                }
+                yield f"data: {json.dumps(payload)}\n\n"
+            if done and not text and idle_rounds >= 1:
+                return
+            idle_rounds = 0 if text else idle_rounds + 1
+            await asyncio.sleep(0.5 if not done else 0.3)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @api_router.post("/executions/{xid}/run")
 def run_one_execution(xid: int, principal=Depends(_principal)):
     """Mark/keep execution QUEUED for the worker (does not run in the HTTP request)."""

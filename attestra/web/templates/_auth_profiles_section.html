@@ -1,22 +1,19 @@
-{# Auth test-role guidance and secret-safe profile form (include from engagement / auth-coverage). #}
+{# Auth test-role guidance and secret-safe profile form (include from auth-coverage). #}
 <div class="card auth-profiles-card" id="auth-profiles">
   <h2>Authenticated security testing — test roles</h2>
   <p class="meta">
     Define the roles you will exercise (viewer, user, manager, admin, and any custom roles).
-    Prefer separate test accounts per role. Choose how the scanner authenticates: form login, header token, cookie, or SSO bootstrap.
+    Prefer separate test accounts per role. For SSO or MFA apps, finish login in a browser, then use Session Token / Header or Session Cookie.
   </p>
   <p class="hint">
-    Secrets (passwords, tokens, session values) must go to the dedicated credential endpoint — never into ordinary engagement notes, rules of engagement, or free-text metadata.
-    This form stores only non-secret metadata and posts the secret field to that endpoint as an opaque reference.
+    Secrets (passwords, tokens, session values) are stored encrypted once and never shown again.
+    Do not paste production passwords. Use disposable test accounts authorized in the signed rules of engagement.
   </p>
-  <div class="warn" role="note">
-    Do not paste production passwords here. Use disposable test accounts authorized in the signed rules of engagement.
-    Secrets are stored as references only and are never shown again in the UI.
-  </div>
 
   {% if error %}<div class="flash err" role="alert">{{ error }}</div>{% endif %}
   {% if msg %}<div class="flash ok" role="status">{{ msg }}</div>{% endif %}
 
+  {% if can_manage_auth %}
   <form method="post" action="{{ auth_profile_action }}" autocomplete="off" class="form-follow">
     <div class="fields">
       <div>
@@ -24,19 +21,22 @@
         <input type="text" id="ap_label" name="label" required placeholder="Portal admin (staging)" autocomplete="off">
       </div>
       <div>
-        <label for="ap_role">Test role *</label>
-        <input type="text" id="ap_role" name="role_name" required placeholder="admin" autocomplete="off">
+        <label for="ap_role">Test role</label>
+        <input type="text" id="ap_role" name="role_name" placeholder="admin" autocomplete="off">
         <div class="hint">Examples: viewer, user, manager, admin.</div>
       </div>
       <div>
         <label for="ap_method">Auth method *</label>
         <select id="ap_method" name="method" required>
-          <option value="form">Username + Password Form Login</option>
-          <option value="header">Session Token / Header</option>
-          <option value="cookie">Session Cookie</option>
-          <option value="otp">Email OTP (Test Inbox)</option>
-          <option value="sso_bootstrap">SSO bootstrap</option>
-          <option value="none">None (anonymous)</option>
+          {% if auth_methods %}
+            {% for value, text in auth_methods %}<option value="{{ value }}">{{ text }}</option>{% endfor %}
+          {% else %}
+            <option value="form">Username + Password Form Login</option>
+            <option value="header">Session Token / Header (OTP, SSO, 2FA)</option>
+            <option value="cookie">Session Cookie</option>
+            <option value="otp">Email OTP (Test Inbox)</option>
+            <option value="none">None (Anonymous)</option>
+          {% endif %}
         </select>
       </div>
       <div>
@@ -52,32 +52,123 @@
         <input type="text" id="ap_purpose" name="purpose" placeholder="Authenticated crawl + IDOR checks" autocomplete="off">
       </div>
       <div>
-        <label for="ap_username">Username</label>
-        <input type="text" id="ap_username" name="username" placeholder="test-user@example.com" autocomplete="off">
-        <div class="hint">Account username for form login (stored in profile config).</div>
+        <label for="ap_indicator">Logged-In Indicator</label>
+        <input type="text" id="ap_indicator" name="logged_in_indicator" placeholder="Sign out" autocomplete="off">
+      </div>
+    </div>
+
+    <h3>Secret (all methods except None)</h3>
+    <div class="fields">
+      <div>
+        <label for="ap_secret" id="ap_secret_label">Password / Token / Cookie *</label>
+        <input type="password" id="ap_secret" name="secret" required autocomplete="off" spellcheck="false" aria-describedby="ap_secret_hint">
+        <div class="hint" id="ap_secret_hint">Form: account password. Header: Bearer token. Cookie: session value. OTP: account password. Required except for None.</div>
+      </div>
+    </div>
+
+    <h3>Session Token / Cookie</h3>
+    <div class="fields">
+      <div>
+        <label for="ap_header_name">Header Name</label>
+        <input type="text" id="ap_header_name" name="header_name" placeholder="Authorization" autocomplete="off">
       </div>
       <div>
-        <label for="ap_secret">Password / Secret *</label>
-        <input type="password" id="ap_secret" name="secret" required autocomplete="off" spellcheck="false" aria-describedby="ap_secret_hint">
-        <div class="hint" id="ap_secret_hint">Account password, token, or cookie value. Not the HTML field name. Required except for method None.</div>
+        <label for="ap_cookie_name">Cookie Name</label>
+        <input type="text" id="ap_cookie_name" name="cookie_name" placeholder="session" autocomplete="off">
+      </div>
+      <div>
+        <label for="ap_extra_headers">Extra Headers</label>
+        <textarea id="ap_extra_headers" name="extra_headers" rows="3" spellcheck="false" placeholder="x-tenant-id: abc"></textarea>
+        <div class="hint">One "Name: value" per line, max 10. Not encrypted — put tokens in Secret.</div>
+      </div>
+      <div>
+        <label for="ap_extra_cookies">Extra Cookies</label>
+        <input type="password" id="ap_extra_cookies" name="extra_cookies" autocomplete="off" spellcheck="false" placeholder="refreshToken=...">
+        <div class="hint">Format name=value; name2=value2. Encrypted; never shown again.</div>
+      </div>
+    </div>
+
+    <h3>Form Login</h3>
+    <div class="fields">
+      <div>
+        <label for="ap_username">Username</label>
+        <input type="text" id="ap_username" name="username" placeholder="test-user@example.com" autocomplete="off">
       </div>
       <div>
         <label for="ap_username_field">Username Field Name</label>
         <input type="text" id="ap_username_field" name="username_field" placeholder="username" autocomplete="off">
-        <div class="hint">HTML input name on the login form (e.g. username or email).</div>
       </div>
       <div>
         <label for="ap_password_field">Password Field Name</label>
         <input type="text" id="ap_password_field" name="password_field" placeholder="password" autocomplete="off">
-        <div class="hint">HTML input name only — put the real password in Password / Secret above.</div>
+        <div class="hint">HTML input name only — real password goes in Secret above.</div>
       </div>
       <div>
         <label for="ap_success">Success URL contains</label>
         <input type="text" id="ap_success" name="success_url_contains" placeholder="/dashboard" autocomplete="off">
       </div>
+      <div>
+        <label for="ap_login_body_format">Login Body Format</label>
+        <select id="ap_login_body_format" name="login_body_format">
+          <option value="">Form (default)</option>
+          <option value="json">JSON</option>
+        </select>
+      </div>
+      <div>
+        <label for="ap_json_user_field">JSON Username Field</label>
+        <input type="text" id="ap_json_user_field" name="json_username_field" placeholder="email" autocomplete="off">
+      </div>
+      <div>
+        <label for="ap_json_pass_field">JSON Password Field</label>
+        <input type="text" id="ap_json_pass_field" name="json_password_field" placeholder="password" autocomplete="off">
+      </div>
+      <div>
+        <label for="ap_token_path">Token Path in Response</label>
+        <input type="text" id="ap_token_path" name="token_json_path" placeholder="authentication.token" autocomplete="off">
+      </div>
+      <div>
+        <label for="ap_token_header">Token Header Name</label>
+        <input type="text" id="ap_token_header" name="token_header_name" placeholder="Authorization" autocomplete="off">
+      </div>
+      <div>
+        <label for="ap_token_prefix">Token Prefix</label>
+        <input type="text" id="ap_token_prefix" name="token_prefix" placeholder="Bearer " autocomplete="off">
+      </div>
     </div>
+
+    <h3>Email OTP (Test Inbox)</h3>
+    <div class="fields">
+      <div><label for="ap_otp_request_url">OTP Request URL</label><input type="url" id="ap_otp_request_url" name="otp_request_url" autocomplete="off"></div>
+      <div><label for="ap_otp_field">OTP Field Name</label><input type="text" id="ap_otp_field" name="otp_field" placeholder="code" autocomplete="off"></div>
+      <div><label for="ap_otp_submit_url">OTP Submit URL</label><input type="url" id="ap_otp_submit_url" name="otp_submit_url" autocomplete="off"></div>
+      <div><label for="ap_imap_host">IMAP Host</label><input type="text" id="ap_imap_host" name="imap_host" placeholder="imap.example.com" autocomplete="off"></div>
+      <div><label for="ap_imap_port">IMAP Port</label><input type="text" id="ap_imap_port" name="imap_port" placeholder="993" autocomplete="off"></div>
+      <div><label for="ap_imap_user">IMAP User</label><input type="text" id="ap_imap_user" name="imap_user" autocomplete="off"></div>
+      <div><label for="ap_imap_mailbox">IMAP Mailbox</label><input type="text" id="ap_imap_mailbox" name="imap_mailbox" placeholder="INBOX" autocomplete="off"></div>
+      <div><label for="ap_sender_filter">Sender Filter</label><input type="text" id="ap_sender_filter" name="sender_filter" placeholder="no-reply@example.com" autocomplete="off"></div>
+      <div><label for="ap_subject_filter">Subject Filter</label><input type="text" id="ap_subject_filter" name="subject_filter" placeholder="Your code" autocomplete="off"></div>
+      <div><label for="ap_otp_regex">OTP Regex</label><input type="text" id="ap_otp_regex" name="otp_regex" placeholder="\b(\d{4,8})\b" autocomplete="off"></div>
+      <div><label for="ap_imap_app_password">IMAP App Password</label><input type="password" id="ap_imap_app_password" name="imap_app_password" autocomplete="off" spellcheck="false"></div>
+    </div>
+
+    <h3>Token Refresh (Session Token / Cookie)</h3>
+    <div class="fields">
+      <div><label for="ap_refresh_url">Refresh URL</label><input type="url" id="ap_refresh_url" name="refresh_url" placeholder="https://api.example.com/api/auth/refresh-token" autocomplete="off"></div>
+      <div><label for="ap_refresh_method">Refresh Method</label><input type="text" id="ap_refresh_method" name="refresh_method" placeholder="POST" autocomplete="off"></div>
+      <div><label for="ap_refresh_ctype">Refresh Content Type</label><input type="text" id="ap_refresh_ctype" name="refresh_content_type" placeholder="json or form" autocomplete="off"></div>
+      <div><label for="ap_refresh_body">Refresh Body (JSON object)</label><textarea id="ap_refresh_body" name="refresh_body" rows="2" spellcheck="false" placeholder="{}"></textarea></div>
+      <div><label for="ap_refresh_path">Access Token JSON Path</label><input type="text" id="ap_refresh_path" name="refresh_token_json_path" placeholder="accessToken" autocomplete="off"></div>
+      <div><label for="ap_refresh_apply">Apply Access Token As</label><input type="text" id="ap_refresh_apply" name="refresh_apply_as" placeholder="bearer, header:Name, or cookie:Name" autocomplete="off"></div>
+      <div><label for="ap_refresh_cnames">Refresh Cookie Names</label><input type="text" id="ap_refresh_cnames" name="refresh_cookies" placeholder="refreshToken" autocomplete="off"></div>
+      <div><label for="ap_refresh_cval">Refresh Cookie Value</label><input type="password" id="ap_refresh_cval" name="refresh_cookie_secret" autocomplete="off" spellcheck="false" placeholder="paste refresh cookie value"></div>
+      <div><label for="ap_refresh_hdrs">Refresh Headers</label><textarea id="ap_refresh_hdrs" name="refresh_headers" rows="3" spellcheck="false" placeholder="Origin: https://app.example.com"></textarea></div>
+    </div>
+
     <div class="form-actions">
       <button type="submit">Save auth profile</button>
     </div>
   </form>
+  {% else %}
+  <p class="meta">Only a lead or admin can create authentication profiles.</p>
+  {% endif %}
 </div>

@@ -327,6 +327,15 @@ class JsonLogFormatter(logging.Formatter):
         return json.dumps(data, default=str)
 
 
+_LOGGING_CONFIGURED = False
+
+
+def reset_logging_config_for_tests() -> None:
+    """Allow unit tests to re-run [[configure_logging]] after mutating handlers."""
+    global _LOGGING_CONFIGURED
+    _LOGGING_CONFIGURED = False
+
+
 def configure_json_logging() -> None:
     """Enable JSON logs when ``ATTESTRA_LOG_JSON`` is set (Loki-friendly)."""
     if os.environ.get("ATTESTRA_LOG_JSON", "").lower() not in ("1", "true", "yes"):
@@ -336,3 +345,36 @@ def configure_json_logging() -> None:
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(os.environ.get("ATTESTRA_LOG_LEVEL", "INFO").upper())
+
+
+def configure_logging() -> None:
+    """Idempotent logging for API and worker so scanner tees reach Docker stdout.
+
+    Worker job lines use ``print``; scanner stdout/stderr tees use logger
+    ``attestra.scanner``. Without this, the root logger stays at WARNING and those
+    INFO tees never appear in ``docker compose logs -f worker`` (or in ``live.log``).
+
+    Honors ``ATTESTRA_LOG_LEVEL`` (default INFO) and ``ATTESTRA_LOG_JSON``.
+    """
+    global _LOGGING_CONFIGURED
+    if _LOGGING_CONFIGURED:
+        return
+    level_name = os.environ.get("ATTESTRA_LOG_LEVEL", "INFO").upper()
+    level = getattr(logging, level_name, logging.INFO)
+    if os.environ.get("ATTESTRA_LOG_JSON", "").lower() in ("1", "true", "yes"):
+        configure_json_logging()
+        logging.getLogger("attestra").setLevel(level)
+        _LOGGING_CONFIGURED = True
+        return
+    attestra = logging.getLogger("attestra")
+    attestra.setLevel(level)
+    # Message-only lines sit next to WorkerPool ``print`` job lifecycle lines.
+    if not any(getattr(h, "_attestra_stream", False) for h in attestra.handlers):
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        handler._attestra_stream = True  # type: ignore[attr-defined]
+        attestra.addHandler(handler)
+    root = logging.getLogger()
+    if root.level == logging.NOTSET or root.level > level:
+        root.setLevel(level)
+    _LOGGING_CONFIGURED = True

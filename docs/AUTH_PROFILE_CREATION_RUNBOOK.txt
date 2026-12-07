@@ -17,9 +17,11 @@ RULES THAT APPLY TO EVERY METHOD
    Never paste production passwords or customer personal accounts.
 2. Secrets (password, token, cookie value, IMAP app password) are stored
    encrypted once. They are NEVER shown again in the UI, exports, or audit.
-3. The field labeled "Password *" on the create form is the SECRET box for
-   every method except "None". For token/cookie methods, paste the token or
-   cookie value there. For form/OTP, paste the account password there.
+3. The shared "Secret" section (Password / Token / Cookie) is required for
+   every method except "None". The label updates with the Auth Method you pick.
+   Form/OTP: account password. Session Token: full header value (e.g. Bearer…).
+   Session Cookie: cookie value or name=value; …. Email OTP also needs IMAP
+   App Password in the Email OTP section.
 4. "Username Field Name" / "Password Field Name" are HTML form field NAMES on
    the target site (e.g. email, password). They are NOT the credentials.
 5. Verify URL should be a page that only works when logged in. Pre-scan login

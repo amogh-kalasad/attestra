@@ -732,25 +732,26 @@
     }
 
     initEngagementLivePoll();
+    initAutomatedLiveLogs();
   }
 
-  /* Live worker log stream (SSE preferred; JSON poll fallback) — mirrors docker compose logs. */
-  function initScanLiveLog() {
-    var cfg = readJsonScript("scan-live-log-poll", null);
-    if (!cfg || !cfg.engagement_id || !cfg.scan_id) return;
-    var pre = document.getElementById("scan-live-log");
-    var statusEl = document.getElementById("scan-live-log-status");
-    var autoEl = document.getElementById("scan-live-log-autoscroll");
+  /* Shared live worker log stream (SSE preferred; JSON poll fallback). */
+  function bindLiveLogPanel(cfg) {
+    if (!cfg || !cfg.engagement_id || !cfg.preId) return;
+    var pre = document.getElementById(cfg.preId);
+    var statusEl = cfg.statusId ? document.getElementById(cfg.statusId) : null;
+    var autoEl = cfg.autoId ? document.getElementById(cfg.autoId) : null;
     if (!pre) return;
     var eid = cfg.engagement_id;
-    var sid = cfg.scan_id;
     var pollMs = cfg.poll_ms || 1000;
     var offset = 0;
     var timer = null;
     var es = null;
     var stopped = false;
-    var terminal = { completed: 1, failed: 1, cancelled: 1, refused: 1, done: 1, quarantined: 1 };
+    var terminal = cfg.terminal || { completed: 1, failed: 1, cancelled: 1, refused: 1, done: 1, quarantined: 1 };
     var sawText = false;
+    var pollUrl = cfg.pollUrl;
+    var streamUrl = cfg.streamUrl;
 
     function setStatus(text) {
       if (statusEl) statusEl.textContent = text || "";
@@ -792,7 +793,7 @@
       if (stopped || timer) return;
       function tick() {
         if (stopped) return;
-        var url = "/api/engagements/" + eid + "/scans/" + sid + "/logs?offset=" + offset;
+        var url = pollUrl + (pollUrl.indexOf("?") >= 0 ? "&" : "?") + "offset=" + offset;
         fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } })
           .then(function (res) {
             if (!res.ok) throw new Error("log poll " + res.status);
@@ -810,7 +811,7 @@
         startPoll();
         return;
       }
-      var url = "/api/engagements/" + eid + "/scans/" + sid + "/logs/stream?offset=" + offset;
+      var url = streamUrl + (streamUrl.indexOf("?") >= 0 ? "&" : "?") + "offset=" + offset;
       try {
         es = new EventSource(url, { withCredentials: true });
       } catch (e) {
@@ -833,6 +834,51 @@
 
     if (terminal[cfg.status]) startPoll();
     else startSSE();
+  }
+
+  /* Live worker log stream for a scan page — mirrors docker compose logs. */
+  function initScanLiveLog() {
+    var cfg = readJsonScript("scan-live-log-poll", null);
+    if (!cfg || !cfg.engagement_id || !cfg.scan_id) return;
+    var eid = cfg.engagement_id;
+    var sid = cfg.scan_id;
+    bindLiveLogPanel({
+      engagement_id: eid,
+      status: cfg.status,
+      poll_ms: cfg.poll_ms || 1000,
+      stream: cfg.stream,
+      preId: "scan-live-log",
+      statusId: "scan-live-log-status",
+      autoId: "scan-live-log-autoscroll",
+      pollUrl: "/api/engagements/" + eid + "/scans/" + sid + "/logs",
+      streamUrl: "/api/engagements/" + eid + "/scans/" + sid + "/logs/stream",
+      terminal: { completed: 1, failed: 1, cancelled: 1, refused: 1, done: 1, quarantined: 1 }
+    });
+  }
+
+  /* Elite automated execution live logs on the engagement page. */
+  function initAutomatedLiveLogs() {
+    var nodes = document.querySelectorAll("script.auto-live-log-poll");
+    for (var i = 0; i < nodes.length; i++) {
+      var raw = nodes[i].textContent || "";
+      var cfg = null;
+      try { cfg = JSON.parse(raw); } catch (e) { continue; }
+      if (!cfg || !cfg.engagement_id || !cfg.execution_id) continue;
+      var eid = cfg.engagement_id;
+      var xid = cfg.execution_id;
+      bindLiveLogPanel({
+        engagement_id: eid,
+        status: cfg.status,
+        poll_ms: cfg.poll_ms || 1000,
+        stream: cfg.stream,
+        preId: "auto-live-log-" + xid,
+        statusId: "auto-live-log-status-" + xid,
+        autoId: "auto-live-log-autoscroll-" + xid,
+        pollUrl: "/api/automated-vapt/engagements/" + eid + "/executions/" + xid + "/logs",
+        streamUrl: "/api/automated-vapt/engagements/" + eid + "/executions/" + xid + "/logs/stream",
+        terminal: { COMPLETED: 1, FAILED: 1, CANCELLED: 1 }
+      });
+    }
   }
 
   /* Poll scan + automated status while anything is queued/running (no full reload). */
@@ -2386,15 +2432,34 @@
     });
   }
 
-  /* Auth profile create: Password/secret is required except for method=none. */
+  /* Auth profile create: secret required except method=none; label follows method. */
   function initAuthProfileForm(main) {
     var method = document.getElementById("ap_method");
     var secret = document.getElementById("ap_secret");
     if (!method || !secret || !main.contains(method)) return;
+    var label = document.getElementById("ap_secret_label");
+    var hint = document.getElementById("ap_secret_hint");
+    var labels = {
+      form: "Account Password *",
+      header: "Session Token / Header Value *",
+      cookie: "Session Cookie Value *",
+      otp: "Account Password *",
+      none: "Secret (not used for None)"
+    };
+    var hints = {
+      form: "Account password. Stored encrypted; never shown again.",
+      header: "Full header value (e.g. Bearer eyJ…). Stored encrypted; never shown again.",
+      cookie: "Cookie value, or name=value; name2=value2. Stored encrypted; never shown again.",
+      otp: "Account password used before OTP. IMAP app password is in the Email OTP section.",
+      none: "Leave empty. Method None does not store a secret."
+    };
     function syncSecretRequired() {
-      var needs = (method.value || "").toLowerCase() !== "none";
+      var m = (method.value || "").toLowerCase();
+      var needs = m !== "none";
       if (needs) secret.setAttribute("required", "");
       else secret.removeAttribute("required");
+      if (label) label.textContent = labels[m] || "Password / Token / Cookie *";
+      if (hint) hint.textContent = hints[m] || "Stored encrypted; never shown again.";
     }
     method.addEventListener("change", syncSecretRequired);
     syncSecretRequired();

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import ExitStack
 from typing import Any
 
 from sqlalchemy import select, update
@@ -473,322 +474,356 @@ def run_execution(
     ctx.extra[intrusive_policy.CTX_KEY] = {tid: d.to_json() for tid, d in _decisions.items()}
     _policy_public = intrusive_policy.public_decisions(_decisions)
     _ensure_httpx_client(ctx)
-    try:
-        seeds = [ln.strip() for ln in (asset.crawl_seed_urls or "").splitlines() if ln.strip()]
-        scope = scope_validator.build_scope_from_asset(
-            ex.target_base_url,
-            extra_seeds=seeds,
-            allow_private=ctx.allow_private,
-        )
-        scope_validator.validate_target_url(
-            ex.target_base_url,
-            scope,
-            check_dns=not ctx.allow_private,
-        )
+    from attestra.automated_vapt.evidence.run_evidence import run_dir
+    from attestra.runner.scan_log import scan_log_context
 
-        # Real run id so screenshot names and the evidence folder match this row.
-        ctx.extra.setdefault("execution_id", ex.id)
-        # Same page list Nuclei uses: base URL + Extra Start URLs + latest ZAP pages.
-        from attestra.automated_vapt.core.capture_urls import build_capture_urls
-
-        capture_info: dict[str, Any] = {}
-        # C-03/C-04 (opt-in ATTESTRA_API_IMPORT_ENABLED): latest imported API spec feeds capture.
-        api_inv = _latest_api_inventory(ctx)
-        capture_urls, capture_source = build_capture_urls(
-            session=s,
-            asset=asset,
-            target_base_url=ex.target_base_url,
-            scope=scope,
-            info=capture_info,
-            check_dns=not ctx.allow_private,
-            api_inventory=api_inv,
-        )
-        if api_inv is not None:
-            from attestra.automated_vapt.api_inventory import store as api_inv_store
-
-            ctx.extra["_api_inventory_ops"] = api_inv_store.ops_for_ctx(api_inv)
-        ctx.extra["_capture_urls"] = capture_urls or [ex.target_base_url]
-        ctx.extra["_capture_url_source"] = capture_source
-        ctx.extra["_capture_api_urls"] = list(capture_info.get("api_urls") or [])
-        ctx.extra["_js_api"] = capture_info.get("js_api")
-        # Engagement login profile (header + extra headers + extra cookies):
-        # explicit extra["auth_profile_id"], else the profile of the reused ZAP scan.
-        # Loaded for capture, replay, and authz modules so they do not use lab accounts.
-        if any(t in ctx.test_case_ids for t in _SESSION_AUTH_CASES) and "_session_auth" not in ctx.extra:
-            from attestra.automated_vapt.core.session_auth import load_session_auth
-
-            pid = ctx.extra.get("auth_profile_id")
-            if not pid and capture_info.get("zap_scan_id"):
-                from attestra.models import ScanRun
-
-                zr = s.get(ScanRun, capture_info["zap_scan_id"])
-                pid = getattr(zr, "auth_profile_id", None) if zr is not None else None
-            ctx.extra["_session_auth"] = load_session_auth(
-                s,
-                profile_id=pid,
-                engagement_id=eng.id,
-                target_url=ex.target_base_url,
+    # Live tee: Compose worker logs + DATA_DIR/raw/automated-{id}/live.log (same path as scanners).
+    with ExitStack() as _live_stack:
+        _live_stack.enter_context(
+            scan_log_context(
+                scan_run_id=int(ex.id),
+                tool="automated_vapt",
+                out_dir=run_dir(int(ex.id)),
+                kind="automated",
             )
-            # Optional second (non-admin) profile for confident IDOR / body-mutation probes.
-            sec_pid = ctx.extra.get("secondary_auth_profile_id") or ctx.extra.get("auth_profile_id_secondary")
-            if sec_pid and "_secondary_session_auth" not in ctx.extra:
-                ctx.extra["_secondary_session_auth"] = load_session_auth(
+        )
+        try:
+            log.info(
+                "automated %s starting (%s cases, profile=%s, target=%s)",
+                ex.id,
+                len(ctx.test_case_ids or []),
+                ex.profile or "baseline",
+                (ex.target_base_url or '')[:120],
+            )
+            seeds = [ln.strip() for ln in (asset.crawl_seed_urls or "").splitlines() if ln.strip()]
+            scope = scope_validator.build_scope_from_asset(
+                ex.target_base_url,
+                extra_seeds=seeds,
+                allow_private=ctx.allow_private,
+            )
+            scope_validator.validate_target_url(
+                ex.target_base_url,
+                scope,
+                check_dns=not ctx.allow_private,
+            )
+
+            # Real run id so screenshot names and the evidence folder match this row.
+            ctx.extra.setdefault("execution_id", ex.id)
+            # Same page list Nuclei uses: base URL + Extra Start URLs + latest ZAP pages.
+            from attestra.automated_vapt.core.capture_urls import build_capture_urls
+
+            capture_info: dict[str, Any] = {}
+            # C-03/C-04 (opt-in ATTESTRA_API_IMPORT_ENABLED): latest imported API spec feeds capture.
+            api_inv = _latest_api_inventory(ctx)
+            capture_urls, capture_source = build_capture_urls(
+                session=s,
+                asset=asset,
+                target_base_url=ex.target_base_url,
+                scope=scope,
+                info=capture_info,
+                check_dns=not ctx.allow_private,
+                api_inventory=api_inv,
+            )
+            if api_inv is not None:
+                from attestra.automated_vapt.api_inventory import store as api_inv_store
+
+                ctx.extra["_api_inventory_ops"] = api_inv_store.ops_for_ctx(api_inv)
+            ctx.extra["_capture_urls"] = capture_urls or [ex.target_base_url]
+            ctx.extra["_capture_url_source"] = capture_source
+            ctx.extra["_capture_api_urls"] = list(capture_info.get("api_urls") or [])
+            ctx.extra["_js_api"] = capture_info.get("js_api")
+            # Engagement login profile (header + extra headers + extra cookies):
+            # explicit extra["auth_profile_id"], else the profile of the reused ZAP scan.
+            # Loaded for capture, replay, and authz modules so they do not use lab accounts.
+            if any(t in ctx.test_case_ids for t in _SESSION_AUTH_CASES) and "_session_auth" not in ctx.extra:
+                from attestra.automated_vapt.core.session_auth import load_session_auth
+
+                pid = ctx.extra.get("auth_profile_id")
+                if not pid and capture_info.get("zap_scan_id"):
+                    from attestra.models import ScanRun
+
+                    zr = s.get(ScanRun, capture_info["zap_scan_id"])
+                    pid = getattr(zr, "auth_profile_id", None) if zr is not None else None
+                ctx.extra["_session_auth"] = load_session_auth(
                     s,
-                    profile_id=int(sec_pid),
+                    profile_id=pid,
                     engagement_id=eng.id,
                     target_url=ex.target_base_url,
                 )
-        # Relative API paths (JS discovery / T19-T22) go to the asset's API Base URL, else the
-        # login profile's same-site refresh URL origin, else the target. Pages stay on the target.
-        try:
-            from attestra.automated_vapt.core import api_base as _api_base
+                # Optional second (non-admin) profile for confident IDOR / body-mutation probes.
+                sec_pid = ctx.extra.get("secondary_auth_profile_id") or ctx.extra.get("auth_profile_id_secondary")
+                if sec_pid and "_secondary_session_auth" not in ctx.extra:
+                    ctx.extra["_secondary_session_auth"] = load_session_auth(
+                        s,
+                        profile_id=int(sec_pid),
+                        engagement_id=eng.id,
+                        target_url=ex.target_base_url,
+                    )
+            # Relative API paths (JS discovery / T19-T22) go to the asset's API Base URL, else the
+            # login profile's same-site refresh URL origin, else the target. Pages stay on the target.
+            try:
+                from attestra.automated_vapt.core import api_base as _api_base
 
-            _api_base.apply_to_ctx(ctx, asset=asset)
-        except Exception as exc:  # noqa: BLE001 - never fail the run on base resolution
-            ctx.extra["_api_base"] = {"url": ex.target_base_url, "source": "target", "error": type(exc).__name__}
-        results: list[dict[str, Any]] = []
-        coverage_ledger: list[dict[str, Any]] = []
-        from attestra.automated_vapt.coverage.ledger import (
-            entries_from_case_result,
-            merge_ledger,
-        )
-
-        _case_validities: list[rv.CaseValidity] = []
-        _plan: dict[str, Any] | None = None
-        _plan_skipped: dict[str, str] = {}
-        _plan_by_id: dict[str, dict[str, Any]] = {}
-        if getattr(config, "PLANNER_ENABLED", False):
-            # I-05 (opt-in): order cases by tier and skip those whose preconditions are missing.
-            from attestra.automated_vapt.core import planner
-
-            _plan = planner.plan_cases(
-                ctx.test_case_ids,
-                planner.PlanFacts(
-                    has_session="_session_auth" in ctx.extra,
-                    has_secondary_session="_secondary_session_auth" in ctx.extra,
-                    cdn_detected=bool((ctx.extra.get("_waf") or {}).get("detected")),
-                    intrusive_decisions=ctx.extra.get(intrusive_policy.CTX_KEY),
-                ),
+                _api_base.apply_to_ctx(ctx, asset=asset)
+            except Exception as exc:  # noqa: BLE001 - never fail the run on base resolution
+                ctx.extra["_api_base"] = {"url": ex.target_base_url, "source": "target", "error": type(exc).__name__}
+            results: list[dict[str, Any]] = []
+            coverage_ledger: list[dict[str, Any]] = []
+            from attestra.automated_vapt.coverage.ledger import (
+                entries_from_case_result,
+                merge_ledger,
             )
-            _plan_skipped = dict(_plan.get("skipped") or {})
-            _plan_by_id = {
-                str(c.get("test_id") or ""): c
-                for c in (_plan.get("cases") or [])
-                if isinstance(c, dict) and c.get("test_id")
-            }
-            ctx.test_case_ids = list(_plan["run"]) + list(_plan["deferred"]) + list(_plan_skipped)
-        _halt: tuple[str, str] | None = None  # (reason code, message) once readiness fails mid-run
 
-        for tid in ctx.test_case_ids:
-            pairs_before = len(ctx.extra.get("_http_pairs") or [])
-            shots_before = set((ctx.extra.get("_screenshots") or {}).keys())
-            _tc = get_test_case(tid)
-            _cat = _tc.category if _tc is not None else ""
-            # FND-07: re-check readiness (halt, authorization, window, scope policy) before every
-            # case. Once it fails, this and every remaining case is NOT_TESTED (never run).
-            if _halt is None:
-                try:
-                    guard.assert_engagement_ready_for_case(s, eng, asset)
-                except guard.ReadinessError as exc:
-                    _halt = (guard.not_tested_reason(exc), str(exc))
-            if _halt is not None or tid in _plan_skipped:
-                if _halt is not None:
-                    reason, msg = _halt
-                else:
-                    from attestra.automated_vapt.core import planner as _planner
+            _case_validities: list[rv.CaseValidity] = []
+            _plan: dict[str, Any] | None = None
+            _plan_skipped: dict[str, str] = {}
+            _plan_by_id: dict[str, dict[str, Any]] = {}
+            if getattr(config, "PLANNER_ENABLED", False):
+                # I-05 (opt-in): order cases by tier and skip those whose preconditions are missing.
+                from attestra.automated_vapt.core import planner
 
-                    reason = str(_plan_skipped.get(tid) or "skipped")
-                    pc = _plan_by_id.get(tid) or {}
-                    msg = _planner.skip_detail(reason, str(pc.get("explanation") or ""))
-                case_result = {
-                    "test_id": tid,
-                    "status": "NOT_TESTED",
-                    "skip_reason": reason,
-                    "detail": f"not tested: {msg}"[:400],
-                    "category": _cat,
-                    "validation": {},
+                _plan = planner.plan_cases(
+                    ctx.test_case_ids,
+                    planner.PlanFacts(
+                        has_session="_session_auth" in ctx.extra,
+                        has_secondary_session="_secondary_session_auth" in ctx.extra,
+                        cdn_detected=bool((ctx.extra.get("_waf") or {}).get("detected")),
+                        intrusive_decisions=ctx.extra.get(intrusive_policy.CTX_KEY),
+                    ),
+                )
+                _plan_skipped = dict(_plan.get("skipped") or {})
+                _plan_by_id = {
+                    str(c.get("test_id") or ""): c
+                    for c in (_plan.get("cases") or [])
+                    if isinstance(c, dict) and c.get("test_id")
                 }
+                ctx.test_case_ids = list(_plan["run"]) + list(_plan["deferred"]) + list(_plan_skipped)
+            _halt: tuple[str, str] | None = None  # (reason code, message) once readiness fails mid-run
+
+            for tid in ctx.test_case_ids:
+                pairs_before = len(ctx.extra.get("_http_pairs") or [])
+                shots_before = set((ctx.extra.get("_screenshots") or {}).keys())
+                _tc = get_test_case(tid)
+                _cat = _tc.category if _tc is not None else ""
+                # FND-07: re-check readiness (halt, authorization, window, scope policy) before every
+                # case. Once it fails, this and every remaining case is NOT_TESTED (never run).
+                if _halt is None:
+                    try:
+                        guard.assert_engagement_ready_for_case(s, eng, asset)
+                    except guard.ReadinessError as exc:
+                        _halt = (guard.not_tested_reason(exc), str(exc))
+                if _halt is not None or tid in _plan_skipped:
+                    if _halt is not None:
+                        reason, msg = _halt
+                    else:
+                        from attestra.automated_vapt.core import planner as _planner
+
+                        reason = str(_plan_skipped.get(tid) or "skipped")
+                        pc = _plan_by_id.get(tid) or {}
+                        msg = _planner.skip_detail(reason, str(pc.get("explanation") or ""))
+                    case_result = {
+                        "test_id": tid,
+                        "status": "NOT_TESTED",
+                        "skip_reason": reason,
+                        "detail": f"not tested: {msg}"[:400],
+                        "category": _cat,
+                        "validation": {},
+                    }
+                    log.info(
+                        "automated %s case %s finished: NOT_TESTED (%s)",
+                        ex.id,
+                        tid,
+                        reason,
+                    )
+                    results.append(case_result)
+                    mid = {"cases": results, "coverage_ledger": coverage_ledger, "policy_decisions": _policy_public}
+                    mid.update(queued_auth)
+                    ex.result_json = json.dumps(mid, sort_keys=True)
+                    s.flush()
+                    continue
+                log.info("automated %s case %s starting", ex.id, tid)
+                # Mid-scan auth guard: re-verify the login before session-dependent cases; on
+                # unrecoverable loss the case is BLOCKED with a reason (never run as "passed").
+                blocked = _ensure_session_for_case(tid, ctx)
+                case_result = blocked if blocked is not None else _run_case(tid, ctx)
+                log.info(
+                    "automated %s case %s finished: %s",
+                    ex.id,
+                    tid,
+                    (case_result.get("status") or "?"),
+                )
+                # Gap #3: restoration/mutation failure stops further mutation cases.
+                if ctx.extra.get("production_safe_mutation_stop") and _halt is None:
+                    stop_msg = str(
+                        ctx.extra.get("production_safe_mutation_error")
+                        or case_result.get("detail")
+                        or "production safe-mutation stop"
+                    )[:400]
+                    _halt = ("production_safe_mutation_stop", stop_msg)
+                _apply_case_validity(tid, case_result, ctx, _case_validities)
+                if ctx.extra.get("_auth_events"):
+                    case_result.setdefault("auth_events", list(ctx.extra["_auth_events"]))
+                # Always keep proof of testing on disk, even when no finding is created.
+                _persist_run_evidence(ex.id, case_result, ctx, pairs_before, shots_before)
+                # Meta cases T08-T14 read earlier results + captures from ctx.extra.
+                ctx.extra.setdefault("_case_results", []).append(case_result)
+                # E11: map CONFIRMED/POTENTIAL validation onto findings.
+                validation = case_result.get("validation") or {}
+                if (validation.get("status") or "").upper() in ("CONFIRMED", "POTENTIAL"):
+                    from attestra.automated_vapt.integrations.attestra_findings import (
+                        create_finding_from_validation,
+                        document_finding_evidence,
+                    )
+
+                    ftitle = case_result.get("finding_title") or (
+                        f"Automated test {case_result.get('test_id')}: "
+                        f"{(validation.get('title_suffix') or 'authorization issue')}"
+                    )
+                    finding = create_finding_from_validation(
+                        s,
+                        engagement_id=eng.id,
+                        asset_id=asset.id,
+                        title=str(ftitle)[:500],
+                        description=str(case_result.get("detail") or "Automated test finding"),
+                        validation=validation,
+                        cwe=case_result.get("finding_cwe") or validation.get("cwe") or 639,
+                        location=str(case_result.get("finding_location") or ex.target_base_url)[:1000],
+                        actor=actor,
+                        recommendation=str(
+                            case_result.get("finding_recommendation")
+                            or validation.get("recommendation")
+                            or "Enforce object-level authorization and retest."
+                        ),
+                        false_positive=case_result.get("false_positive") or {},
+                    )
+                    if finding is not None:
+                        case_result["finding_id"] = finding.id
+                        # Document captures as finding evidence so HTML/PDF reports embed them.
+                        pairs = _evidence_pairs_for_case(case_result, ctx)
+                        shots = _evidence_screenshots_for_case(case_result, ctx)
+                        case_result["evidence"] = document_finding_evidence(
+                            s,
+                            finding.id,
+                            actor=actor,
+                            http_pairs=pairs,
+                            screenshots=shots,
+                            run_validity=(case_result.get("case_validity") or {}).get("state"),
+                            execution_id=ex.id,
+                            validation_status=str(validation.get("status") or ""),
+                        )
+                    else:
+                        # Surface why Findings tab did not gain a row (FP gate / create rejected).
+                        fp = case_result.get("false_positive") or {}
+                        why = "create_rejected"
+                        if fp.get("is_likely_fp"):
+                            why = "likely_false_positive: " + "; ".join(
+                                str(r) for r in (fp.get("reasons") or [])[:3]
+                            )
+                        case_result["finding_create_skipped"] = why[:300]
+                        if not case_result.get("detail"):
+                            case_result["detail"] = f"finding not opened: {why}"[:400]
+                # Phase 4 ledger: extract while evidence_pairs still present, then strip.
+                auth_ctx = None
+                sess = ctx.extra.get("_session_auth")
+                if sess is not None and hasattr(sess, "public"):
+                    auth_ctx = sess.public()
+                elif isinstance(case_result.get("auth"), dict):
+                    auth_ctx = case_result.get("auth")
+                coverage_ledger = merge_ledger(
+                    coverage_ledger,
+                    entries_from_case_result(
+                        case_result,
+                        engagement_id=eng.id,
+                        execution_id=ex.id,
+                        asset_id=asset.id if asset is not None else ex.asset_id,
+                        auth_context=auth_ctx,
+                        executed_at=utcnow(),
+                    ),
+                )
+                # HttpPair objects are not JSON-serializable; strip before persist.
+                case_result.pop("evidence_pairs", None)
+                case_result.pop("finding_evidence_pairs", None)
                 results.append(case_result)
-                mid = {"cases": results, "coverage_ledger": coverage_ledger, "policy_decisions": _policy_public}
+                # Persist cases + ledger after each case so FAILED mid-run still retains rows.
+                mid: dict[str, Any] = {
+                    "cases": results,
+                    "coverage_ledger": coverage_ledger,
+                    "policy_decisions": _policy_public,
+                    "run_validity": _aggregate_validity(_case_validities, ctx).to_json(),
+                }
                 mid.update(queued_auth)
                 ex.result_json = json.dumps(mid, sort_keys=True)
                 s.flush()
-                continue
-            # Mid-scan auth guard: re-verify the login before session-dependent cases; on
-            # unrecoverable loss the case is BLOCKED with a reason (never run as "passed").
-            blocked = _ensure_session_for_case(tid, ctx)
-            case_result = blocked if blocked is not None else _run_case(tid, ctx)
-            # Gap #3: restoration/mutation failure stops further mutation cases.
-            if ctx.extra.get("production_safe_mutation_stop") and _halt is None:
-                stop_msg = str(
-                    ctx.extra.get("production_safe_mutation_error")
-                    or case_result.get("detail")
-                    or "production safe-mutation stop"
-                )[:400]
-                _halt = ("production_safe_mutation_stop", stop_msg)
-            _apply_case_validity(tid, case_result, ctx, _case_validities)
-            if ctx.extra.get("_auth_events"):
-                case_result.setdefault("auth_events", list(ctx.extra["_auth_events"]))
-            # Always keep proof of testing on disk, even when no finding is created.
-            _persist_run_evidence(ex.id, case_result, ctx, pairs_before, shots_before)
-            # Meta cases T08-T14 read earlier results + captures from ctx.extra.
-            ctx.extra.setdefault("_case_results", []).append(case_result)
-            # E11: map CONFIRMED/POTENTIAL validation onto findings.
-            validation = case_result.get("validation") or {}
-            if (validation.get("status") or "").upper() in ("CONFIRMED", "POTENTIAL"):
-                from attestra.automated_vapt.integrations.attestra_findings import (
-                    create_finding_from_validation,
-                    document_finding_evidence,
-                )
 
-                ftitle = case_result.get("finding_title") or (
-                    f"Automated test {case_result.get('test_id')}: "
-                    f"{(validation.get('title_suffix') or 'authorization issue')}"
-                )
-                finding = create_finding_from_validation(
-                    s,
-                    engagement_id=eng.id,
-                    asset_id=asset.id,
-                    title=str(ftitle)[:500],
-                    description=str(case_result.get("detail") or "Automated test finding"),
-                    validation=validation,
-                    cwe=case_result.get("finding_cwe") or validation.get("cwe") or 639,
-                    location=str(case_result.get("finding_location") or ex.target_base_url)[:1000],
-                    actor=actor,
-                    recommendation=str(
-                        case_result.get("finding_recommendation")
-                        or validation.get("recommendation")
-                        or "Enforce object-level authorization and retest."
-                    ),
-                    false_positive=case_result.get("false_positive") or {},
-                )
-                if finding is not None:
-                    case_result["finding_id"] = finding.id
-                    # Document captures as finding evidence so HTML/PDF reports embed them.
-                    pairs = _evidence_pairs_for_case(case_result, ctx)
-                    shots = _evidence_screenshots_for_case(case_result, ctx)
-                    case_result["evidence"] = document_finding_evidence(
-                        s,
-                        finding.id,
-                        actor=actor,
-                        http_pairs=pairs,
-                        screenshots=shots,
-                        run_validity=(case_result.get("case_validity") or {}).get("state"),
-                        execution_id=ex.id,
-                        validation_status=str(validation.get("status") or ""),
-                    )
-                else:
-                    # Surface why Findings tab did not gain a row (FP gate / create rejected).
-                    fp = case_result.get("false_positive") or {}
-                    why = "create_rejected"
-                    if fp.get("is_likely_fp"):
-                        why = "likely_false_positive: " + "; ".join(
-                            str(r) for r in (fp.get("reasons") or [])[:3]
-                        )
-                    case_result["finding_create_skipped"] = why[:300]
-                    if not case_result.get("detail"):
-                        case_result["detail"] = f"finding not opened: {why}"[:400]
-            # Phase 4 ledger: extract while evidence_pairs still present, then strip.
-            auth_ctx = None
-            sess = ctx.extra.get("_session_auth")
-            if sess is not None and hasattr(sess, "public"):
-                auth_ctx = sess.public()
-            elif isinstance(case_result.get("auth"), dict):
-                auth_ctx = case_result.get("auth")
-            coverage_ledger = merge_ledger(
-                coverage_ledger,
-                entries_from_case_result(
-                    case_result,
-                    engagement_id=eng.id,
-                    execution_id=ex.id,
-                    asset_id=asset.id if asset is not None else ex.asset_id,
-                    auth_context=auth_ctx,
-                    executed_at=utcnow(),
-                ),
-            )
-            # HttpPair objects are not JSON-serializable; strip before persist.
-            case_result.pop("evidence_pairs", None)
-            case_result.pop("finding_evidence_pairs", None)
-            results.append(case_result)
-            # Persist cases + ledger after each case so FAILED mid-run still retains rows.
-            mid: dict[str, Any] = {
+            _run_valid = _aggregate_validity(_case_validities, ctx)
+            sess_final = ctx.extra.pop("_session_auth", None)  # in-memory only; never persisted
+            ctx.extra.pop("_secondary_session_auth", None)
+            summary: dict[str, Any] = {
                 "cases": results,
                 "coverage_ledger": coverage_ledger,
                 "policy_decisions": _policy_public,
-                "run_validity": _aggregate_validity(_case_validities, ctx).to_json(),
+                "run_validity": _run_valid.to_json(),
+                "run_validity_mode": getattr(config, "RUN_VALIDITY_MODE", rv.MODE_ENFORCE),
+                "checklist_version": _checklist_version(),
             }
-            mid.update(queued_auth)
-            ex.result_json = json.dumps(mid, sort_keys=True)
-            s.flush()
+            if _plan is not None:
+                summary["plan"] = _plan
+            if api_inv is not None:
+                summary["api_coverage"] = _api_coverage(api_inv, ctx)
+            summary.update(queued_auth)
+            if sess_final is not None and hasattr(sess_final, "public"):
+                summary["auth"] = sess_final.public()
+                if ctx.extra.get("_auth_events"):
+                    summary["auth"]["events"] = list(ctx.extra["_auth_events"])[-20:]
+            ex.result_json = json.dumps(summary, sort_keys=True)
+            if hasattr(ex, "run_validity"):
+                ex.run_validity = _run_valid.state
+            if hasattr(ex, "checklist_version"):
+                ex.checklist_version = summary["checklist_version"]
+            exec_mgr.transition(ex, "COMPLETED")
+            audit.record(
+                s,
+                actor,
+                "automated_vapt.completed",
+                "automated_test_execution",
+                ex.id,
+                tenant_id=eng.tenant_id,
+                engagement_id=eng.id,
+                cases=len(results),
+            )
+            # Automatic WSTG/ASVS checklist status from this run (savepoint; never fails the run).
+            from attestra.auth_web import checklist_auto
 
-        _run_valid = _aggregate_validity(_case_validities, ctx)
-        sess_final = ctx.extra.pop("_session_auth", None)  # in-memory only; never persisted
-        ctx.extra.pop("_secondary_session_auth", None)
-        summary: dict[str, Any] = {
-            "cases": results,
-            "coverage_ledger": coverage_ledger,
-            "policy_decisions": _policy_public,
-            "run_validity": _run_valid.to_json(),
-            "run_validity_mode": getattr(config, "RUN_VALIDITY_MODE", rv.MODE_ENFORCE),
-            "checklist_version": _checklist_version(),
-        }
-        if _plan is not None:
-            summary["plan"] = _plan
-        if api_inv is not None:
-            summary["api_coverage"] = _api_coverage(api_inv, ctx)
-        summary.update(queued_auth)
-        if sess_final is not None and hasattr(sess_final, "public"):
-            summary["auth"] = sess_final.public()
-            if ctx.extra.get("_auth_events"):
-                summary["auth"]["events"] = list(ctx.extra["_auth_events"])[-20:]
-        ex.result_json = json.dumps(summary, sort_keys=True)
-        if hasattr(ex, "run_validity"):
-            ex.run_validity = _run_valid.state
-        if hasattr(ex, "checklist_version"):
-            ex.checklist_version = summary["checklist_version"]
-        exec_mgr.transition(ex, "COMPLETED")
-        audit.record(
-            s,
-            actor,
-            "automated_vapt.completed",
-            "automated_test_execution",
-            ex.id,
-            tenant_id=eng.tenant_id,
-            engagement_id=eng.id,
-            cases=len(results),
-        )
-        # Automatic WSTG/ASVS checklist status from this run (savepoint; never fails the run).
-        from attestra.auth_web import checklist_auto
-
-        checklist_auto.apply_automated_run_safely(s, ex)
-    except ServiceError as exc:
-        exec_mgr.transition(ex, "FAILED", error=str(exc))
-        audit.record(
-            s,
-            actor,
-            "automated_vapt.failed",
-            "automated_test_execution",
-            ex.id,
-            tenant_id=eng.tenant_id,
-            engagement_id=eng.id,
-            error=str(exc)[:500],
-        )
-    except Exception as exc:  # noqa: BLE001 — record unexpected failures on the row
-        exec_mgr.transition(ex, "FAILED", error=f"internal error: {exc}")
-        audit.record(
-            s,
-            actor,
-            "automated_vapt.failed",
-            "automated_test_execution",
-            ex.id,
-            tenant_id=eng.tenant_id,
-            engagement_id=eng.id,
-            error=type(exc).__name__,
-        )
-    finally:
-        _close_owned_httpx_client(ctx)
-    s.flush()
-    return ex
+            log.info("automated %s completed (%s cases)", ex.id, len(results))
+            checklist_auto.apply_automated_run_safely(s, ex)
+        except ServiceError as exc:
+            exec_mgr.transition(ex, "FAILED", error=str(exc))
+            audit.record(
+                s,
+                actor,
+                "automated_vapt.failed",
+                "automated_test_execution",
+                ex.id,
+                tenant_id=eng.tenant_id,
+                engagement_id=eng.id,
+                error=str(exc)[:500],
+            )
+        except Exception as exc:  # noqa: BLE001 — record unexpected failures on the row
+            exec_mgr.transition(ex, "FAILED", error=f"internal error: {exc}")
+            audit.record(
+                s,
+                actor,
+                "automated_vapt.failed",
+                "automated_test_execution",
+                ex.id,
+                tenant_id=eng.tenant_id,
+                engagement_id=eng.id,
+                error=type(exc).__name__,
+            )
+        finally:
+            _close_owned_httpx_client(ctx)
+        s.flush()
+        return ex
 
 
 def cancel_execution(s: Session, execution_id: int, *, actor: str, principal=None) -> AutomatedTestExecution:

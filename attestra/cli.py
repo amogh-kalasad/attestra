@@ -717,8 +717,12 @@ def serve_proxy_options() -> dict:
 def cmd_worker(args) -> None:
     """Claim and run scan jobs until interrupted (or run a Temporal worker, Phase 6.2)."""
     from attestra import config
+    from attestra import observability
     from attestra.orchestration import orchestrator
 
+    # Scanner stdout/stderr tees (zap-output style) use attestra.scanner INFO; without
+    # this they never reach ``docker compose logs -f worker``.
+    observability.configure_logging()
     config.validate_runtime_config()
     if orchestrator() == "temporal":
         import asyncio

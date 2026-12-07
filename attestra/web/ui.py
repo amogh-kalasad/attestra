@@ -62,9 +62,9 @@ templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 SCAN_TOOLS = ("zap", "nuclei", "testssl", "naabu", "webcheck", "trivy", "semgrep", "gitleaks", "checkov")
 # Auth-web credential profile methods shown in the target Authentication section.
 AUTH_PROFILE_METHODS = (
+    ("form", "Username + Password Form Login"),
     ("header", "Session Token / Header (OTP, SSO, 2FA)"),
     ("cookie", "Session Cookie"),
-    ("form", "Username + Password Form Login"),
     ("otp", "Email OTP (Test Inbox)"),
     ("none", "None (Anonymous)"),
 )
@@ -1649,6 +1649,8 @@ def ui_auth_coverage(request: Request, eid: int):
         return _render(request, "engagement_auth_coverage.html", {
             "e": eng, "eng": eng, "coverage": summary, "checklist": checklist, "routes": routes,
             "profiles": profile_rows, "auth_profile_action": f"/engagements/{eid}/auth-profiles",
+            "auth_methods": AUTH_PROFILE_METHODS,
+            "can_manage_auth": has_permission(principal.role, "auth_profile.manage"),
         })
 
 
@@ -1761,7 +1763,25 @@ def ui_create_auth_profile(
     if method == "none":
         secret_value = None
     elif method == "otp":
+        if not (secret or "").strip() and not (imap_app_password or "").strip():
+            return _back(
+                url,
+                error="Email OTP needs the account password and/or IMAP app password in the secret fields.",
+                anchor=_auth_anchor(aid if aid.isdigit() else ""),
+            )
+        if not (imap_app_password or "").strip():
+            return _back(
+                url,
+                error="IMAP app password is required for Email OTP (test inbox access).",
+                anchor=_auth_anchor(aid if aid.isdigit() else ""),
+            )
         secret_value = _json.dumps({"password": secret or "", "imap_app_password": imap_app_password or ""})
+    elif method == "sso_bootstrap":
+        return _back(
+            url,
+            error="SSO cannot be automated here. Log in with SSO in a browser, then create a Session Token / Header or Session Cookie profile.",
+            anchor=_auth_anchor(aid if aid.isdigit() else ""),
+        )
     else:
         secret_value = secret
         if not (secret_value or "").strip():

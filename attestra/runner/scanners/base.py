@@ -141,39 +141,53 @@ def run_process(
         argv = harden_docker_run(argv)
     # Output goes to temporary files, not pipes: a scanner that prints more than the pipe
     # buffer (about 4 KB on Windows) would otherwise block forever while we only poll.
-    out_fh = tempfile.TemporaryFile()
-    err_fh = tempfile.TemporaryFile()
-    kwargs: dict = {
-        "args": argv,
-        "stdin": subprocess.DEVNULL,
-        "stdout": out_fh,
-        "stderr": err_fh,
-        "cwd": str(cwd) if cwd else None,
-        "env": env,
-    }
-    if sys.platform != "win32":
-        kwargs["start_new_session"] = True
-    else:
-        # New process group (tree kill) and no console window for the hidden worker.
-        kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(
-            subprocess, "CREATE_NO_WINDOW", 0
+    # Separate write (child) and read (tee) handles so seeking the tee does not move the
+    # child's shared file offset (which would corrupt or stall live stdout).
+    out_path = err_path = None
+    out_write = err_write = out_read = err_read = None
+    stdout = stderr = b""
+    timed_out = cancelled = False
+    proc = None
+    try:
+        out_write = tempfile.NamedTemporaryFile(delete=False)
+        err_write = tempfile.NamedTemporaryFile(delete=False)
+        out_path, err_path = out_write.name, err_write.name
+        out_read = open(out_path, "rb")
+        err_read = open(err_path, "rb")
+        kwargs: dict = {
+            "args": argv,
+            "stdin": subprocess.DEVNULL,
+            "stdout": out_write,
+            "stderr": err_write,
+            "cwd": str(cwd) if cwd else None,
+            "env": env,
+        }
+        if sys.platform != "win32":
+            kwargs["start_new_session"] = True
+        else:
+            # New process group (tree kill) and no console window for the hidden worker.
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(
+                subprocess, "CREATE_NO_WINDOW", 0
+            )
+
+        ctx = current_scan_log_context()
+        redact = tuple(redact_values) if redact_values is not None else (ctx.redact_values if ctx else ())
+        tees = make_stream_tees(
+            out_read,
+            err_read,
+            redact_values=redact,
+            scan_run_id=ctx.scan_run_id if ctx else 0,
+            tool=ctx.tool if ctx else "",
+            out_dir=ctx.out_dir if ctx else None,
+            kind=ctx.kind if ctx else "scan",
         )
 
-    ctx = current_scan_log_context()
-    redact = tuple(redact_values) if redact_values is not None else (ctx.redact_values if ctx else ())
-    tees = make_stream_tees(
-        out_fh,
-        err_fh,
-        redact_values=redact,
-        scan_run_id=ctx.scan_run_id if ctx else 0,
-        tool=ctx.tool if ctx else "",
-        out_dir=ctx.out_dir if ctx else None,
-    )
-
-    try:
         proc = subprocess.Popen(**kwargs)
+        # Parent no longer needs the write ends; child keeps its dups.
+        out_write.close()
+        err_write.close()
+        out_write = err_write = None
         deadline = time.monotonic() + timeout
-        cancelled = timed_out = False
         while proc.poll() is None:
             for tee in tees:
                 tee.poll()
@@ -194,14 +208,24 @@ def run_process(
         for tee in tees:
             tee.poll()
             tee.flush()
-        out_fh.seek(0)
-        err_fh.seek(0)
-        stdout, stderr = out_fh.read(), err_fh.read()
+        out_read.seek(0)
+        err_read.seek(0)
+        stdout, stderr = out_read.read(), err_read.read()
     finally:
-        out_fh.close()
-        err_fh.close()
+        for fh in (out_write, err_write, out_read, err_read):
+            if fh is not None:
+                try:
+                    fh.close()
+                except OSError:
+                    pass
+        for path in (out_path, err_path):
+            if path:
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
     return ProcessResult(
-        returncode=proc.returncode if proc.returncode is not None else -1,
+        returncode=proc.returncode if proc is not None and proc.returncode is not None else -1,
         stdout=stdout or b"",
         stderr=stderr or b"",
         timed_out=timed_out,
