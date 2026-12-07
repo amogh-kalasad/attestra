@@ -32,10 +32,14 @@ class ProfileCreateIn(BaseModel):
     purpose: str = ""
     method: str = "form"
     login_url: str = ""
+    username: str | None = Field(default=None, description="Form-login account username; stored in config, not the secret")
+    username_field: str | None = Field(default=None, description="HTML form field name for username")
+    password_field: str | None = Field(default=None, description="HTML form field name for password")
     username_selector: str = ""
     password_selector: str = ""
     submit_selector: str = ""
     success_url_contains: str = ""
+    verify_url: str | None = Field(default=None, description="Logged-in page used for pre-scan session check")
     secret: str | None = Field(default=None, description="Accepted once; never echoed")
     secret_ref: str | None = None
     asset_id: int | None = None
@@ -57,7 +61,11 @@ class ProfileCreateIn(BaseModel):
     token_prefix: str | None = Field(default=None, description="Token value prefix (default 'Bearer ')")
 
 
-_LOGIN_TOKEN_FIELDS = (
+_LOGIN_CONFIG_FIELDS = (
+    "username",
+    "username_field",
+    "password_field",
+    "verify_url",
     "login_body_format",
     "json_username_field",
     "json_password_field",
@@ -69,13 +77,16 @@ _LOGIN_TOKEN_FIELDS = (
 
 def _config_with_login_token_fields(body: ProfileCreateIn) -> dict | None:
     cfg = dict(body.config or {}) if body.config is not None else None
-    for key in _LOGIN_TOKEN_FIELDS:
+    for key in _LOGIN_CONFIG_FIELDS:
         val = getattr(body, key, None)
         if val is None:
             continue
+        text = str(val).strip() if isinstance(val, str) else val
+        if text == "" or text is None:
+            continue
         if cfg is None:
             cfg = {}
-        cfg[key] = val
+        cfg[key] = text
     return cfg
 
 
@@ -97,8 +108,8 @@ def list_auth_profiles(eid: int, principal=Depends(_principal)):
 
 @api_router.post("/engagements/{eid}/auth-profiles", status_code=201)
 def create_auth_profile(eid: int, body: ProfileCreateIn, principal=Depends(_principal)):
-    if not has_permission(principal.role, "engagement.write"):
-        raise HTTPException(403, "permission denied: engagement.write")
+    if not has_permission(principal.role, "auth_profile.manage"):
+        raise HTTPException(403, "permission denied: auth_profile.manage")
     try:
         with db.session() as s:
             row = svc.create_profile(
@@ -126,6 +137,12 @@ def create_auth_profile(eid: int, body: ProfileCreateIn, principal=Depends(_prin
             return svc.profile_dict(row)
     except (LookupError, services.ServiceError) as e:
         raise _err(e) from e
+    except Exception as e:  # noqa: BLE001 - store failures become 400 instead of opaque 500
+        from attestra.credentials import SecretsError
+
+        if isinstance(e, SecretsError):
+            raise HTTPException(400, str(e) or "could not store secret") from e
+        raise
 
 
 
@@ -145,8 +162,8 @@ class RefreshConfigIn(BaseModel):
 
 @api_router.post("/engagements/{eid}/auth-profiles/{pid}/refresh-config")
 def update_auth_profile_refresh_config(eid: int, pid: int, body: RefreshConfigIn, principal=Depends(_principal)):
-    if not has_permission(principal.role, "engagement.write"):
-        raise HTTPException(403, "permission denied: engagement.write")
+    if not has_permission(principal.role, "auth_profile.manage"):
+        raise HTTPException(403, "permission denied: auth_profile.manage")
     dump = body.model_dump if hasattr(body, "model_dump") else body.dict
     updates = dump(exclude={"refresh_cookie_secret"}, exclude_unset=True)
     try:
@@ -167,8 +184,8 @@ def update_auth_profile_refresh_config(eid: int, pid: int, body: RefreshConfigIn
 
 @api_router.post("/engagements/{eid}/auth-profiles/{pid}/validate")
 def validate_auth_profile(eid: int, pid: int, principal=Depends(_principal)):
-    if not has_permission(principal.role, "engagement.write"):
-        raise HTTPException(403, "permission denied: engagement.write")
+    if not has_permission(principal.role, "auth_profile.manage"):
+        raise HTTPException(403, "permission denied: auth_profile.manage")
     try:
         with db.session() as s:
             row = svc.validate_profile(s, eid, pid, principal=principal, actor=principal.actor)
@@ -179,8 +196,8 @@ def validate_auth_profile(eid: int, pid: int, principal=Depends(_principal)):
 
 @api_router.post("/engagements/{eid}/auth-profiles/{pid}/rotate")
 def rotate_auth_profile(eid: int, pid: int, body: RotateIn, principal=Depends(_principal)):
-    if not has_permission(principal.role, "engagement.write"):
-        raise HTTPException(403, "permission denied: engagement.write")
+    if not has_permission(principal.role, "auth_profile.manage"):
+        raise HTTPException(403, "permission denied: auth_profile.manage")
     try:
         with db.session() as s:
             row = svc.rotate_secret(
@@ -198,8 +215,8 @@ def rotate_auth_profile(eid: int, pid: int, body: RotateIn, principal=Depends(_p
 
 @api_router.post("/engagements/{eid}/auth-profiles/{pid}/revoke")
 def revoke_auth_profile(eid: int, pid: int, principal=Depends(_principal)):
-    if not has_permission(principal.role, "engagement.write"):
-        raise HTTPException(403, "permission denied: engagement.write")
+    if not has_permission(principal.role, "auth_profile.manage"):
+        raise HTTPException(403, "permission denied: auth_profile.manage")
     try:
         with db.session() as s:
             row = svc.revoke_profile(s, eid, pid, principal=principal, actor=principal.actor)
@@ -210,8 +227,8 @@ def revoke_auth_profile(eid: int, pid: int, principal=Depends(_principal)):
 
 @api_router.delete("/engagements/{eid}/auth-profiles/{pid}", status_code=204)
 def delete_auth_profile(eid: int, pid: int, principal=Depends(_principal)):
-    if not has_permission(principal.role, "engagement.write"):
-        raise HTTPException(403, "permission denied: engagement.write")
+    if not has_permission(principal.role, "auth_profile.manage"):
+        raise HTTPException(403, "permission denied: auth_profile.manage")
     try:
         with db.session() as s:
             svc.delete_profile(s, eid, pid, principal=principal, actor=principal.actor)

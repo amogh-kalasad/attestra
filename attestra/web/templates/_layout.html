@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Attestra{% endblock %}</title>
 <link rel="stylesheet" href="/static/attestra.css?v=25">
-<script src="/static/attestra.js?v=29" defer></script>
+<script src="/static/attestra.js?v=30" defer></script>
 </head>
 <body class="{% if (not actor) or path.startswith('/login') or path.startswith('/invite') %}is-auth{% else %}is-app{% endif %}">
 {% set role = principal.role if principal else None %}

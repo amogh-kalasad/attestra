@@ -1606,8 +1606,14 @@ def queue_scan(
 
 
 def _auth_url(eid: int, aid: str | int = "") -> str:
-    base = f"/engagements/{eid}"
-    return f"{base}/targets/{aid}" if aid not in ("", None) else base
+    """Target Authentication card when asset_id is known; else auth-coverage profiles form."""
+    if aid not in ("", None):
+        return f"/engagements/{eid}/targets/{aid}"
+    return f"/engagements/{eid}/auth-coverage"
+
+
+def _auth_anchor(aid: str | int = "") -> str:
+    return "#authentication" if aid not in ("", None) else "#auth-profiles"
 
 
 @router.get("/engagements/{eid}/auth-coverage", response_class=HTMLResponse)
@@ -1659,6 +1665,9 @@ def ui_create_auth_profile(
     username: str = Form(""),
     username_field: str = Form(""),
     password_field: str = Form(""),
+    username_selector: str = Form(""),
+    password_selector: str = Form(""),
+    submit_selector: str = Form(""),
     success_url_contains: str = Form(""),
     verify_url: str = Form(""),
     logged_in_indicator: str = Form(""),
@@ -1704,7 +1713,7 @@ def ui_create_auth_profile(
     if redirect:
         return redirect
     if not has_permission(principal.role, "auth_profile.manage"):
-        return _back(url, error="Only a lead or admin can manage authentication profiles.", anchor="#authentication")
+        return _back(url, error="Only a lead or admin can manage authentication profiles.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
     method = (method or "").strip().lower()
     # Build non-secret config from the method-specific fields.
     cfg: dict = {}
@@ -1756,7 +1765,7 @@ def ui_create_auth_profile(
     else:
         secret_value = secret
         if not (secret_value or "").strip():
-            return _back(url, error="A secret (token, cookie, or password) is required for this method.", anchor="#authentication")
+            return _back(url, error="A secret (token, cookie, or password) is required for this method.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
     try:
         with data_access.session() as s:
             from attestra.auth_web import profiles as auth_profiles
@@ -1764,6 +1773,8 @@ def ui_create_auth_profile(
             auth_profiles.create_profile(
                 s, eid, label=label, role_name=role_name, purpose=purpose, method=method,
                 login_url=login_url, success_url_contains=success_url_contains,
+                username_selector=username_selector, password_selector=password_selector,
+                submit_selector=submit_selector,
                 secret_value=secret_value, config_json=cfg, extra_headers=extra_headers,
                 extra_cookies=extra_cookies or None,
                 refresh_cookie_secret=refresh_cookie_secret or None,
@@ -1772,8 +1783,14 @@ def ui_create_auth_profile(
             )
             data_access.commit(s)
     except (services.ServiceError, LookupError) as e:
-        return _back(url, error=str(e), anchor="#authentication")
-    return _back(url, msg=f"Authentication profile '{label.strip()}' saved. Validate it before scanning.", anchor="#authentication")
+        return _back(url, error=str(e), anchor=_auth_anchor(aid if aid.isdigit() else ""))
+    except Exception as e:  # noqa: BLE001 - map store/disk failures to a flash instead of ASGI 500
+        from attestra.credentials import SecretsError
+
+        if isinstance(e, SecretsError):
+            return _back(url, error=str(e) or "Could not store the secret. Check credential encryption settings.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
+        raise
+    return _back(url, msg=f"Authentication profile '{label.strip()}' saved. Validate it before scanning.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
 
 
 @router.post("/engagements/{eid}/auth-profiles/{pid}/rotate")
@@ -1789,7 +1806,7 @@ def ui_rotate_auth_profile(
     if redirect:
         return redirect
     if not has_permission(principal.role, "auth_profile.manage"):
-        return _back(url, error="Only a lead or admin can manage authentication profiles.", anchor="#authentication")
+        return _back(url, error="Only a lead or admin can manage authentication profiles.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
     try:
         with data_access.session() as s:
             from attestra.auth_web import profiles as auth_profiles
@@ -1800,12 +1817,18 @@ def ui_rotate_auth_profile(
             else:
                 value = secret
             if not (value or "").strip():
-                return _back(url, error="A new secret value is required to rotate.", anchor="#authentication")
+                return _back(url, error="A new secret value is required to rotate.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
             auth_profiles.rotate_secret(s, eid, pid, secret_value=value, principal=principal, actor=principal.actor)
             data_access.commit(s)
     except (services.ServiceError, LookupError) as e:
-        return _back(url, error=str(e), anchor="#authentication")
-    return _back(url, msg="Secret rotated. Re-validate the profile before scanning.", anchor="#authentication")
+        return _back(url, error=str(e), anchor=_auth_anchor(aid if aid.isdigit() else ""))
+    except Exception as e:  # noqa: BLE001 - map store/disk failures to a flash instead of ASGI 500
+        from attestra.credentials import SecretsError
+
+        if isinstance(e, SecretsError):
+            return _back(url, error=str(e) or "Could not rotate the secret. Check credential encryption settings.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
+        raise
+    return _back(url, msg="Secret rotated. Re-validate the profile before scanning.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
 
 
 @router.post("/engagements/{eid}/auth-profiles/{pid}/refresh-config")
@@ -1829,7 +1852,7 @@ def ui_update_auth_profile_refresh_config(
     if redirect:
         return redirect
     if not has_permission(principal.role, "auth_profile.manage"):
-        return _back(url, error="Only a lead or admin can manage authentication profiles.", anchor="#authentication")
+        return _back(url, error="Only a lead or admin can manage authentication profiles.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
     updates = {
         "refresh_url": refresh_url,
         "refresh_method": refresh_method,
@@ -1851,8 +1874,8 @@ def ui_update_auth_profile_refresh_config(
             )
             data_access.commit(s)
     except (services.ServiceError, LookupError) as e:
-        return _back(url, error=str(e), anchor="#authentication")
-    return _back(url, msg="Token refresh settings saved. Re-validate the profile before scanning.", anchor="#authentication")
+        return _back(url, error=str(e), anchor=_auth_anchor(aid if aid.isdigit() else ""))
+    return _back(url, msg="Token refresh settings saved. Re-validate the profile before scanning.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
 
 
 @router.post("/engagements/{eid}/auth-profiles/{pid}/extra-headers")
@@ -1866,7 +1889,7 @@ def ui_update_auth_profile_extra_headers(
     if redirect:
         return redirect
     if not has_permission(principal.role, "auth_profile.manage"):
-        return _back(url, error="Only a lead or admin can manage authentication profiles.", anchor="#authentication")
+        return _back(url, error="Only a lead or admin can manage authentication profiles.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
     try:
         with data_access.session() as s:
             from attestra.auth_web import profiles as auth_profiles
@@ -1876,8 +1899,8 @@ def ui_update_auth_profile_extra_headers(
             )
             data_access.commit(s)
     except (services.ServiceError, LookupError) as e:
-        return _back(url, error=str(e), anchor="#authentication")
-    return _back(url, msg="Extra headers saved. They apply to the next authenticated scan.", anchor="#authentication")
+        return _back(url, error=str(e), anchor=_auth_anchor(aid if aid.isdigit() else ""))
+    return _back(url, msg="Extra headers saved. They apply to the next authenticated scan.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
 
 
 @router.post("/engagements/{eid}/auth-profiles/{pid}/extra-cookies")
@@ -1892,10 +1915,10 @@ def ui_update_auth_profile_extra_cookies(
     if redirect:
         return redirect
     if not has_permission(principal.role, "auth_profile.manage"):
-        return _back(url, error="Only a lead or admin can manage authentication profiles.", anchor="#authentication")
+        return _back(url, error="Only a lead or admin can manage authentication profiles.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
     clearing = clear.strip() == "1"
     if not clearing and not extra_cookies.strip():
-        return _back(url, error="Paste the cookies to save (name=value; name2=value2), or use Clear.", anchor="#authentication")
+        return _back(url, error="Paste the cookies to save (name=value; name2=value2), or use Clear.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
     try:
         with data_access.session() as s:
             from attestra.auth_web import profiles as auth_profiles
@@ -1906,9 +1929,9 @@ def ui_update_auth_profile_extra_cookies(
             )
             data_access.commit(s)
     except (services.ServiceError, LookupError) as e:
-        return _back(url, error=str(e), anchor="#authentication")
+        return _back(url, error=str(e), anchor=_auth_anchor(aid if aid.isdigit() else ""))
     msg = "Extra cookies cleared." if clearing else "Extra cookies saved (encrypted). They apply to the next authenticated scan."
-    return _back(url, msg=msg, anchor="#authentication")
+    return _back(url, msg=msg, anchor=_auth_anchor(aid if aid.isdigit() else ""))
 
 
 @router.post("/engagements/{eid}/auth-profiles/{pid}/revoke")
@@ -1919,7 +1942,7 @@ def ui_revoke_auth_profile(request: Request, eid: int, pid: int, asset_id: str =
     if redirect:
         return redirect
     if not has_permission(principal.role, "auth_profile.manage"):
-        return _back(url, error="Only a lead or admin can manage authentication profiles.", anchor="#authentication")
+        return _back(url, error="Only a lead or admin can manage authentication profiles.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
     try:
         with data_access.session() as s:
             from attestra.auth_web import profiles as auth_profiles
@@ -1927,8 +1950,8 @@ def ui_revoke_auth_profile(request: Request, eid: int, pid: int, asset_id: str =
             auth_profiles.revoke_profile(s, eid, pid, principal=principal, actor=principal.actor)
             data_access.commit(s)
     except (services.ServiceError, LookupError) as e:
-        return _back(url, error=str(e), anchor="#authentication")
-    return _back(url, msg="Authentication profile revoked.", anchor="#authentication")
+        return _back(url, error=str(e), anchor=_auth_anchor(aid if aid.isdigit() else ""))
+    return _back(url, msg="Authentication profile revoked.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
 
 
 @router.post("/engagements/{eid}/auth-profiles/{pid}/delete")
@@ -1939,7 +1962,7 @@ def ui_delete_auth_profile(request: Request, eid: int, pid: int, asset_id: str =
     if redirect:
         return redirect
     if not has_permission(principal.role, "auth_profile.manage"):
-        return _back(url, error="Only a lead or admin can manage authentication profiles.", anchor="#authentication")
+        return _back(url, error="Only a lead or admin can manage authentication profiles.", anchor=_auth_anchor(aid if aid.isdigit() else ""))
     try:
         with data_access.session() as s:
             from attestra.auth_web import profiles as auth_profiles
@@ -1947,8 +1970,8 @@ def ui_delete_auth_profile(request: Request, eid: int, pid: int, asset_id: str =
             auth_profiles.delete_profile(s, eid, pid, principal=principal, actor=principal.actor)
             data_access.commit(s)
     except (services.ServiceError, LookupError) as e:
-        return _back(url, error=str(e), anchor="#authentication")
-    return _back(url, msg="Authentication profile deleted (secret destroyed).", anchor="#authentication")
+        return _back(url, error=str(e), anchor=_auth_anchor(aid if aid.isdigit() else ""))
+    return _back(url, msg="Authentication profile deleted (secret destroyed).", anchor=_auth_anchor(aid if aid.isdigit() else ""))
 
 
 @router.get("/engagements/{eid}/scans/{sid}", response_class=HTMLResponse)

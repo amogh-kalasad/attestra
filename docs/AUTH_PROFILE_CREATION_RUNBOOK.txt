@@ -1,0 +1,415 @@
+================================================================================
+ATTESTRA — AUTHENTICATION PROFILE CREATION RUNBOOK
+Plain-text guide for filling every auth method on the Target page
+================================================================================
+
+Audience: lead / admin (permission: auth_profile.manage)
+Where: Engagement → Target → Authentication card → "Add authentication profile"
+Also: Engagement → Test coverage → Authenticated security testing — test roles
+
+Feature flag: ATTESTRA_AUTH_WEB_ENABLED=1
+Secrets need: ATTESTRA_CREDENTIAL_FERNET_KEY (real key preferred)
+Hard-refresh the browser after API rebuild (static JS cache-bust).
+
+RULES THAT APPLY TO EVERY METHOD
+--------------------------------------------------------------------------------
+1. Use disposable TEST accounts authorized in the signed rules of engagement.
+   Never paste production passwords or customer personal accounts.
+2. Secrets (password, token, cookie value, IMAP app password) are stored
+   encrypted once. They are NEVER shown again in the UI, exports, or audit.
+3. The field labeled "Password *" on the create form is the SECRET box for
+   every method except "None". For token/cookie methods, paste the token or
+   cookie value there. For form/OTP, paste the account password there.
+4. "Username Field Name" / "Password Field Name" are HTML form field NAMES on
+   the target site (e.g. email, password). They are NOT the credentials.
+5. Verify URL should be a page that only works when logged in. Pre-scan login
+   check hits this URL; if the session is dead, the scan fails with a clear
+   message instead of scanning as anonymous.
+6. After Save, validate / re-validate before queuing ZAP or Nuclei with the
+   profile. Short-lived JWTs need rotate + re-queue within the token window.
+7. Extra Headers are NOT encrypted. Put tokens in Password / Extra Cookies /
+   Refresh Cookie Value — never in Extra Headers.
+8. Extra Cookies ARE encrypted. Format: name=value; name2=value2 (or one per
+   line). Max 10. Saving again replaces the whole set.
+
+
+HOW TO OPEN THE FORM
+--------------------------------------------------------------------------------
+1. Sign in as lead or admin.
+2. Open the engagement → open the target (URL / site).
+3. Scroll to the Authentication card (#authentication).
+4. Expand "Add authentication profile".
+5. Fill the sections that match your Auth Method (see below).
+6. Click "Save Authentication Profile".
+7. Confirm the in-card green flash and the new row in the table.
+   If you see a red flash, read it (empty secret, permission, Fernet key,
+   disk permissions, etc.) and fix that — do not assume it saved.
+
+
+================================================================================
+COMMON FIELDS (fill these for every method unless noted)
+================================================================================
+
+Profile Label *     Short name you will recognize in Queue a Scan.
+                    Example: "Portal Admin (Staging)"
+
+Test Role           Free-text role label for reports / dual-role tests.
+                    Example: admin, user, readonly
+
+Auth Method *       Pick ONE of the five UI methods (sections below).
+
+Login URL           Browser login page or API login endpoint.
+                    Example: https://app.example.com/login
+                    Required in practice for Form and Email OTP.
+                    Optional for Header/Cookie if you already have a session.
+
+Verify URL          Logged-in page used for the pre-scan session check.
+                    Example: https://app.example.com/account
+                    Prefer an API that returns 401 when the session dies.
+                    Strongly recommended for Header / Cookie / Form / OTP.
+
+Logged-In Indicator Optional text expected on a successful logged-in page.
+                    Example: Sign out
+
+
+================================================================================
+METHOD 1 — Username + Password Form Login  (method = form)
+================================================================================
+
+Use when: Classic HTML form or JSON login that Attestra can POST for you
+          (username + password → session cookie and/or JWT).
+
+FILL
+----
+Auth Method:          Username + Password Form Login
+
+Login URL:            Full login POST/GET URL
+                      Example: https://app.example.com/login
+
+Verify URL:           Logged-in page
+                      Example: https://app.example.com/dashboard
+
+Username:             Test account login (email or username)
+                      Example: vapt-admin@example.com
+
+Password *:           The real account password (goes into the secret store)
+
+Username Field Name:  HTML name= of the username input (blank → "username")
+                      Common: username | email | user | login
+
+Password Field Name:  HTML name= of the password input (blank → "password")
+                      Common: password | pass | pwd
+
+Success URL Contains: Substring of the URL after a successful login
+                      Example: /dashboard
+
+LEAVE EMPTY unless you need them
+--------------------------------
+Session Token / Cookie section (Header Name, Cookie Name) — not used for form
+Email OTP section — not used
+Token Refresh — only if the app also uses mid-scan refresh after form login
+
+TOKEN APPS / SPA JSON LOGIN (still method = form)
+-------------------------------------------------
+If login returns JSON with a JWT instead of (or in addition to) a cookie:
+
+Login Body Format:       JSON
+JSON Username Field:     JSON key for username (default often "email")
+JSON Password Field:     JSON key for password (default "password")
+Token Path in Response:  Dotted path to the token, or blank for auto-detect
+                         Auto-detect looks for: token, access_token,
+                         accessToken, jwt, id_token, authentication.token,
+                         data.token
+Token Header Name:       Usually Authorization
+Token Prefix:            Blank = "Bearer ". Type "none" for raw token only.
+
+WORKED EXAMPLE (classic cookie form)
+------------------------------------
+Profile Label:        Juice Shop User
+Test Role:            user
+Auth Method:          Username + Password Form Login
+Login URL:            https://juice.example.com/#/login
+Verify URL:           https://juice.example.com/rest/user/whoami
+Username:             tester@example.com
+Password:             TestPassw0rd!
+Username Field Name:  email
+Password Field Name:  password
+Login Body Format:    JSON
+Token Path:           authentication.token
+Token Header Name:    Authorization
+Token Prefix:         Bearer 
+
+
+================================================================================
+METHOD 2 — Session Token / Header  (method = header)
+================================================================================
+
+Use when: You already have a bearer/API token (OTP done in browser, SSO done,
+          MFA done, or API key). Attestra injects the header on scans.
+          Preferred path for SSO / 2FA / OTP apps after you complete login
+          yourself and paste the resulting access token.
+
+FILL
+----
+Auth Method:          Session Token / Header (OTP, SSO, 2FA)
+
+Login URL:            Optional (document where you logged in)
+
+Verify URL:           REQUIRED in practice — authenticated API or page
+                      Example: https://api.example.com/api/me
+
+Header Name:          Usually Authorization (blank → Authorization)
+
+Password *:           Full header VALUE, including "Bearer " if the site needs it
+                      Example: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+Extra Headers:        Non-secret companion headers the API requires
+                      One "Name: value" per line, max 10
+                      Example:
+                        x-portal-host: my.example.com
+                        x-client-id: 666a9d199a3a5fb0525f5513
+                        x-device-id: 34f27a77-d850-45e9-9f8a-592906ab4e84
+                        X-VAPT-Test: 1
+                      NEVER put the bearer token here.
+
+Extra Cookies:        Optional encrypted cookies (e.g. refreshToken=...)
+                      Format: name=value; name2=value2
+
+LEAVE EMPTY
+-----------
+Username / Username Field Name / Password Field Name — not used for header
+Email OTP section — not used (you already completed OTP in the browser)
+Form JSON token fields — not used
+
+TOKEN REFRESH (recommended when access JWT is short-lived)
+----------------------------------------------------------
+Refresh URL:               https://api.example.com/api/auth/refresh-token
+Refresh Method:            POST
+Refresh Content Type:      json
+Refresh Body:              {}   (or whatever the API expects)
+Access Token JSON Path:    accessToken   (or the path in the JSON reply)
+Apply Access Token As:     bearer
+                           or header:Authorization
+                           or cookie:accessToken
+Refresh Cookie Names:      refreshToken
+Refresh Cookie Value:      paste the current refresh cookie value (encrypted)
+Refresh Headers:           Origin / Referer / User-Agent / x-portal-host etc.
+                           (non-secret only)
+
+WORKED EXAMPLE (HarmonyPM-style API)
+------------------------------------
+Profile Label:        Portal Selva Bearer
+Test Role:            admin
+Auth Method:          Session Token / Header
+Verify URL:           https://prodapi.example.com/api/projects/get-projects-overview
+Header Name:          Authorization
+Password *:           Bearer <access-jwt>
+Extra Headers:
+  x-portal-host: my.example.com
+  x-client-id: <app-tenant-id>
+  x-device-id: <device-uuid>
+  X-VAPT-Test: 1
+Extra Cookies:        refreshToken=<refresh-value>
+Refresh URL:          https://prodapi.example.com/api/auth/refresh-token
+Refresh Method:       POST
+Apply Access Token As: bearer
+Refresh Cookie Names: refreshToken
+Refresh Cookie Value: <same refresh value>
+
+
+================================================================================
+METHOD 3 — Session Cookie  (method = cookie)
+================================================================================
+
+Use when: Auth is a session cookie (or set of cookies) after browser login.
+          You paste the cookie value(s); Attestra sends them on scans.
+
+FILL
+----
+Auth Method:          Session Cookie
+
+Login URL:            Optional
+
+Verify URL:           Logged-in page that fails without the cookie
+
+Cookie Name:          Primary session cookie name
+                      Example: session | sid | connect.sid | JSESSIONID
+                      If Password contains a full "name=value; ..." string,
+                      Cookie Name can still name the primary one for scanners.
+
+Password *:           Either:
+                      (a) the raw cookie VALUE for Cookie Name, OR
+                      (b) a full "name=value; name2=value2" string
+
+Extra Cookies:        Additional encrypted cookies (refresh, csrf, etc.)
+                      Same format: name=value; name2=value2
+
+Extra Headers:        Optional non-secret headers (Origin, Referer, x-*)
+
+LEAVE EMPTY
+-----------
+Username / form field names — not used
+Email OTP section — not used
+Header Name — not used for cookie method (unless you also need extras)
+
+TOKEN REFRESH
+-------------
+Same optional block as Method 2 if the site renews the session mid-scan.
+
+WORKED EXAMPLE
+--------------
+Profile Label:        App Session Cookie
+Test Role:            user
+Auth Method:          Session Cookie
+Verify URL:           https://app.example.com/account
+Cookie Name:          session
+Password *:           a1b2c3d4e5f6...
+Extra Cookies:        refreshToken=xyz; csrf=abc
+
+
+================================================================================
+METHOD 4 — Email OTP (Test Inbox)  (method = otp)
+================================================================================
+
+Use when: Login posts username, emails a one-time code, you submit the code,
+          and Attestra can poll a TEST IMAP inbox for that code.
+          JavaScript-only SPA OTP UIs may still need Method 2 (paste token)
+          after you finish login in a browser.
+
+FILL
+----
+Auth Method:          Email OTP (Test Inbox)
+
+Login URL:            URL that starts the login / requests the OTP email
+Verify URL:           Logged-in page after OTP success
+
+Username:             The identity that receives the OTP (often email)
+Password *:           Account password if the flow needs one before OTP
+                      (stored with the IMAP app password in one secret blob)
+
+OTP Request URL:      Endpoint that triggers sending the email code
+OTP Field Name:       HTML/JSON field name for the code (e.g. code, otp)
+OTP Submit URL:       Endpoint that accepts the code
+
+IMAP Host:            imap.example.com
+IMAP Port:            993 (typical TLS)
+IMAP User:            test-inbox@example.com
+IMAP Mailbox:         INBOX
+IMAP App Password:    App-specific password for the test mailbox
+                      (separate field; encrypted with the account password)
+
+Sender Filter:        e.g. no-reply@example.com
+Subject Filter:       e.g. Your code
+OTP Regex:            e.g. \b(\d{4,8})\b
+
+LEAVE EMPTY
+-----------
+Header Name / Cookie Name unless the post-OTP session needs extras
+Token Refresh — only if the resulting session uses refresh tokens
+
+NOTES
+-----
+- Use a dedicated test inbox, never a personal mailbox.
+- If IMAP or the SPA flow fails, complete login in a browser and create a
+  Session Token / Header or Session Cookie profile instead.
+
+
+================================================================================
+METHOD 5 — None (Anonymous)  (method = none)
+================================================================================
+
+Use when: You need a named "anonymous" profile for comparison scans or
+          dual-role tests (authenticated vs anonymous). No secret.
+
+FILL
+----
+Auth Method:          None (Anonymous)
+Profile Label:        e.g. Anonymous baseline
+Test Role:            anonymous (optional)
+
+LEAVE EMPTY / DO NOT FILL
+-------------------------
+Password / Secret — must stay empty (method none rejects a secret)
+Username, OTP, Header, Cookie, Refresh — not used
+
+Verify URL is optional; there is no login check for this method.
+
+
+================================================================================
+SSO / MFA / BROWSER-ONLY LOGINS (no separate SSO method in the UI)
+================================================================================
+
+There is no "SSO bootstrap" option on the create form dropdown.
+For Okta / Azure AD / Google / MFA / WebAuthn:
+
+1. Log in yourself in a normal browser until you have a working session.
+2. From DevTools → Network, copy the Authorization bearer token and/or
+   session cookies (and any required client/device headers).
+3. Create Method 2 (Session Token / Header) and/or Method 3 (Session Cookie).
+4. Set Verify URL to an API that returns 401 when the SSO session expires.
+5. Add Token Refresh if the IdP/app issues short-lived access tokens.
+
+Do not ask Attestra to bypass MFA or SSO.
+
+
+================================================================================
+AFTER SAVE — CHECKLIST
+================================================================================
+[ ] In-card flash says the profile was saved (or fix the error flash).
+[ ] New row appears with method, label, and secret_ref truncated.
+[ ] Rotate / Extra Headers / Extra Cookies / Refresh available under the row.
+[ ] Queue a Scan (ZAP or Nuclei) → select this profile → run.
+[ ] If scan fails login check: rotate secret, confirm Verify URL and Extra
+    Headers, re-queue while the token is still fresh.
+[ ] For dual-role automated VAPT cases, create a SECOND profile (different
+    role) and set it as secondary — primary and secondary must differ.
+
+
+================================================================================
+QUICK FIELD MATRIX
+================================================================================
+
+Field                        form   header   cookie   otp   none
+--------------------------- ------ -------- -------- ----- -----
+Profile Label *                Y       Y        Y      Y     Y
+Test Role                      o       o        o      o     o
+Login URL                      Y       o        o      Y     -
+Verify URL                     Y       Y        Y      Y     o
+Logged-In Indicator            o       o        o      o     -
+Username                       Y       -        -      Y     -
+Password * (secret)            Y       Y        Y      Y     -
+Username Field Name            o       -        -      -     -
+Password Field Name            o       -        -      -     -
+Success URL Contains           o       -        -      -     -
+Login Body Format / JSON       o       -        -      -     -
+Token path / header / prefix   o       -        -      -     -
+Header Name                    -       Y        -      -     -
+Cookie Name                    -       -        Y      -     -
+Extra Headers                  o       o        o      o     -
+Extra Cookies                  o       o        o      o     -
+OTP + IMAP fields              -       -        -      Y     -
+Token Refresh block            o       o        o      o     -
+
+Y = fill   o = optional   - = leave empty
+
+
+================================================================================
+COMMON FAILURES (SAVE LOADS BUT NOTHING STICKS)
+================================================================================
+- Empty Password/secret for form/header/cookie/otp → fill Password *.
+- Signed in as tester → only lead/admin can manage profiles.
+- ATTESTRA_AUTH_WEB_ENABLED off → Authentication card missing.
+- Missing ATTESTRA_CREDENTIAL_FERNET_KEY → flash about credential encryption.
+- Host data path not writable by container uid 10001 → store failure flash.
+- Confused Password Field Name with the real password → put password in
+  Password *, put "password" (the HTML name) in Password Field Name.
+
+
+================================================================================
+RELATED DOCS
+================================================================================
+docs/AUTH_WEB_TESTING.md          Local mock / offline auth-web testing
+docs/tutorials/Attestra-Target-Authentication-Guide.pdf
+lat.md interfaces: Auth-web credential profiles
+
+End of runbook.

@@ -2386,6 +2386,20 @@
     });
   }
 
+  /* Auth profile create: Password/secret is required except for method=none. */
+  function initAuthProfileForm(main) {
+    var method = document.getElementById("ap_method");
+    var secret = document.getElementById("ap_secret");
+    if (!method || !secret || !main.contains(method)) return;
+    function syncSecretRequired() {
+      var needs = (method.value || "").toLowerCase() !== "none";
+      if (needs) secret.setAttribute("required", "");
+      else secret.removeAttribute("required");
+    }
+    method.addEventListener("change", syncSecretRequired);
+    syncSecretRequired();
+  }
+
   ready(function () {
     var main = document.getElementById("main");
     if (!main) return;
@@ -2393,6 +2407,7 @@
     var isMine = isFind || main.classList.contains("pg-asset") || main.classList.contains("pg-sub");
     if (!isMine) return;
     initBusy(main);
+    initAuthProfileForm(main);
     if (isFind) initFinding(main);
   });
 

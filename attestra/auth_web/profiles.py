@@ -43,7 +43,8 @@ def _check_read(principal) -> None:
 
 def _check_write(principal) -> None:
     role = getattr(principal, "role", None) if principal is not None else None
-    if not has_permission(role or "", "engagement.write"):
+    # Lead/admin only (matches UI auth_profile.manage); testers may read but not mutate.
+    if not has_permission(role or "", "auth_profile.manage"):
         raise services.ServiceError("not allowed to manage auth credential profiles")
 
 
@@ -250,7 +251,10 @@ def create_profile(
             raise services.ServiceError("secret_value must be a non-empty string when provided")
         if method == "none":
             raise services.ServiceError("method=none does not accept a secret")
-        stored_ref = credentials.put_secret(eng.tenant_id, eng.id, label, value)
+        try:
+            stored_ref = credentials.put_secret(eng.tenant_id, eng.id, label, value)
+        except credentials.SecretsError as exc:
+            raise services.ServiceError(str(exc) or "could not store secret") from exc
     elif secret_ref is not None and str(secret_ref).strip():
         stored_ref = str(secret_ref).strip()
         from attestra.credentials.store import parse_secret_ref
@@ -274,9 +278,12 @@ def create_profile(
 
     xc_ref = ""
     if cookie_pairs:
-        xc_ref = credentials.put_secret(
-            eng.tenant_id, eng.id, f"{label} (extra cookies)", _cookie_secret_text(cookie_pairs)
-        )
+        try:
+            xc_ref = credentials.put_secret(
+                eng.tenant_id, eng.id, f"{label} (extra cookies)", _cookie_secret_text(cookie_pairs)
+            )
+        except credentials.SecretsError as exc:
+            raise services.ServiceError(str(exc) or "could not store extra cookies") from exc
 
     who = _actor_name(actor, principal)
     now = utcnow()
@@ -609,10 +616,13 @@ def rotate_secret(
         raise services.ServiceError("secret_value is required")
 
     who = _actor_name(actor, principal)
-    if (row.secret_ref or "").strip():
-        credentials.rotate_secret(row.secret_ref, value)
-    else:
-        row.secret_ref = credentials.put_secret(row.tenant_id, row.engagement_id, row.label, value)
+    try:
+        if (row.secret_ref or "").strip():
+            credentials.rotate_secret(row.secret_ref, value)
+        else:
+            row.secret_ref = credentials.put_secret(row.tenant_id, row.engagement_id, row.label, value)
+    except credentials.SecretsError as exc:
+        raise services.ServiceError(str(exc) or "could not rotate secret") from exc
 
     row.status = "pending"
     row.last_validation_note = "Secret rotated; re-validate before use."

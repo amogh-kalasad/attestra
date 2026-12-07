@@ -180,6 +180,9 @@
 {% if auth_web_enabled %}
 <div class="card" id="authentication">
   <h2>Authentication</h2>
+  {# In-card flash: save redirects use #authentication, which scrolls past the layout flash. #}
+  {% if error %}<div class="flash err" role="alert">{{ error }}</div>{% endif %}
+  {% if msg %}<div class="flash ok" role="status">{{ msg }}</div>{% endif %}
   <p class="meta">
     Set up logged-in scanning for this engagement. ZAP and Nuclei reuse the chosen profile's session so authenticated pages are tested.
     Pick a profile in the Queue a Scan form. Secrets are encrypted at rest, masked here, and never written to exports, logs, or audit detail.
@@ -383,10 +386,16 @@
       </div>
 
       <h3>Form Login</h3>
+      <p class="hint">For <strong>Username + Password Form Login</strong>, fill Username and Password here. Field Name inputs are the HTML form field names on the target site (defaults work for most apps), not the credentials themselves.</p>
       <div class="fields">
-        <div><label for="ap_username">Username</label><input type="text" id="ap_username" name="username" autocomplete="off"></div>
-        <div><label for="ap_username_field">Username Field Name</label><input type="text" id="ap_username_field" name="username_field" placeholder="username" autocomplete="off"></div>
-        <div><label for="ap_password_field">Password Field Name</label><input type="text" id="ap_password_field" name="password_field" placeholder="password" autocomplete="off"></div>
+        <div><label for="ap_username">Username</label><input type="text" id="ap_username" name="username" autocomplete="off" placeholder="test-user@example.com"></div>
+        <div>
+          <label for="ap_secret">Password *</label>
+          <input type="password" id="ap_secret" name="secret" required autocomplete="off" spellcheck="false">
+          <div class="hint">Account password (or token/cookie for other methods). Stored encrypted; never shown again.</div>
+        </div>
+        <div><label for="ap_username_field">Username Field Name</label><input type="text" id="ap_username_field" name="username_field" placeholder="username" autocomplete="off"><div class="hint">HTML input name on the login form (e.g. username or email).</div></div>
+        <div><label for="ap_password_field">Password Field Name</label><input type="text" id="ap_password_field" name="password_field" placeholder="password" autocomplete="off"><div class="hint">HTML input name only — put the real password in Password above.</div></div>
         <div><label for="ap_success">Success URL Contains</label><input type="text" id="ap_success" name="success_url_contains" placeholder="/dashboard" autocomplete="off"></div>
       </div>
       <p class="hint">Token apps (single-page apps that return a JWT instead of setting a cookie, e.g. Juice Shop): choose JSON, and the token in the login reply is sent as a header on every request. If the login sets a cookie, the cookie is used as before.</p>
@@ -464,14 +473,7 @@
         </div>
       </div>
 
-      <h3>Secret</h3>
-      <div class="fields">
-        <div>
-          <label for="ap_secret">Secret (Token, Cookie, or Password)</label>
-          <input type="password" id="ap_secret" name="secret" autocomplete="off" spellcheck="false">
-          <div class="hint">Stored encrypted; required for every method except None. For Email OTP this is the account password.</div>
-        </div>
-      </div>
+      <p class="hint" id="ap_secret_methods_hint">For Session Token / Cookie / Email OTP, the Password field above holds the token, cookie value, or account password. Method <strong>None</strong> does not need a secret.</p>
       <div class="form-actions"><button type="submit">Save Authentication Profile</button></div>
     </form>
   </details>

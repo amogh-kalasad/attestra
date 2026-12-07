@@ -1,4 +1,4 @@
-{# Auth test-role guidance and secret-safe profile form (include from engagement / new engagement). #}
+{# Auth test-role guidance and secret-safe profile form (include from engagement / auth-coverage). #}
 <div class="card auth-profiles-card" id="auth-profiles">
   <h2>Authenticated security testing — test roles</h2>
   <p class="meta">
@@ -14,6 +14,9 @@
     Secrets are stored as references only and are never shown again in the UI.
   </div>
 
+  {% if error %}<div class="flash err" role="alert">{{ error }}</div>{% endif %}
+  {% if msg %}<div class="flash ok" role="status">{{ msg }}</div>{% endif %}
+
   <form method="post" action="{{ auth_profile_action }}" autocomplete="off" class="form-follow">
     <div class="fields">
       <div>
@@ -28,9 +31,10 @@
       <div>
         <label for="ap_method">Auth method *</label>
         <select id="ap_method" name="method" required>
-          <option value="form">Form login</option>
-          <option value="header">Header token</option>
-          <option value="cookie">Cookie / session</option>
+          <option value="form">Username + Password Form Login</option>
+          <option value="header">Session Token / Header</option>
+          <option value="cookie">Session Cookie</option>
+          <option value="otp">Email OTP (Test Inbox)</option>
           <option value="sso_bootstrap">SSO bootstrap</option>
           <option value="none">None (anonymous)</option>
         </select>
@@ -40,30 +44,36 @@
         <input type="url" id="ap_login_url" name="login_url" placeholder="https://app.example.com/login" autocomplete="off">
       </div>
       <div>
+        <label for="ap_verify_url">Verify URL (Logged-In Page)</label>
+        <input type="url" id="ap_verify_url" name="verify_url" placeholder="https://app.example.com/account" autocomplete="off">
+      </div>
+      <div>
         <label for="ap_purpose">Purpose</label>
         <input type="text" id="ap_purpose" name="purpose" placeholder="Authenticated crawl + IDOR checks" autocomplete="off">
       </div>
       <div>
-        <label for="ap_username_selector">Username selector</label>
-        <input type="text" id="ap_username_selector" name="username_selector" placeholder="#username" autocomplete="off">
+        <label for="ap_username">Username</label>
+        <input type="text" id="ap_username" name="username" placeholder="test-user@example.com" autocomplete="off">
+        <div class="hint">Account username for form login (stored in profile config).</div>
       </div>
       <div>
-        <label for="ap_password_selector">Password field selector</label>
-        <input type="text" id="ap_password_selector" name="password_selector" placeholder="#password" autocomplete="off">
-        <div class="hint">CSS selector only — not the password value.</div>
+        <label for="ap_secret">Password / Secret *</label>
+        <input type="password" id="ap_secret" name="secret" required autocomplete="off" spellcheck="false" aria-describedby="ap_secret_hint">
+        <div class="hint" id="ap_secret_hint">Account password, token, or cookie value. Not the HTML field name. Required except for method None.</div>
       </div>
       <div>
-        <label for="ap_submit_selector">Submit selector</label>
-        <input type="text" id="ap_submit_selector" name="submit_selector" placeholder="button[type=submit]" autocomplete="off">
+        <label for="ap_username_field">Username Field Name</label>
+        <input type="text" id="ap_username_field" name="username_field" placeholder="username" autocomplete="off">
+        <div class="hint">HTML input name on the login form (e.g. username or email).</div>
+      </div>
+      <div>
+        <label for="ap_password_field">Password Field Name</label>
+        <input type="text" id="ap_password_field" name="password_field" placeholder="password" autocomplete="off">
+        <div class="hint">HTML input name only — put the real password in Password / Secret above.</div>
       </div>
       <div>
         <label for="ap_success">Success URL contains</label>
         <input type="text" id="ap_success" name="success_url_contains" placeholder="/dashboard" autocomplete="off">
-      </div>
-      <div>
-        <label for="ap_secret">Secret (password or token) *</label>
-        <input type="password" id="ap_secret" name="secret" required autocomplete="off" spellcheck="false" aria-describedby="ap_secret_hint">
-        <div class="hint" id="ap_secret_hint">Sent only to the credential store; never saved in engagement metadata.</div>
       </div>
     </div>
     <div class="form-actions">
