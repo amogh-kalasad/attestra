@@ -1322,6 +1322,10 @@ Static asset serving for the web UI: the allow-listed stylesheet, script and fon
 
 Path traversal such as `/static/../ui.py` and unknown font names return 404, because [[attestra/web/ui.py#_STATIC_FILES]] is the only source.
 
+### Welcome hero JPG is served for email
+
+`/static/email/welcome-hero.jpg` returns 200 as `image/jpeg` from the allow-list (welcome email hero), and unknown email static names return 404.
+
 ### Carbon Mono page layers are merged
 
 `attestra.css` and `attestra.js` contain the "Page layer W-A…W-E" and "Page scripts W-A…W-E" sections, and the former `carbon-pages-{a..e}` files return 404.

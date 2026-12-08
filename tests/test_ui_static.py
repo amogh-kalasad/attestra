@@ -25,6 +25,16 @@ def test_static_route_only_serves_allow_listed_files():
     assert c.get("/static/fonts/nope.woff2").status_code == 404
 
 
+def test_welcome_hero_jpg_is_served_for_email():
+    # @lat: [[tests#test_ui_static.py#Welcome hero JPG is served for email]]
+    c = TestClient(app)
+    r = c.get("/static/email/welcome-hero.jpg")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/jpeg"
+    assert len(r.content) > 10_000
+    assert c.get("/static/email/nope.jpg").status_code == 404
+
+
 def test_carbon_mono_page_layers_are_merged_into_the_shared_assets():
     # Phase 7: the per-worker carbon-pages-{a..e} layers were folded into attestra.css / attestra.js.
     c = TestClient(app)

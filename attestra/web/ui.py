@@ -422,6 +422,7 @@ _STATIC_TYPES = {
     ".js": "application/javascript; charset=utf-8",
     ".woff2": "font/woff2",
     ".pdf": "application/pdf",
+    ".jpg": "image/jpeg",
 }
 _STATIC_FILES = {
     "attestra.css": _STATIC_DIR / "attestra.css",
@@ -435,6 +436,8 @@ _STATIC_FILES = {
     "fonts/Manrope-VF.woff2": _STATIC_DIR / "fonts" / "Manrope-VF.woff2",
     "fonts/JetBrainsMono-VF.woff2": _STATIC_DIR / "fonts" / "JetBrainsMono-VF.woff2",
     "samples/anthive-signed-authorization.pdf": _STATIC_DIR / "samples" / "anthive-signed-authorization.pdf",
+    # Welcome email hero (portal UI screenshot); served same-origin for Gmail img src
+    "email/welcome-hero.jpg": _STATIC_DIR / "email" / "welcome-hero.jpg",
 }
 # APP-004: only advertise the demo authorization PDF when it is actually shipped.
 templates.env.globals["sample_authorization_available"] = lambda: _STATIC_FILES[
@@ -452,7 +455,7 @@ templates.env.globals["current_year"] = _current_year
 
 @router.get("/static/{name:path}", include_in_schema=False)
 def static_asset(name: str):
-    """Serve the UI stylesheet, fonts, and allow-listed sample downloads (same origin for the CSP)."""
+    """Serve allow-listed UI stylesheet, fonts, sample downloads, and email hero (same origin for CSP)."""
     path = _STATIC_FILES.get(name)
     if path is None or not path.is_file():
         raise HTTPException(status_code=404)
