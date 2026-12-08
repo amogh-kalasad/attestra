@@ -176,6 +176,9 @@ def test_emergency_switch_and_origin_check(monkeypatch):
     monkeypatch.setenv("ATTESTRA_CSRF_ORIGIN_CHECK", "1")
     assert c.post("/json", json={}, headers={**ok, "Origin": "https://evil.example"}).status_code == 403
     assert c.post("/json", json={}, headers={**ok, "Origin": "http://testserver"}).status_code == 200
+    # Opaque Origin: null must not trip the Origin check (token still required).
+    assert c.post("/json", json={}, headers={**ok, "Origin": "null"}).status_code == 200
+    assert c.post("/json", json={}, headers={"Origin": "null"}).status_code == 403
 
 
 def test_cookie_flags_on_anonymous_cookie():

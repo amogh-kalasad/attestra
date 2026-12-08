@@ -102,9 +102,12 @@ def _expected_token(request: Request) -> str | None:
 
 
 def _origin_ok(request: Request) -> bool:
-    origin = request.headers.get("origin")
-    if not origin:
-        return True  # same-origin navigations may omit it; the token is still required
+    origin = (request.headers.get("origin") or "").strip()
+    # Missing Origin, or the opaque literal "null" (Chrome can send this on a
+    # same-origin navigational form POST; Sec-Fetch-Site may still be same-origin).
+    # The synchronizer token remains required either way.
+    if not origin or origin.lower() == "null":
+        return True
     allowed = {request.headers.get("host", "").lower()}
     xfh = request.headers.get("x-forwarded-host", "")
     allowed.update(h.strip().lower() for h in xfh.split(",") if h.strip())
