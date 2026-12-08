@@ -102,6 +102,7 @@ class UserRepository(BaseRepository):
         display_name: str = "",
         tenant_id: int | None = None,
         active: bool = True,
+        email: str = "",
         doc_id: int | None = None,
     ) -> dict[str, Any]:
         if tenant_id is not None:
@@ -117,6 +118,7 @@ class UserRepository(BaseRepository):
                 "role": role,
                 "active": bool(active),
                 "tenant_id": tenant_id,
+                "email": (email or "").strip().lower(),
                 "created_at": utcnow(),
                 "last_login_at": None,
             },

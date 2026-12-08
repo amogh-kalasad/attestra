@@ -71,6 +71,7 @@ def test_register_customer_success_and_login_role(mongo_test_db, enable_signup, 
     assert int(user["tenant_id"]) == int(tenant["id"])
     assert tenant["name"] == "Self Service Org One"
     assert tenant["contact_email"] == "self.customer1@example.com"
+    assert user.get("email") == "self.customer1@example.com"
     assert tenant.get("plan") == "standard"
     assert out["emailed"] is True
     assert captured_mail and "Welcome to Attestra" in captured_mail[0]["Subject"]

@@ -106,7 +106,7 @@ def register_customer(
     if db[C.TENANTS].find_one({"name": org_name}):
         raise UserAdminError("organization name is already registered")
 
-    # Soft duplicate email guard across tenant contacts (email is not a User column).
+    # Soft duplicate email guard across tenant contacts (also stored on the new user).
     if db[C.TENANTS].find_one({"contact_email": email}):
         raise UserAdminError("an organization with this email is already registered")
 
@@ -141,6 +141,7 @@ def register_customer(
             display_name=display,
             tenant_id=int(tenant["id"]),
             active=True,
+            email=email,
         )
     except DuplicateKeyError as exc:
         # Roll back the empty tenant if user create races.

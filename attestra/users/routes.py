@@ -30,7 +30,8 @@ def _principal(request: Request):
 
 
 def _link(request: Request, purpose: str, raw: str) -> str:
-    base = str(request.base_url).rstrip("/")
+    # Prefer configured public origin (OWASP: do not trust Host alone for reset URLs).
+    base = mailer.public_base_url() or str(request.base_url).rstrip("/")
     return f"{base}/{'reset' if purpose == 'reset' else 'invite'}/{raw}"
 
 
@@ -68,17 +69,45 @@ def _call(name: str, *args, **kwargs):
 
 
 def _issue(request: Request, name: str, *args, **kwargs) -> dict:
+    from attestra.persistence.mongo import collections as C
+
     with _uow() as uow:
         inv, raw = _svc(name)(uow, *args, **kwargs)
         inv = data_access.as_obj(inv)
+        username = ""
+        display_name = ""
+        organization_name = ""
+        user_id = getattr(inv, "user_id", None)
+        if user_id is not None:
+            user = uow[C.USERS].find_one({"_id": int(user_id)}, {"username": 1, "display_name": 1, "tenant_id": 1})
+            if user:
+                username = user.get("username") or ""
+                display_name = user.get("display_name") or ""
+                tid = user.get("tenant_id")
+                if tid is not None:
+                    tenant = uow[C.TENANTS].find_one({"_id": int(tid)}, {"name": 1})
+                    organization_name = (tenant or {}).get("name") or ""
+        elif getattr(inv, "tenant_id", None) is not None:
+            tenant = uow[C.TENANTS].find_one({"_id": int(inv.tenant_id)}, {"name": 1})
+            organization_name = (tenant or {}).get("name") or ""
         out = {"id": inv.id, "purpose": inv.purpose, "email": inv.email, "role": inv.role,
                "tenant_id": inv.tenant_id, "engagement_id": inv.engagement_id,
-               "expires_at": us._aware(inv.expires_at).isoformat()}
+               "expires_at": us._aware(inv.expires_at).isoformat(),
+               "username": username, "has_email": bool((inv.email or "").strip())}
     link = _link(request, out["purpose"], raw)
-    out.update(token=raw, link=link, emailed=False)
+    ttl = us.RESET_TTL_HOURS if out["purpose"] == "reset" else us.INVITE_TTL_HOURS
+    out.update(token=raw, link=link, emailed=False, smtp=mailer.smtp_configured())
     if out["email"] and mailer.smtp_configured():
         try:
-            out["emailed"] = mailer.send_link(out["email"], link, purpose=out["purpose"])
+            out["emailed"] = mailer.send_link(
+                out["email"],
+                link,
+                purpose=out["purpose"],
+                username=username,
+                display_name=display_name,
+                organization_name=organization_name,
+                ttl_hours=ttl,
+            )
         except Exception:  # email is best-effort; the link is still shown
             out["emailed"] = False
     return out

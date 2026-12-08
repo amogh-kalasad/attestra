@@ -19,10 +19,14 @@ Rules:
 ## Invites and resets
 - An invite has an email, a role, and an optional tenant. For `client_viewer`/`auditor` an engagement can be chosen,
   which sets the tenant. `client_viewer` invites need a tenant.
+- Accepting an invite (or self-service registration) stores that address on `users.email`. Admin password reset
+  emails that address (with a best-effort backfill from the accepted invite when `users.email` was empty).
 - Each link carries a random single-use token. Only its SHA-256 hash is stored (`user_invites`).
   Invites expire after 72 hours (`ATTESTRA_INVITE_TTL_HOURS`), resets after 24 hours (`ATTESTRA_RESET_TTL_HOURS`).
-- The link is shown once to copy. Email is sent only when `ATTESTRA_SMTP_HOST` is set
-  (also `ATTESTRA_SMTP_PORT`, `_USER`, `_PASSWORD`, `_FROM`, `_STARTTLS`). It is off by default.
+- The link is shown once to copy. Branded HTML invite/reset mail is sent when `ATTESTRA_SMTP_HOST` is set
+  (also `ATTESTRA_SMTP_PORT`, `_USER`, `_PASSWORD`, `_FROM`, `_STARTTLS`) and an address is known.
+  It is off by default. Link origins prefer `ATTESTRA_PUBLIC_URL` over the request Host header.
+  If SMTP is on but the user has no email on file, the admin still gets the copyable link.
 - Accepting (`/invite/<token>`) sets a username and password; resetting (`/reset/<token>`) sets a new password.
   Passwords need at least 12 characters, at least 4 distinct characters, and must not equal the username.
   They are hashed with scrypt like all local passwords.

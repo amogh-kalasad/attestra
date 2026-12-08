@@ -1242,6 +1242,7 @@ Test modules for features added on top of the core flow. Each line says what the
 - `tests/test_proof_replay.py`: HTTP request and response proof is redacted and hashed, and replay stays in scope and refuses changed proof.
 - `tests/test_trust_center.py`: the trust center is off by default, publishes only by hand, accepts only signed reports, and gates items behind an NDA.
 - `tests/test_user_management.py`: invites, roles, expiry, one-time tokens, password rules, last admin guard, disabled login and password reset.
+- `tests/test_auth_link_mailer.py`: branded invite/reset HTML via [[attestra/users/mailer.py#send_link]] (CTA, expiry, portal navy tokens, empty-to skip).
 - `tests/test_webhooks.py`: outbound webhooks block private addresses, are signed, retry with backoff, and follow workflow rules.
 - `tests/test_phase5_webhooks.py`: fake-sender delivery marks delivered with verifiable signatures; non-2xx retries then fails; bad/inactive endpoints fail cleanly; verify rejects bad or expired signatures.
 - `tests/test_phase2_bugs.py`: known alert emails skip revoked/used invites; iso_soa uses framework display name; PDF times use `ATTESTRA_DISPLAY_TZ`; workflow rule DELETE/POST deactivate sets `active=False`.

@@ -23,7 +23,9 @@ from attestra.persistence.mongo.repositories.core import (
 from attestra.persistence.mongo.serialization import ensure_utc, utcnow, with_id
 from attestra.persistence.mongo.tenant import TenantAccessDenied, require_tenant_access, tenant_filter
 
-USER_MUTABLE_FIELDS = frozenset({"password_hash", "role", "active", "display_name", "last_login_at", "tenant_id"})
+USER_MUTABLE_FIELDS = frozenset({
+    "password_hash", "role", "active", "display_name", "last_login_at", "tenant_id", "email",
+})
 
 
 class UserAdminRepository(UserRepository):

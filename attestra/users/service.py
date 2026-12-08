@@ -217,6 +217,7 @@ def create_reset(s: Session, principal, user_id: int) -> tuple[UserInvite, str]:
                                                   UserInvite.used_at.is_(None), UserInvite.revoked_at.is_(None))):
         old.revoked_at = now
     raw = secrets.token_urlsafe(32)
+    # SQL User has no email column; Mongo path ([[mongo_service.create_reset]]) stores users.email.
     inv = UserInvite(
         purpose="reset", email="", role=user.role, tenant_id=user.tenant_id, user_id=user.id,
         token_hash=hash_token(raw), created_by=principal.actor, expires_at=now + timedelta(hours=RESET_TTL_HOURS),

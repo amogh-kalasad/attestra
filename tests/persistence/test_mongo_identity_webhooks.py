@@ -180,6 +180,7 @@ def test_invite_accept_single_use_and_membership(world):
         ms.create_invite(db, world["lead"], email="x@example.com", role="tester", tenant_id=world["b"])
     user = ms.accept_invite(db, raw, username="newbie", password="Another-Good-Pass1")
     assert user["tenant_id"] == world["a"]
+    assert user.get("email") == "new@example.com"
     assert db.tenant_memberships.count_documents({"user_id": user["id"], "tenant_id": world["a"]}) == 1
     with pytest.raises(UserAdminError, match="already been used"):
         ms.accept_invite(db, raw, username="newbie2", password="Another-Good-Pass1")
@@ -210,7 +211,9 @@ def test_reset_role_active_and_last_admin(world):
 
     db, admin = world["db"], world["admin"]
     tb = world["tb"]
+    db.users.update_one({"_id": tb["id"]}, {"$set": {"email": "tester-b@example.com"}})
     inv, raw = ms.create_reset(db, admin, tb["id"])
+    assert inv.get("email") == "tester-b@example.com"
     ms.complete_reset(db, raw, password="Reset-Password-77")
     assert ms.authenticate_password(db, "tester-b", "Reset-Password-77") is not None
     with pytest.raises(UserAdminError):

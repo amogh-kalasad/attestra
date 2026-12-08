@@ -5,7 +5,10 @@
 <div class="card ulink-card">
   <h1>{% if inv.purpose == "reset" %}Password reset link{% else %}Invite link{% endif %}</h1>
   <p class="meta">Single use. Expires {{ inv.expires_at|dt }}. It is shown only once, so copy it now.
-  {% if inv.emailed %}An email was also sent to {{ inv.email }}.{% endif %}</p>
+  {% if inv.emailed %}An email was also sent to {{ inv.email }}.
+  {% elif inv.smtp and not inv.has_email %}No email on file for this user; copy the link and share it yourself.
+  {% elif inv.smtp and inv.has_email and not inv.emailed %}Email could not be sent; copy the link and share it yourself.
+  {% elif not inv.smtp %}Email is off; copy the link and share it yourself.{% endif %}</p>
   <label for="link">Link</label>
   <div class="row ulink-row"><input id="link" class="mono" readonly value="{{ inv.link }}">
     <button type="button" id="copy">Copy link</button><span id="copied" class="meta" role="status"></span></div>

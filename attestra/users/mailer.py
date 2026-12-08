@@ -148,17 +148,225 @@ def send_email(
     return True
 
 
-def send_link(to: str, link: str, *, purpose: str = "invite") -> bool:
-    """Send the invite/reset link if SMTP is configured. Returns True when sent."""
+def _auth_link_html(
+    *,
+    header_title: str,
+    header_subtitle: str,
+    who: str,
+    lead: str,
+    body: str,
+    detail_rows: list[tuple[str, str]],
+    cta_label: str,
+    link: str,
+    expiry_line: str,
+    security_notice: str,
+    current_year: int | None = None,
+) -> str:
+    """Compact portal-light auth email (invite / reset) sharing welcome tokens."""
+    who_e = _escape(who)
+    lead_e = _escape(lead)
+    body_e = _escape(body)
+    link_e = _escape(link)
+    cta_e = _escape(cta_label)
+    header_e = _escape(header_title)
+    sub_e = _escape(header_subtitle)
+    expiry_e = _escape(expiry_line)
+    notice_e = _escape(security_notice)
+    year = int(current_year or datetime.date.today().year)
+    preheader = _escape(f"{header_title}. {expiry_line}")
+    rows = [(label, value) for label, value in detail_rows if value]
+    detail_html = ""
+    for i, (label, value) in enumerate(rows):
+        margin = "0" if i == len(rows) - 1 else "0 0 8px"
+        mono = (
+            "font-family:Consolas,'Courier New',monospace;"
+            if label.lower() in ("username", "link")
+            else ""
+        )
+        detail_html += (
+            f'<p style="margin:{margin};font-size:13px;color:{_QUIET};">'
+            f'<strong style="color:{_TITLE};">{_escape(label)}:</strong> '
+            f'<span style="{mono}color:{_TITLE};">{_escape(value)}</span></p>'
+        )
+    details_block = ""
+    if detail_html:
+        details_block = f"""
+              <p style="margin:0 0 12px;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:{_TITLE};">Account</p>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;margin:0 0 16px;background:{_SOFT};border:1px solid {_RULE};border-radius:8px;">
+                <tr>
+                  <td style="padding:12px 14px;">
+                    {detail_html}
+                  </td>
+                </tr>
+              </table>"""
+
+    return f"""<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<title>{header_e}</title>
+<!--[if mso]>
+<style type="text/css">
+  table, td {{ font-family: Arial, Helvetica, sans-serif !important; }}
+</style>
+<![endif]-->
+<style type="text/css">
+  @media only screen and (max-width:620px) {{
+    .em-card {{ width:100% !important; }}
+    .em-pad {{ padding-left:12px !important; padding-right:12px !important; }}
+  }}
+</style>
+</head>
+<body style="margin:0;padding:0;width:100%;background:{_BG};font-family:Arial,Helvetica,sans-serif;color:{_TITLE};">
+  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">{preheader}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;background:{_BG};margin:0;padding:0;">
+    <tr>
+      <td align="center" style="padding:0;margin:0;">
+        <!--[if mso]>
+        <table role="presentation" width="720" cellspacing="0" cellpadding="0" border="0"><tr><td>
+        <![endif]-->
+        <table role="presentation" class="em-card" width="100%" cellspacing="0" cellpadding="0" border="0"
+               style="width:100%;max-width:720px;background:{_CARD};border:1px solid {_RULE};overflow:hidden;">
+          <tr>
+            <td class="em-pad" style="background:{_NAVY};padding:24px 16px 22px;">
+              <p style="margin:0;font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#C9D6E4;font-family:Arial,Helvetica,sans-serif;">Security testing &amp; attestation platform</p>
+              <p style="margin:10px 0 0;font-size:13px;letter-spacing:0.14em;text-transform:uppercase;color:#FFFFFF;font-family:Arial,Helvetica,sans-serif;font-weight:700;">{header_e}</p>
+              <p style="margin:12px 0 0;font-size:22px;font-weight:700;color:#FFFFFF;font-family:Arial,Helvetica,sans-serif;line-height:1.25;">{sub_e}</p>
+            </td>
+          </tr>
+          <tr>
+            <td class="em-pad" style="padding:22px 16px 8px;font-family:Arial,Helvetica,sans-serif;">
+              <p style="margin:0 0 10px;font-size:16px;color:{_TITLE};">Hello {who_e},</p>
+              <p style="margin:0 0 12px;font-size:16px;font-weight:700;color:{_TITLE};line-height:1.35;">{lead_e}</p>
+              <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:{_QUIET};">{body_e}</p>
+              {details_block}
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;margin:0 0 14px;">
+                <tr>
+                  <td align="center" bgcolor="{_NAVY}" style="background:{_NAVY};border-radius:8px;">
+                    <!--[if mso]>
+                    <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="{link_e}" style="height:50px;v-text-anchor:middle;width:680px;" arcsize="12%" stroke="f" fillcolor="{_NAVY}">
+                      <w:anchorlock/>
+                      <center style="color:#ffffff;font-family:Arial,sans-serif;font-size:15px;font-weight:bold;">{cta_e}</center>
+                    </v:roundrect>
+                    <![endif]-->
+                    <!--[if !mso]><!-- -->
+                    <a href="{link_e}" style="display:block;width:100%;box-sizing:border-box;padding:15px 12px;font-size:15px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#FFFFFF;text-decoration:none;text-align:center;border-radius:8px;font-family:Arial,Helvetica,sans-serif;line-height:1.2;">
+                      {cta_e}
+                    </a>
+                    <!--<![endif]-->
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:{_QUIET};">If the button does not work, copy and paste this link:</p>
+              <p style="margin:0 0 16px;font-size:12px;line-height:1.5;word-break:break-all;">
+                <a href="{link_e}" style="color:{_NAVY};text-decoration:underline;">{link_e}</a>
+              </p>
+              <p style="margin:0 0 8px;font-size:13px;line-height:1.5;color:{_TITLE};font-weight:600;">{expiry_e}</p>
+            </td>
+          </tr>
+          <tr>
+            <td class="em-pad" style="padding:16px;border-top:1px solid {_RULE};background:{_TILE};font-family:Arial,Helvetica,sans-serif;">
+              <p style="margin:0;font-size:15px;font-weight:700;color:{_TITLE};">Attestra</p>
+              <p style="margin:4px 0 0;font-size:13px;font-style:italic;color:{_QUIET};">From findings to signed attestation.</p>
+              <p style="margin:8px 0 0;font-size:12px;color:{_QUIET};">Security testing &amp; attestation platform</p>
+              <p style="margin:4px 0 0;font-size:12px;color:{_QUIET};">A product by <strong style="color:{_TITLE};">AntHive Tech</strong></p>
+              <p style="margin:12px 0 0;font-size:12px;color:{_QUIET};">&copy; {year} AntHive Tech. All rights reserved.</p>
+              <p style="margin:14px 0 0;font-size:12px;line-height:1.5;color:{_QUIET};">
+                <strong style="color:{_TITLE};">Security notice:</strong> {notice_e}
+              </p>
+            </td>
+          </tr>
+        </table>
+        <!--[if mso]></td></tr></table><![endif]-->
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+"""
+
+
+def send_link(
+    to: str,
+    link: str,
+    *,
+    purpose: str = "invite",
+    username: str = "",
+    display_name: str = "",
+    organization_name: str = "",
+    ttl_hours: int | None = None,
+) -> bool:
+    """Send the invite/reset link if SMTP is configured. Returns True when sent.
+
+    HTML uses the same portal light shell as welcome (navy header, one CTA, security footer).
+    """
     if not to:
         return False
+    base = public_base_url()
+    _warn_weak_public_url(base, context=f"{purpose} email")
+    who = (display_name or username or "there").strip() or "there"
+    hours = int(ttl_hours) if ttl_hours is not None else (24 if purpose == "reset" else 72)
+    expiry_line = f"This link expires in {hours} hour{'s' if hours != 1 else ''} and can be used only once."
+    details: list[tuple[str, str]] = []
+    if organization_name:
+        details.append(("Organization", organization_name))
+    if username:
+        details.append(("Username", username))
     if purpose == "reset":
         subject = "Reset your Attestra password"
-        text = f"Use this one-time link to set a new password:\n\n{link}\n"
+        lead = "Reset your Attestra password"
+        body = (
+            "An administrator requested a password reset for your Attestra account. "
+            "Use the button below to choose a new password."
+        )
+        cta = "Reset password"
+        notice = (
+            "If you did not expect this email, you can ignore it - your password will not change. "
+            "Contact your administrator if you have questions."
+        )
+        text = (
+            f"Reset your Attestra password\n\n"
+            f"Hello {who},\n\n"
+            f"{body}\n\n"
+            f"{expiry_line}\n\n"
+            f"{link}\n\n"
+            f"Security notice: {notice}\n"
+        )
     else:
         subject = "You are invited to Attestra"
-        text = f"Use this one-time link to create your account:\n\n{link}\n"
-    return send_email(to, subject, text)
+        lead = "You are invited to Attestra"
+        body = (
+            "An administrator invited you to Attestra. "
+            "Use the button below to create your account and set a password."
+        )
+        cta = "Accept invite"
+        notice = (
+            "If you were not expecting this invitation, you can ignore this email. "
+            "Contact your administrator if you have questions."
+        )
+        text = (
+            f"You are invited to Attestra\n\n"
+            f"Hello {who},\n\n"
+            f"{body}\n\n"
+            f"{expiry_line}\n\n"
+            f"{link}\n\n"
+            f"Security notice: {notice}\n"
+        )
+    html = _auth_link_html(
+        header_title="Attestra",
+        header_subtitle=lead,
+        who=who,
+        lead=lead,
+        body=body,
+        detail_rows=details,
+        cta_label=cta,
+        link=link,
+        expiry_line=expiry_line,
+        security_notice=notice,
+    )
+    return send_email(to, subject, text, html=html)
 
 
 def _escape(value: str) -> str:

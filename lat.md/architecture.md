@@ -210,7 +210,7 @@ Prometheus metrics at `/metrics`, optional OpenTelemetry tracing for FastAPI and
 
 Packages added after the core flow. Each one calls the shared services and records audit events.
 
-- [[attestra/users/service.py]]: admin invites, roles, password reset, and the `user set-password` CLI.
+- [[attestra/users/mongo_service.py]] (prod path) and [[attestra/users/service.py]]: admin invites, roles, password reset (emails `users.email` via branded [[attestra/users/mailer.py#send_link]]), and the `user set-password` CLI.
 - [[attestra/library/service.py]]: findings library and tenant report templates; [[attestra/library/service.py#seed_defaults]] and [[attestra/library/service.py#import_template_entries]] (JSON/CSV via [[attestra/library/import_convert.py#convert_library_template]]) cover onboarding.
 - [[attestra/proof/replay.py]]: redacted HTTP proof and in-scope replay for retests.
 - [[attestra/trust/service.py]]: opt-in trust center for signed reports.

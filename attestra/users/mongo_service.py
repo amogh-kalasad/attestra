@@ -82,6 +82,7 @@ def list_users(db, principal, tenant_id: int | None = None) -> list[dict]:
             "id": u["id"], "username": u["username"], "display_name": u.get("display_name", ""), "role": u["role"],
             "status": "active" if u.get("active") else "disabled", "tenant_id": tid,
             "tenant": names.get(int(tid), "") if tid else "",
+            "email": (u.get("email") or "").strip().lower(),
             "source": "sso" if u.get("password_hash") == "oidc" else "local",
             "last_login_at": _iso(u.get("last_login_at")), "created_at": _iso(u.get("created_at")),
         })
@@ -158,6 +159,22 @@ def create_invite(db, principal, *, email: str, role: str, tenant_id: int | None
     return inv, raw
 
 
+def _resolve_user_email(db, user: dict) -> str:
+    """Prefer ``users.email``; else backfill from the user's accepted invite email."""
+    email = (user.get("email") or "").strip().lower()
+    if email and _EMAIL.match(email):
+        return email
+    inv = db[C.USER_INVITES].find_one(
+        {"user_id": int(user["id"]), "purpose": "invite", "email": {"$nin": ["", None]}},
+        sort=[("_id", -1)],
+    )
+    if inv:
+        email = (inv.get("email") or "").strip().lower()
+        if email and _EMAIL.match(email):
+            return email
+    return ""
+
+
 def create_reset(db, principal, user_id: int) -> tuple[dict, str]:
     _require_admin(principal)
     user = _get_user(db, principal, user_id)
@@ -165,10 +182,14 @@ def create_reset(db, principal, user_id: int) -> tuple[dict, str]:
         raise UserAdminError("SSO users reset their password in the identity provider")
     if not user.get("active"):
         raise UserAdminError("enable the user before resetting the password")
+    email = _resolve_user_email(db, user)
+    if email and not (user.get("email") or "").strip():
+        # Persist invite backfill so later resets and list_users see the address.
+        UserAdminRepository(db, tenant_ids=SYSTEM_SCOPE).update_fields(user["id"], email=email)
     invites = InviteRepository(db, tenant_ids=allowed_tenants(db, principal))
     invites.revoke_open_for_user(user["id"], purpose="reset")
     raw = secrets.token_urlsafe(32)
-    inv = invites.create(purpose="reset", email="", role=user["role"], tenant_id=user.get("tenant_id"),
+    inv = invites.create(purpose="reset", email=email, role=user["role"], tenant_id=user.get("tenant_id"),
                          user_id=user["id"], token_hash=hash_token(raw), created_by=principal.actor,
                          expires_at=utcnow() + timedelta(hours=RESET_TTL_HOURS))
     _audit(db, principal.actor, "user.password_reset_issued", "user", user["id"], invite_id=inv["id"])
@@ -223,7 +244,8 @@ def accept_invite(db, raw: str, *, username: str, password: str, display_name: s
     try:
         user = users.create(username, password_hash=hash_password(password), role=inv["role"],
                             display_name=(display_name or "").strip()[:200] or username,
-                            tenant_id=inv.get("tenant_id"), active=True)
+                            tenant_id=inv.get("tenant_id"), active=True,
+                            email=(inv.get("email") or "").strip().lower())
     except DuplicateKeyError:
         db[C.USER_INVITES].update_one({"_id": inv["id"]}, {"$set": {"used_at": None}})
         raise UserAdminError("username is taken") from None
