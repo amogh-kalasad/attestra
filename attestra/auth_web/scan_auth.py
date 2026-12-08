@@ -497,8 +497,109 @@ def token_header(cfg: dict[str, Any], token: str) -> dict[str, str]:
     return {name: value}
 
 
+HttpGet = Callable[[str], "otp_mod.HttpReply"]
+
+
+def _callable_accepts(fn: Callable[..., Any], name: str) -> bool:
+    """True when ``fn`` takes keyword ``name`` (or **kwargs). Unknown signatures -> False."""
+    try:
+        import inspect
+
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(p.name == name or p.kind == p.VAR_KEYWORD for p in params)
+
+
+def _login_form_hidden_fields(html: str, password_field: str = "") -> dict[str, str] | None:
+    """Hidden ``<input>`` name/value pairs of the login form; ``None`` when no form is found.
+
+    Picks the ``<form>`` holding the password input (``type=password`` or the configured
+    password field name), else the first form that has a hidden input.
+    """
+    from html.parser import HTMLParser
+
+    class _Parser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=True)
+            self.forms: list[dict[str, Any]] = []
+            self._cur: dict[str, Any] | None = None
+
+        def _close_form(self) -> None:
+            if self._cur is not None:
+                self.forms.append(self._cur)
+                self._cur = None
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            tag = tag.lower()
+            if tag == "form":
+                self._close_form()  # a new <form> implicitly closes an unclosed one
+                self._cur = {"password": False, "hidden": {}}
+                return
+            if tag != "input" or self._cur is None:
+                return
+            ad = {k.lower(): (v if v is not None else "") for k, v in attrs}
+            name = ad.get("name") or ""
+            itype = (ad.get("type") or "text").strip().lower()
+            if itype == "password" or (password_field and name == password_field):
+                self._cur["password"] = True
+            if itype == "hidden" and name and name not in self._cur["hidden"]:
+                self._cur["hidden"][name] = ad.get("value") or ""
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag.lower() == "form":
+                self._close_form()
+
+    parser = _Parser()
+    try:
+        parser.feed(html or "")
+        parser.close()
+        parser._close_form()
+    except Exception:  # noqa: BLE001 - malformed markup: behave as "no form"
+        return None
+    chosen = next((f for f in parser.forms if f["password"]), None)
+    if chosen is None:
+        chosen = next((f for f in parser.forms if f["hidden"]), None)
+    if chosen is None:
+        return None
+    return dict(chosen["hidden"])
+
+
+def _login_form_preflight(
+    cfg: dict[str, Any], login_url: str, http_get: HttpGet | None, password_field: str
+) -> tuple[dict[str, str], dict[str, str], str]:
+    """GET the login page; return ``(hidden_fields, cookies, referer)``.
+
+    The page is ``login_page_url`` from the profile config when set, else ``login_url``.
+    Returns empty values (caller keeps the old bare POST) when there is no GET transport,
+    the GET fails / is out of scope / returns HTTP >= 400, or the page has no login form.
+    Nothing from the page (tokens, cookies) is logged.
+    """
+    if http_get is None:
+        return {}, {}, ""
+    page_url = str(cfg.get("login_page_url") or "").strip() or login_url
+    try:
+        page = http_get(page_url)
+    except Exception:  # noqa: BLE001 - transport / scope errors: fall back to the bare POST
+        return {}, {}, ""
+    try:
+        status = int(getattr(page, "status", 599) or 599)
+    except (TypeError, ValueError):
+        status = 599
+    if status >= 400:
+        return {}, {}, ""
+    hidden = _login_form_hidden_fields(getattr(page, "body", "") or "", password_field)
+    if hidden is None:
+        return {}, {}, ""
+    cookies = {str(k): str(v) for k, v in dict(getattr(page, "cookies", None) or {}).items()}
+    referer = str(getattr(page, "final_url", "") or "") or page_url
+    if "\r" in referer or "\n" in referer:
+        referer = ""
+    return hidden, cookies, referer
+
+
 def _form_login(
-    cfg: dict[str, Any], secrets: dict[str, str], *, http_post: otp_mod.HttpPost
+    cfg: dict[str, Any], secrets: dict[str, str], *, http_post: otp_mod.HttpPost, http_get: HttpGet | None = None
 ) -> tuple[dict[str, str], dict[str, str]]:
     """POST the login; return ``(headers, cookies)``.
 
@@ -517,13 +618,28 @@ def _form_login(
         raise ScanAuthError("login_body_format must be form or json")
     user_field, pass_field = _login_fields(cfg, body_format)
     data = {user_field: username, pass_field: password}
+    pre_cookies: dict[str, str] = {}
+    referer = ""
     if body_format == "json":
         reply = http_post(login_url, data, {}, json_body=True)
     else:
-        reply = http_post(login_url, data, {})
+        # CSRF-protected login forms: load the login page first, copy its hidden fields
+        # (e.g. csrf_token) and send back the cookies it set. Any problem -> old bare POST.
+        if http_get is None:
+            http_get = getattr(http_post, "http_get", None)  # attached by live_http_post
+        hidden, pre_cookies, referer = _login_form_preflight(cfg, login_url, http_get, pass_field)
+        if hidden:
+            data = {**hidden, **data}  # username / password win over same-named hidden fields
+        post_kw: dict[str, Any] = {}
+        if referer and _callable_accepts(http_post, "request_headers"):
+            post_kw["request_headers"] = {"Referer": referer}
+        reply = http_post(login_url, data, dict(pre_cookies), **post_kw)
     if reply.status >= 400:
         raise ScanAuthError(f"form login failed (HTTP {reply.status})")
     cookies = dict(reply.cookies or {})
+    if pre_cookies and cookies:
+        # Cookies from the login-page GET join in; cookies set by the login POST win.
+        cookies = {**pre_cookies, **cookies}
     token_path = str(cfg.get("token_json_path") or "").strip()
     if cookies:
         # Legacy cookie session, unchanged. Only a profile that explicitly names a
@@ -804,7 +920,12 @@ def live_http_post(
     from http.cookiejar import CookieJar
 
     def _post(
-        url: str, data: dict[str, str], cookies: dict[str, str], *, json_body: bool = False
+        url: str,
+        data: dict[str, str],
+        cookies: dict[str, str],
+        *,
+        json_body: bool = False,
+        request_headers: dict[str, str] | None = None,
     ) -> otp_mod.HttpReply:
         if not _host_ok(url, allowed_hosts):
             raise ScanAuthError("login URL host is not in scope for this target")
@@ -823,6 +944,10 @@ def live_http_post(
         cookies = xc.merge_cookies(dict(cookies or {}), list(extra_cookies or []))
         if cookies:
             headers["Cookie"] = cookie_header(cookies)
+        for k, v in (request_headers or {}).items():
+            # Caller-set request headers (e.g. Referer for the login-form POST); never hop-by-hop ones.
+            if k and k.lower() not in ("cookie", "host", "content-type", "content-length"):
+                headers[str(k)] = "" if v is None else str(v)
         headers = xh.merge_extra_headers(headers, list(extra_headers or []))
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
         got: dict[str, str] = {}
@@ -855,7 +980,78 @@ def live_http_post(
             got[ck.name] = ck.value or ""
         return otp_mod.HttpReply(status=status, body=text, cookies=got, final_url=final, headers=resp_headers)
 
+    # Login-page GET for CSRF-protected form logins (same allowlist / extras).
+    _post.http_get = live_http_get(  # type: ignore[attr-defined]
+        allowed_hosts, timeout_s=timeout_s, extra_headers=extra_headers, extra_cookies=extra_cookies
+    )
     return _post
+
+
+def live_http_get(
+    allowed_hosts: set[str],
+    *,
+    timeout_s: float = _FETCH_TIMEOUT_S,
+    extra_headers: list[tuple[str, str]] | None = None,
+    extra_cookies: list[tuple[str, str]] | None = None,
+) -> HttpGet:
+    """A urllib-based GET restricted to the allowlisted hosts (login page, for CSRF fields).
+
+    Redirects are followed only while they stay on allowlisted hosts. Returns the page body
+    and the cookies it set on the ``HttpReply``; nothing is logged.
+    """
+    import urllib.error
+    import urllib.request
+    from http.cookiejar import CookieJar
+
+    class _ScopedRedirectHandler(urllib.request.HTTPRedirectHandler):
+        """Follow redirects only to allowlisted hosts (used by the login-page GET)."""
+
+        def __init__(self, allowed_hosts: set[str]) -> None:
+            self._allowed = allowed_hosts
+
+        def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+            if not _host_ok(newurl, self._allowed):
+                raise urllib.error.HTTPError(req.full_url, code, "redirect to a host outside scope", headers, fp)
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    def _get(url: str) -> otp_mod.HttpReply:
+        if not _host_ok(url, allowed_hosts):
+            raise ScanAuthError("login page URL host is not in scope for this target")
+        jar = CookieJar()
+        opener = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(jar), _ScopedRedirectHandler(allowed_hosts)
+        )
+        headers = {"User-Agent": _USER_AGENT, "Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+        extra_ck = xc.merge_cookies({}, list(extra_cookies or []))
+        if extra_ck:
+            headers["Cookie"] = cookie_header(extra_ck)
+        headers = xh.merge_extra_headers(headers, list(extra_headers or []))
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        got: dict[str, str] = {}
+        status = 200
+        final = url
+        text = ""
+        resp_headers: dict[str, str] = {}
+        try:
+            with opener.open(req, timeout=timeout_s) as resp:  # noqa: S310 - host allowlisted
+                status = int(getattr(resp, "status", 200) or 200)
+                final = getattr(resp, "geturl", lambda: url)() or url
+                text = resp.read(500_000).decode("utf-8", "replace")
+                resp_headers = {str(k).lower(): str(v) for k, v in resp.headers.items()}
+        except urllib.error.HTTPError as exc:
+            status = int(exc.code) if getattr(exc, "code", None) else 599
+            try:
+                text = exc.read(500_000).decode("utf-8", "replace")
+            except Exception:
+                text = ""
+        except Exception as exc:  # noqa: BLE001
+            code = getattr(exc, "code", None)
+            status = int(code) if isinstance(code, int) else 599
+        for ck in jar:
+            got[ck.name] = ck.value or ""
+        return otp_mod.HttpReply(status=status, body=text, cookies=got, final_url=final, headers=resp_headers)
+
+    return _get
 
 
 
