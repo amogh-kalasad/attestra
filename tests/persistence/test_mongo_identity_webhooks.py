@@ -188,6 +188,22 @@ def test_invite_accept_single_use_and_membership(world):
     assert "newbie" in names and "tester-b" not in names
 
 
+def test_admin_invite_allows_any_tenant_under_tenant_strict(world, monkeypatch):
+    """SYSTEM_SCOPE is an empty frozenset sentinel; membership checks must not treat it as deny-all."""
+    # @lat: [[attack-surface-and-platform#Tenant strict mode]]
+    from attestra.users import mongo_service as ms
+    from attestra.users.service import UserAdminError
+
+    monkeypatch.setenv("ATTESTRA_TENANT_STRICT", "1")
+    db, admin = world["db"], world["admin"]
+    inv, raw = ms.create_invite(db, admin, email="Staff@Example.com", role="tester", tenant_id=world["b"])
+    assert inv["tenant_id"] == world["b"] and raw
+    inv2, _ = ms.create_invite(db, admin, email="platform@example.com", role="admin", tenant_id=None)
+    assert inv2["tenant_id"] is None
+    with pytest.raises(UserAdminError, match="tenant not allowed"):
+        ms.create_invite(db, world["lead"], email="nope@example.com", role="tester", tenant_id=world["b"])
+
+
 def test_reset_role_active_and_last_admin(world):
     from attestra.users import mongo_service as ms
     from attestra.users.service import UserAdminError

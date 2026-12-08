@@ -23,7 +23,7 @@ from attestra.persistence.mongo.repositories.identity import (
 )
 from attestra.persistence.mongo.repositories.ops import AuditRepository
 from attestra.persistence.mongo.serialization import ensure_utc, utcnow
-from attestra.persistence.mongo.tenant import SYSTEM_SCOPE, TenantIds
+from attestra.persistence.mongo.tenant import SYSTEM_SCOPE, TenantIds, is_system_scope
 from attestra.users.service import (
     _EMAIL,
     _USERNAME,
@@ -127,7 +127,9 @@ def create_invite(db, principal, *, email: str, role: str, tenant_id: int | None
     if tenant_id is not None and db[C.TENANTS].find_one({"_id": int(tenant_id)}, {"_id": 1}) is None:
         raise LookupError(f"tenant {tenant_id} not found")
     allowed = allowed_tenants(db, principal)
-    if allowed is not None and tenant_id not in allowed:
+    # Admins resolve to SYSTEM_SCOPE (empty frozenset sentinel under TENANT_STRICT).
+    # That sentinel is not None, so ``tenant_id not in allowed`` would deny every invite.
+    if allowed is not None and not is_system_scope(allowed) and tenant_id not in allowed:
         raise UserAdminError("tenant not allowed for this user")
     if role == "client_viewer" and tenant_id is None:
         raise UserAdminError("client_viewer invites need a tenant or engagement")
