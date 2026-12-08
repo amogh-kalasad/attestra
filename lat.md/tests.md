@@ -1326,6 +1326,10 @@ Path traversal such as `/static/../ui.py` and unknown font names return 404, bec
 
 `/static/email/welcome-hero.jpg` returns 200 as `image/jpeg` from the allow-list (welcome email hero), and unknown email static names return 404.
 
+### CSRF helper JS is served
+
+`/static/csrf.js` returns 200 as JavaScript and includes the `X-CSRF-Token` helper used by the portal layout.
+
 ### Carbon Mono page layers are merged
 
 `attestra.css` and `attestra.js` contain the "Page layer W-A…W-E" and "Page scripts W-A…W-E" sections, and the former `carbon-pages-{a..e}` files return 404.

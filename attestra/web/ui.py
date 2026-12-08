@@ -429,6 +429,8 @@ _STATIC_TYPES = {
 _STATIC_FILES = {
     "attestra.css": _STATIC_DIR / "attestra.css",
     "attestra.js": _STATIC_DIR / "attestra.js",
+    # VAPT F-2: browser CSRF helper (X-CSRF-Token on fetch/XHR + form fallback)
+    "csrf.js": _STATIC_DIR / "csrf.js",
     "fonts/Inter.woff2": _STATIC_DIR / "fonts" / "Inter.woff2",
     "fonts/Fraunces.woff2": _STATIC_DIR / "fonts" / "Fraunces.woff2",
     "fonts/JetBrainsMono.woff2": _STATIC_DIR / "fonts" / "JetBrainsMono.woff2",

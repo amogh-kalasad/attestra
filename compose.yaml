@@ -128,6 +128,11 @@ services:
       # Empty = auto Secure when APP_ENV is staging/production or ATTESTRA_PUBLIC_URL is https.
       # compose.prod.yaml forces ATTESTRA_COOKIE_SECURE=1 for EC2.
       ATTESTRA_COOKIE_SECURE: ${ATTESTRA_COOKIE_SECURE:-}
+      # VAPT F-2 CSRF (api only). Enforce defaults on; Origin check is opt-in for lab.
+      ATTESTRA_CSRF_ENFORCE: ${ATTESTRA_CSRF_ENFORCE:-1}
+      ATTESTRA_CSRF_ORIGIN_CHECK: ${ATTESTRA_CSRF_ORIGIN_CHECK:-0}
+      ATTESTRA_CSRF_TRUSTED_ORIGINS: ${ATTESTRA_CSRF_TRUSTED_ORIGINS:-}
+      ATTESTRA_MAX_REQUEST_BYTES: ${ATTESTRA_MAX_REQUEST_BYTES:-67108864}
     depends_on:
       migrate:
         condition: service_completed_successfully

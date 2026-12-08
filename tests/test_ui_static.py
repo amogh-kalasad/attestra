@@ -35,6 +35,15 @@ def test_welcome_hero_jpg_is_served_for_email():
     assert c.get("/static/email/nope.jpg").status_code == 404
 
 
+def test_csrf_js_is_served_for_browser_helpers():
+    # @lat: [[tests#test_ui_static.py#CSRF helper JS is served]]
+    c = TestClient(app)
+    r = c.get("/static/csrf.js")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("application/javascript")
+    assert b"X-CSRF-Token" in r.content
+
+
 def test_carbon_mono_page_layers_are_merged_into_the_shared_assets():
     # Phase 7: the per-worker carbon-pages-{a..e} layers were folded into attestra.css / attestra.js.
     c = TestClient(app)

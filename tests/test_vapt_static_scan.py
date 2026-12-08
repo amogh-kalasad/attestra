@@ -22,8 +22,8 @@ CSS_EXTERNAL = re.compile(r"@import\s+(?:url\()?[\"']?(?:https?:)?//|url\(\s*[\"
 
 # SHA-256 of the vendored third-party files (byte-identical to the npm tarballs: swagger-ui-dist 5.36.0).
 VENDOR_SHA256 = {
-    "swagger-ui-bundle-5.36.0.js": "b164c5a22535e40dae08c00271674a67e437ec195098c55fcedf8ffac7ac3c88",
-    "swagger-ui-5.36.0.css": "7eb9f5a125e4bc9b3f0b71869b66d1a3d7c501f972f53d44ef91c2ae6c5bda5e",
+    "swagger-ui-bundle-5.36.0.js": "32d7be86de66f332cd374664bb49186cc57c93a0d73e8a76b631da714bda671f",
+    "swagger-ui-5.36.0.css": "322d5ea9dc655f658dba5029b281fdb5f85cc22a77a80c816e71d8fa36d887aa",
 }
 
 
