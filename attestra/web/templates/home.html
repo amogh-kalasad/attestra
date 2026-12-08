@@ -52,7 +52,7 @@
       {% set mx = [ns.crit, ns.high, ns.med, ns.low, ns.info]|max or 1 %}
       <div class="sev-bars">
       {% for s, v, c in [("Critical", ns.crit, "c"), ("High", ns.high, "h"), ("Medium", ns.med, "m"), ("Low", ns.low, "l"), ("Info", ns.info, "i")] %}
-      <div class="mix"><span>{{ s }}</span><div class="bar" role="img" aria-label="{{ v }} {{ s }}"><span class="{{ c }}" style="width:{{ (v / mx * 100)|round(1) }}%"></span></div><b>{{ v }}</b></div>
+      <div class="mix"><span>{{ s }}</span><div class="bar" role="img" aria-label="{{ v }} {{ s }}"><span class="{{ c }}" data-w="{{ (v / mx * 100)|round(1) }}"></span></div><b>{{ v }}</b></div>
       {% endfor %}
       </div>
       <p class="meta home-foot">{{ ns.total }} findings recorded in total; {{ open_total }} still open.</p>
@@ -75,8 +75,8 @@
         {% set o = r.open.values()|sum %}
         <div class="hbar-row">
           <a class="nm" href="/engagements/{{ r.e.id }}" title="{{ r.e.name }}">{{ r.e.name }}</a>
-          <div class="sbar-track"><div class="sbar" style="width:{{ [((o / ns.maxopen) * 100)|round(1), 2]|max }}%" role="img" aria-label="{{ o }} open findings">
-            {% for s, c in [("critical","c"),("high","h"),("medium","m"),("low","l"),("info","i")] %}{% if r.open.get(s) %}<span class="{{ c }}" style="width:{{ (r.open.get(s) / o * 100)|round(2) }}%" title="{{ r.open.get(s) }} {{ s }}"></span>{% endif %}{% endfor %}
+          <div class="sbar-track"><div class="sbar" data-w="{{ [((o / ns.maxopen) * 100)|round(1), 2]|max }}" role="img" aria-label="{{ o }} open findings">
+            {% for s, c in [("critical","c"),("high","h"),("medium","m"),("low","l"),("info","i")] %}{% if r.open.get(s) %}<span class="{{ c }}" data-w="{{ (r.open.get(s) / o * 100)|round(2) }}" title="{{ r.open.get(s) }} {{ s }}"></span>{% endif %}{% endfor %}
           </div></div>
           <span class="tot">{{ o }}</span>
         </div>

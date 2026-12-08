@@ -27,6 +27,7 @@ from attestra.auth.keys import Principal
 from attestra.auth.roles import has_permission
 from attestra.auth.session import SessionCookieMiddleware, resolve_browser_session
 from attestra.compliance import load_library
+from attestra.csrf import CsrfCookieMiddleware, csrf_protect  # VAPT F-2
 from attestra.models import (
     ASSET_KINDS,
     ENVIRONMENTS,
@@ -58,7 +59,16 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Attestra", version=__version__, description="From findings to signed attestation.", lifespan=lifespan)
+app = FastAPI(
+    title="Attestra",
+    version=__version__,
+    description="From findings to signed attestation.",
+    lifespan=lifespan,
+    dependencies=[Depends(csrf_protect)],  # VAPT F-2: anti-CSRF token on state-changing browser requests
+    docs_url=None,  # VAPT F-3/F-7: /docs is re-added in attestra.web.api_docs with self-hosted assets
+    redoc_url=None,  # ReDoc needs a CDN bundle and Google Fonts; use the self-hosted /docs
+)
+app.add_middleware(CsrfCookieMiddleware)  # VAPT F-2: anonymous CSRF cookie (login/register pages)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(BodySizeLimitMiddleware)  # SEC-004
@@ -2243,6 +2253,8 @@ app.include_router(subscriptions_ui_router)
 from attestra.web.ui import router as ui_router  # noqa: E402
 
 app.include_router(ui_router)
+from attestra.web.api_docs import router as api_docs_router  # noqa: E402  (VAPT F-3/F-7)
+app.include_router(api_docs_router)
 
 from attestra.integrations.routes import router as tickets_router  # noqa: E402
 from attestra.web.portal import router as portal_router  # noqa: E402

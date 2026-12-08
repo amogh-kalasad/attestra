@@ -343,3 +343,14 @@ def _reset_login_throttle():
     if ui is not None:
         ui.LOGIN_IP_LIMITER.reset()
         ui.LOGIN_USER_LIMITER.reset()
+
+
+@pytest.fixture(autouse=True)
+def _csrf_off_for_legacy_ui_tests(monkeypatch):
+    """VAPT F-2: older UI tests post forms with a bare TestClient and never fetch a CSRF token.
+
+    Enforcement is switched off for them; tests/test_vapt_csrf_redirect.py turns it back on and
+    covers the real behaviour (token required, bound to the session, bearer clients exempt).
+    """
+    monkeypatch.setenv("ATTESTRA_CSRF_ENFORCE", "0")
+

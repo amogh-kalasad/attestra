@@ -1,6 +1,3 @@
-/* Attestra — Carbon Mono layout, light theme (v24).
-   Layers: A.1 fonts -> A.2 tokens -> base (recoloured from the old inline layout <style> + attestra.css) -> Carbon Mono shell/components -> A.3 -> A.4 (F1-F9).
-   Page layers W-A..W-E are merged at the end of this file (Phase 7). */
 
 /* ======== A.1 Font faces — navy light theme (L33): Inter UI + controls, Manrope login headings/branding, JetBrains Mono code. Self-hosted, OFL-1.1 (docs/uiux/fonts/) ======== */
 @font-face{font-family:"Inter";src:url("/static/fonts/Inter.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
@@ -8,10 +5,6 @@
 @font-face{font-family:"JetBrains Mono";src:url("/static/fonts/JetBrainsMono-VF.woff2") format("woff2");font-weight:100 800;font-style:normal;font-display:swap}
 @font-face{font-family:"IBM Plex Sans";src:url("/static/fonts/IBMPlexSans-VF.woff2") format("woff2");font-weight:100 700;font-style:normal;font-display:swap} /* fallback face after Inter (fetched only for glyphs Inter lacks) */
 
-/* ======== A.2 :root token block — LIGHT theme, Deep Navy + Steel Blue (user decision 2026-12-03 01:56 IST, L30–L38) ======== */
-/* Values from docs/uiux/light/02-light-theme-design-system.md §10. Token NAMES are the Carbon Mono A.2 names (L23).
-   --accent = Deep Navy action colour (white text on it); --steel = selected / secondary emphasis; --brand = muted cyan, decorative only;
-   --logo-* = the official green Attestra mark, frozen (L35). Green is used only for semantic success/pass. */
 :root{
 /* surfaces (soft cool grey app, white cards, blue-tinted supporting surfaces) */
 --bg:#F4F6F8; --card:#FFFFFF; --field:#FFFFFF; --field-focus:#FFFFFF; --tile:#EEF2F6;
@@ -39,7 +32,6 @@
 --cmd-h:65px; --dock-h:81px; /* D1: measured shell 65/81 (A.2 said 78/96) */ --control-h:40px; --rail-w:0px; --topbar-h:0px;
 /* type (L33): Inter for UI, controls and app headings; Manrope for login headings and branding; mono for IDs, code, logs, kbd, numerals */
 --font:Inter, "IBM Plex Sans", system-ui, sans-serif; --display:Inter, "IBM Plex Sans", system-ui, sans-serif; --brand-font:Manrope, Inter, system-ui, sans-serif; --mono:"JetBrains Mono", ui-monospace, monospace;
-/* Lead additions (Phase 2): tokens used by the base layer but missing from A.2 */
 --accent-bg:#EAF2F8; --chip:#EEF2F6; --placeholder:#5F6E80; --ax:50%;
 --space-1:6px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:24px; --space-6:28px; --space-7:36px;
 /* D28 radius scale */
@@ -912,7 +904,6 @@ body.cmdk-open { overflow: hidden; }
 .atip::after { background: var(--tip-bg); border-right: 1px solid var(--tip-bg); border-bottom: 1px solid var(--tip-bg); }
 .atip.below::after { border: 0; border-left: 1px solid var(--tip-bg); border-top: 1px solid var(--tip-bg); }
 
-/* Leftover dark-on-ink rules from the old theme */
 .steps a.next .step-num { background: var(--accent); color: var(--on-accent); }
 
 /* Responsive shell (spec p.6) */
@@ -949,7 +940,6 @@ input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline: 2
 .workspace > main:focus-visible { outline: none !important; }
 /* Navy/red filled controls: an inner white ring keeps focus visible on the dark fill as well as the outer navy outline on the page (navy audit) */
 :is(button.primary, .btn.primary, button.danger, .btn.danger, .dock-avatar):focus-visible { box-shadow: inset 0 0 0 2px var(--card) !important; }
-/* Scrollable table containers are keyboard-focusable in Chromium: show where focus is */
 .table-wrap:focus-visible, input[type=file]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .workspace:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
@@ -990,7 +980,6 @@ input[type=file]::file-selector-button { margin-right: 12px; height: 36px; paddi
 input[type=file]::file-selector-button:hover { background: var(--accent-soft); }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 
-/* Custom select (§7.8; F4 in A.4) */
 .asel-trigger { height: 40px; min-height: 40px; padding: 0 14px 0 16px; border-radius: var(--r-input) !important; border: 1px solid var(--field-line) !important; background: var(--field) !important; color: var(--title) !important; font: 500 14px var(--font); filter: none !important; }
 .asel-trigger.is-placeholder .asel-value { color: var(--placeholder); }
 .asel-pop { z-index: var(--z-pop); background: var(--pop-bg); border: 1px solid var(--pop-line); border-radius: var(--r-pop); padding: 6px; box-shadow: var(--pop-shadow); max-height: 300px; }
@@ -1153,13 +1142,11 @@ font-weight: 500; white-space: nowrap; color: var(--ink-2); }
 .ov-kpi { background: var(--field) !important; border: 1px solid var(--rule) !important; }
 .ov-kpi-met { --k: var(--ok-ink); } .ov-kpi-no_exceptions { --k: var(--accent); } .ov-kpi-partial { --k: var(--warn-ink); }
 .ov-kpi-not_met { --k: var(--err-ink); } .ov-kpi-not_assessed { --k: var(--quiet); }
-/* F4 Custom select hover/focus: no white flash, accent focus ring */
 .asel-trigger:hover { background: var(--field) !important; border-color: var(--quiet) !important; color: var(--title) !important; }
 .asel-trigger:focus-visible, .asel.is-open .asel-trigger { border-color: var(--accent) !important; box-shadow: 0 0 0 3px var(--focus-ring) !important; }
 /* F5 Confirm dialog had a transparent background (undefined --surface2) and a navy shadow */
 .confirm-dialog { background: var(--card) !important; box-shadow: var(--pop-shadow); }
 .confirm-dialog h2 { font-family: var(--display); color: var(--title); }
-/* F6 Register page light cards, logo drop zone, public grade chip, calendar legend swatches */
 .ls-card, .login-c .note { background: var(--card); border-color: var(--rule); color: var(--ink-2); }
 .ls-card li, .ls-card p { color: var(--ink-2); }
 .ls-card li b, .ls-card li strong { color: var(--title); }
@@ -1199,7 +1186,6 @@ button[aria-busy=true] { cursor: progress; }
 input:disabled, select:disabled, textarea:disabled, .asel.is-disabled .asel-trigger { background: var(--disabled-bg) !important; color: var(--disabled-ink) !important; border-color: var(--rule-3) !important; opacity: 1; cursor: not-allowed; -webkit-text-fill-color: var(--disabled-ink); }
 input[type=checkbox]:disabled, input[type=radio]:disabled { background: none !important; opacity: .55; }
 /* success state on a field (valid after interaction) keeps the neutral border; error text carries an icon-free label via .field-error */
-/* severity / status pills: tint + ink pairs from 02 §5 (text label always present, SC 1.4.1) */
 .pill { background: var(--neu-bg); color: var(--neu); }
 .pill.critical, .pill.fail { background: var(--p-crit-bg); color: var(--crit); }
 .pill.high { background: var(--p-high-bg); color: var(--high); }
@@ -1250,7 +1236,6 @@ tbody tr[aria-selected=true] > td, tbody tr.is-selected > td { background: var(-
 }
 
 
-/* ======== Page layer W-A (merged from carbon-pages-a.css in Phase 7) ======== */
 /* W-A page styles (written in Phase 5 as carbon-pages-a.css).
    Scope every rule under a page hook (body/main class or a page root id) so it cannot leak to other workers' pages.
    W-A hooks: body.cm-public (login, register, share, _public, verify 404), .pg-login, .pg-register, .pg-share, .pg-public,
@@ -1394,7 +1379,6 @@ body.cm-public .pub-foot details p { margin: 8px 0 0; line-height: 1.55; }
 .pg-404 .err-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 10px; }
 @media (max-width: 600px) { .pg-404 .err-card { margin-top: 8px; } }
 
-/* ======== X01 invite accept / password reset (auth card like P01) ======== */
 main.pg-auth { align-items: center; }
 .pg-auth .auth-p { width: min(460px, 100%); box-sizing: border-box; margin: 24px auto 0; padding: 22px; display: flex; flex-direction: column; gap: 14px; overflow: visible; }
 .pg-auth .auth-p h1 { margin: 0; font: 600 22px/1.25 var(--brand-font); color: var(--title); }
@@ -1554,7 +1538,6 @@ main.pg-auth { align-items: center; }
 @media (max-width: 1000px) { .pg-cal .cal-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .pg-cal .cal-stats { grid-template-columns: minmax(0, 1fr); } }
 
-/* ======== Page layer W-B (merged from carbon-pages-b.css in Phase 7) ======== */
 /* W-B page styles (written in Phase 5 as carbon-pages-b.css).
    Scope every rule under a page hook (body/main class or a page root id) so it cannot leak to other workers' pages. */
 
@@ -1577,7 +1560,7 @@ main.pg-auth { align-items: center; }
 .pg-wiz .wrail { flex: none; width: 236px; padding: 16px 12px; background: var(--surface-elev); border-right: 1px solid var(--rule); border-radius: var(--r-wiz) 0 0 var(--r-wiz); }
 .pg-wiz .wrail ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .pg-wiz .wstep-link { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 10px; border-radius: var(--r-menu); border: 1px solid transparent; color: var(--quiet); font: 500 13.5px/1.3 var(--font); text-decoration: none; transition: background .15s, color .15s, border-color .15s; }
-.pg-wiz .wstep-link b { flex: none; display: grid; place-items: center; width: 26px; height: 22px; border-radius: var(--r-pill); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--rule-3); font: 600 11.5px/1 var(--mono); font-variant-numeric: tabular-nums; } /* F9: text colour from A.4 (--ink-2) */
+.pg-wiz .wstep-link b { flex: none; display: grid; place-items: center; width: 26px; height: 22px; border-radius: var(--r-pill); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--rule-3); font: 600 11.5px/1 var(--mono); font-variant-numeric: tabular-nums; }
 .pg-wiz .wstep-link:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
 .pg-wiz .wstep-link.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--title); font-weight: 600; }
 .pg-wiz .wstep-link.on b { background: var(--accent); box-shadow: none; } /* F9: white text on --accent (A.4) */
@@ -1605,7 +1588,6 @@ main.pg-auth { align-items: center; }
 .pg-wiz .whead .hint { margin: 0; font-size: 12.5px; max-width: 920px; }
 .pg-wiz .wbody { padding: 10px 22px 8px; display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .pg-wiz .wiz-js .wbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-/* The step body stays scrollable while a custom select is open: the list is positioned against the viewport (shared .asel code), so nothing switches overflow and nothing jumps. */
 .pg-wiz .wbody > label, .pg-wiz .wtarget > label { margin-top: 4px; }
 .pg-wiz .wbody > textarea, .pg-wiz .wtarget > textarea { width: 100%; min-height: 88px; padding: 10px 14px; resize: vertical; margin-bottom: 14px; }
 .pg-wiz .wbody > .hint, .pg-wiz .wbody > .meta { margin: 0 0 12px; }
@@ -1697,7 +1679,6 @@ main.pg-auth { align-items: center; }
   .pg-wiz .wstep-link { transition: none; }
 }
 
-/* ======== Page layer W-C (merged from carbon-pages-c.css in Phase 7) ======== */
 /* W-C page styles (written in Phase 5 as carbon-pages-c.css).
    Scope every rule under a page hook (body/main class or a page root id) so it cannot leak to other workers' pages.
    W-C: engagement workspace (P19–P24, P26, P27) — engagement.html sets <main class="pg-eng">.
@@ -1824,11 +1805,9 @@ main.pg-auth { align-items: center; }
 .pg-eng #findings-table .finding-tools, .pg-eng #findings-table .cross-sources { margin-top: 4px; font-size: 12px; }
 .pg-eng #findings-table td.ftarget { min-width: 90px; max-width: 150px; }
 .pg-eng #findings-table td.ftarget .meta { display: block; margin-top: 4px; }
-/* Truncated lines must not widen the auto-sized column: zero intrinsic width, then fill the cell (ellipsis + tooltip from title) */
 .pg-eng #findings-table td .truncate { width: 0; min-width: 100%; box-sizing: border-box; }
 .pg-eng #findings-table td:nth-child(6) { min-width: 80px; font-size: 12.5px; overflow-wrap: anywhere; }
 .pg-eng #findings-table td:nth-child(7) { white-space: nowrap; }
-/* Change-status disclosure: fits its cell, never clipped (W3 A5a). The table scrolls in .table-wrap if the card is narrow. */
 .pg-eng #findings .status-cell { min-width: 166px; max-width: 220px; gap: 6px; }
 .pg-eng #findings .status-head { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .pg-eng #findings .status-head .fix-by { white-space: nowrap; font-size: 12px; }
@@ -1876,7 +1855,6 @@ main.pg-auth { align-items: center; }
 .pg-eng #scan-runs-table td:nth-child(3) { max-width: 220px; }
 .pg-eng #scan_tools > label small, .pg-eng #test-types label small { display: block; }
 .pg-eng .sched-table td:nth-child(4) { min-width: 300px; }
-/* Automated testing run history (moved from the page <style>, dark tokens) */
 .pg-eng #automated-testing .av-run { border-top: 1px solid var(--rule); padding: 10px 0; }
 .pg-eng #automated-testing .av-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .pg-eng #automated-testing .av-target { overflow-wrap: anywhere; margin: 4px 0; }
@@ -1903,7 +1881,6 @@ main.pg-auth { align-items: center; }
 .pg-eng .pci-mini { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
 .pg-eng .pci-mini > div { min-width: 0; }
 
-/* ---------- P27 Reports (render wins, D5: branding select + Open ↗ + Download without branding) ---------- */
 .pg-eng #reports > .meta { margin: 0 0 12px; }
 .pg-eng #reports th, .pg-eng #reports td { padding-left: 10px; padding-right: 10px; }
 .pg-eng #reports th:first-child, .pg-eng #reports td:first-child { padding-left: 20px; }
@@ -1917,7 +1894,6 @@ main.pg-auth { align-items: center; }
 .pg-eng .reports-table td:nth-child(4) { white-space: nowrap; }
 .pg-eng .rep-gen .form-actions { margin-top: 0; }
 
-/* ---------- Overview (P20): F3 tiles (3 px --k bar from base .ov-kpi::before), client card ---------- */
 .pg-eng .ov-kpi::before { width: 3px; background: var(--k); }
 .pg-eng .ov-kpi .st { text-transform: uppercase; letter-spacing: .04em; font-size: 11.5px; }
 .pg-eng .ov-kpi b { font: 600 26px/1 var(--mono); color: var(--title); letter-spacing: -.02em; }
@@ -1954,7 +1930,6 @@ main.pg-auth { align-items: center; }
   .pg-eng .sev-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* ======== Page layer W-D (merged from carbon-pages-d.css in Phase 7) ======== */
 /* W-D page styles (written in Phase 5 as carbon-pages-d.css).
    Scope every rule under a page hook (body/main class or a page root id) so it cannot leak to other workers' pages.
    Hooks: .pg-find (finding detail P33–P36), .pg-asset (target detail P32), .pg-sub (PCI P28, ISO P29, AI drafts P30, SEBI P31,
@@ -2026,7 +2001,6 @@ main.pg-auth { align-items: center; }
 .pg-find .prose { color: var(--ink-2); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .pg-find h3 { font-size: 14px; font-weight: 600; margin: 14px 0 8px; color: var(--title); }
 
-/* Key-value rows (Finding card, tool observations) */
 .pg-find .kv > div { display: flex; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--rule); font-size: 13.5px; }
 .pg-find .kv > div:last-child { border-bottom: 0; }
 .pg-find .kv .k { width: 112px; flex: none; color: var(--quiet); font-size: 12.5px; line-height: 19px; }
@@ -2250,11 +2224,6 @@ main.pg-auth { align-items: center; }
   .pg-authcov .cov-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* ======== Page layer W-E (merged from carbon-pages-e.css in Phase 7) ======== */
-/* W-E page styles (written in Phase 5 as carbon-pages-e.css).
-   Scope every rule under a page hook (body/main class or a page root id) so it cannot leak to other workers' pages.
-   W-E hooks: .pg-set (library, shares, settings, users, credits), .pg-admin (pricing, subscription, billing admin),
-   .pg-portal (client portal, portal finding, auditor) — each page also has its own .pg-<page> hook. */
 
 /* ---------- Shared W-E utilities (replace the old inline style="" attributes) ---------- */
 :is(.pg-set, .pg-admin, .pg-portal) .fields.fields-1 { grid-template-columns: minmax(0, 1fr); }
@@ -2281,7 +2250,6 @@ main.pg-auth { align-items: center; }
 /* Mono value boxes (tokens, TXT values) */
 :is(.pg-set, .pg-admin, .pg-portal) .code-inline { display: inline-block; min-width: 0; max-width: 100%; padding: 8px 10px; font-family: var(--mono); font-size: 12.5px; line-height: 1.5; color: var(--title); background: var(--field); border: 1px solid var(--rule-3); border-radius: var(--r-pill); overflow-wrap: anywhere; user-select: all; }
 
-/* Table helpers */
 :is(.pg-set, .pg-admin, .pg-portal) td.empty-row { color: var(--quiet); padding-top: 18px; padding-bottom: 18px; }
 :is(.pg-set, .pg-admin, .pg-portal) td.cell-actions { text-align: right; }
 :is(.pg-set, .pg-admin, .pg-portal) td.cell-actions .inline-form + .inline-form { margin-left: 6px; }
@@ -2291,7 +2259,6 @@ main.pg-auth { align-items: center; }
 :is(.pg-set, .pg-admin) .set-group { margin: 0 0 16px; padding: 14px 16px 2px; border: 1px solid var(--rule); border-radius: var(--r-menu); background: transparent; min-width: 0; }
 :is(.pg-set, .pg-admin) .set-group > legend { margin: 0 0 0 -6px; padding: 0 6px; }
 
-/* Logo drop zone (F6) — the zone itself is styled in attestra.css; these replace the inline styles */
 :is(.pg-set, .pg-admin) .logo-drop .logo-drop-ico { color: var(--accent); flex: none; }
 :is(.pg-set, .pg-admin) .logo-drop input[type=file] { width: auto; max-width: min(100%, 340px); min-height: 0; height: auto; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--quiet-2); }
 :is(.pg-set, .pg-admin) .logo-drop input[type=file]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -2476,8 +2443,6 @@ main.pg-auth { align-items: center; }
   .pg-lib .lib-apply select, .pg-lib .lib-apply input, .pg-lib .lib-apply .asel { flex-basis: 100%; max-width: none; }
 }
 
-/* ======== Light page layers L-A / L-B / L-C (merged by the Lead from light-pages-a/b/c.css, v23) — kept last so the cascade order is unchanged ======== */
-/* Shared table additions (Lead merge, W4-B/W4-C requests): table-first cards sit flush; subtle edge shadows show that a wide table scrolls at narrow widths. */
 .card:has(> .table-wrap:first-child) { padding-top: 0; }
 @media (max-width: 768px) {
   .card .table-wrap {
@@ -2490,7 +2455,6 @@ main.pg-auth { align-items: center; }
 }
 
 /* ---- L-A ---- */
-/* Light theme page layer — group W4-A: auth, public, ops pages (login, register, invite/reset, share, verify, trust centre, home, dashboard, sites, tuning, calendar). Temporary file (W3 stub): write only rules scoped under your page hooks, tokens only (var(--token)); the Lead merges it into attestra.css after QA. */
 
 /* ======== P01 Sign in — light split screen (.lg-*), benchmark: Attestra Cybersecurity Login Portal.png ======== */
 body.pg-login { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; background-color: var(--bg); background-image: none; }
@@ -2648,7 +2612,6 @@ body.pg-register { background-image: none; }
   .pg-register main.reg-c { padding: 12px; }
 }
 
-/* ======== Invite accept / password reset (.pg-auth) — same card language as the login ======== */
 .pg-auth .auth-p { width: min(440px, 100%); margin: 24px auto 0; padding: 36px 40px; gap: 14px; background: var(--card); border: 1px solid var(--rule); border-radius: var(--r-card); box-shadow: var(--shadow); }
 .pg-auth .auth-p h1 { font: 600 26px/1.25 var(--brand-font); letter-spacing: -.02em; }
 .pg-auth .auth-p h1::after { content: ""; display: block; width: 40px; height: 3px; margin-top: 14px; border-radius: 2px; background: var(--brand); }
@@ -2688,9 +2651,6 @@ body.pg-register { background-image: none; }
 }
 
 /* ---- L-B ---- */
-/* Light theme page layer — group W4-B: engagement workspace (new-engagement wizard, engagement detail tabs, findings, targets, scans, reports).
-   Temporary file (W3 stub): rules scoped under page hooks, tokens only (var(--token)); the Lead merges it into attestra.css after QA.
-   Hooks: .pg-wiz .pg-eng .pg-find .pg-asset .pg-sub (.pg-scan .pg-authcov .pg-pci .pg-iso .pg-sebi .pg-ai .pg-ai-off). Loaded after attestra.css (equal specificity wins by order). */
 
 /* ===== 1. Wizard rail (W3 known issue 1): no off-screen scrolling rail; the steps wrap inside the card ===== */
 .pg-wiz .wiz:not(.wiz-js) .wrail,
@@ -2779,12 +2739,9 @@ body.pg-register { background-image: none; }
 :is(.pg-wiz, .pg-eng, .pg-find, .pg-asset, .pg-sub) input[type=file]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---- L-C ---- */
-/* Light theme page layer — group W4-C: library, settings, admin, portal. Temporary file (W3 stub): write only rules scoped under your page hooks, tokens only (var(--token)); the Lead merges it into attestra.css after QA. */
 
-/* ---- Table-first cards: header row flush with the card top (no empty strip), corners clipped ---- */
 :is(.pg-set, .pg-admin, .pg-portal) .card:has(> .table-wrap:first-child) { overflow: hidden; } /* padding-top:0 is global now */
 
-/* ---- Pricing compare table: row headers share the card surface; only the group rows and header are tinted ---- */
 .pg-pricing table.compare tbody th[scope=row] { background: transparent; }
 
 /* ---- Credits: the organisation picker sits under the lede without a truncated divider ---- */
@@ -2794,10 +2751,6 @@ body.pg-register { background-image: none; }
 .pg-portal .sep { color: var(--quiet); }
 
 /* ======== Wizard scroll range: one scroller on short or narrow viewports (QA dd-b) ======== */
-/* On <=820px-high or <=900px-wide screens the card (min-height 440) + page head are taller than the workspace, so the workspace AND .wbody both
-   scrolled, the Continue/Create footer started under the dock, and .wbody's overscroll-behavior:contain stopped the wheel from reaching it.
-   There the step body grows with its content, the workspace is the only scroller and the footer sticks to its bottom edge.
-   overflow:clip (not hidden) keeps position:sticky working; -8px = .workspace padding-bottom, so no content shows under the footer. */
 @media (max-width: 900px), (max-height: 820px) {
   .pg-wiz .wiz.wiz-js { flex: none; min-height: 0; overflow: clip; }
   .pg-wiz .wiz-js .wform { min-height: 0; }

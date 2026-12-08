@@ -22,6 +22,7 @@ from attestra.api_security import RateLimiter
 from attestra.auth.roles import has_permission
 from attestra.auth.session import COOKIE_NAME as COOKIE
 from attestra.compliance import load_library
+from attestra.csrf import install_templates as install_csrf_templates
 from attestra.dedup import detected_by_label
 from attestra.importers import DISCOVERY_PARSERS, PARSERS
 from attestra.models import (
@@ -37,6 +38,7 @@ from attestra.models import (
     engagement_type_label,
     new_engagement_type_labels,
 )
+from attestra.safe_redirect import safe_next_path  # VAPT F-22
 from attestra.web import data_access
 
 READ_ONLY_ROLES = frozenset({"client_viewer", "auditor"})
@@ -57,6 +59,7 @@ def _block_read_only_writes(request: Request) -> None:
 
 router = APIRouter(include_in_schema=False, dependencies=[Depends(_block_read_only_writes)])
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+install_csrf_templates(templates.env)  # VAPT F-2: csrf_token()/csrf_input() + auto-inject into POST forms
 
 # Tools the scan runner and the scheduler accept (one list for both forms).
 SCAN_TOOLS = ("zap", "nuclei", "testssl", "naabu", "webcheck", "trivy", "semgrep", "gitleaks", "checkov")
@@ -279,8 +282,7 @@ def _require_export(eid: int, principal) -> None:
 
 
 def _safe_next(target: str | None) -> str:
-    target = target or "/"
-    return target if target.startswith("/") and not target.startswith("//") and "\\" not in target else "/"
+    return safe_next_path(target)  # VAPT F-22: strict relative-path allow-list
 
 
 def _login_redirect(next_url: str = "/", error: str = "Sign in to continue.") -> RedirectResponse:
@@ -390,7 +392,7 @@ def logout(request: Request, next: str = Form("/")):
         revoke_session,
     )
 
-    target = next if next.startswith("/") and not next.startswith("//") else "/"
+    target = _safe_next(next)  # VAPT F-22
     revoke_session(request.cookies.get(COOKIE))  # SEC-008: access sid + refresh family
     revoke_refresh_token(request.cookies.get(REFRESH_COOKIE_NAME))
     resp = RedirectResponse(target, status_code=303)

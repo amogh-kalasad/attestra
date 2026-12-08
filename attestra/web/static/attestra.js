@@ -1,6 +1,3 @@
-/* Attestra UI: progressive enhancement for native <select> (Option M).
-   The real <select> stays in the DOM (hidden, still submitted); this only adds a
-   styled trigger + listbox and mirrors the choice back with a 'change' event. */
 (function () {
   "use strict";
   var uid = 0, openInst = null;
@@ -136,7 +133,6 @@
     if (!this.isOpen()) return;
     var pop = this.pop, list = this.list, st = pop.style, GAP = 6, EDGE = 8;
     var r = this.btn.getBoundingClientRect(), vis = clipRect(this.btn);
-    /* Carbon Mono shell: the workspace ends where the opaque dock slot starts and begins under the command slot. */
     var dock = document.querySelector(".dock-slot"), cmd = document.querySelector(".cmd-slot");
     var vh = window.innerHeight, vw = document.documentElement.clientWidth || window.innerWidth;
     var topEdge = Math.max(EDGE, cmd ? cmd.getBoundingClientRect().bottom + EDGE : EDGE);
@@ -253,7 +249,6 @@
 
   document.addEventListener("mousedown", function (e) { if (openInst && !openInst.wrap.contains(e.target)) openInst.close(); });
   window.addEventListener("resize", function () { if (openInst) openInst.place(); });
-  /* Any scroll outside the list (page, workspace, step body, table) keeps the list attached to its trigger. */
   document.addEventListener("scroll", function (e) {
     if (openInst && !(e.target && e.target.nodeType === 1 && openInst.pop.contains(e.target))) openInst.place();
   }, true);
@@ -279,7 +274,6 @@
     });
   });
 
-  /* Login "Show/Hide" password toggle (the template's inline script is blocked by the CSP). */
   document.addEventListener("click", function (e) {
     var btn = e.target.closest && e.target.closest("#toggle-pw");
     if (!btn) return;
@@ -391,7 +385,6 @@
         if (!opts.silent) showRecError("Select Industry and Country before generating recommendations.");
         return;
       }
-      /* Profile-driven refresh (replace): drop prior ticks; merge mode keeps confirmed_frameworks. */
       if (replace && recBox) { recBox.hidden = true; recBox.innerHTML = ""; }
       var body = {
         industry: industry,
@@ -513,7 +506,7 @@
     var hints = {
       web_app: "https://staging.client.com",
       api: "https://api.staging.client.com/v1",
-      host: "10.0.4.0/24 or app01.client.internal",
+      host: "203.0.113.0/24 or app01.client.internal",
       repo: "github.com/client/payments-service",
       image: "registry.client.com/shop/api",
       cloud_account: "AWS 123456789012",
@@ -590,7 +583,6 @@
       }
     }
 
-    /* Elite automated tests: auth-profile filter, Select all/Clear, and visible submit guards. */
     var eliteAsset = document.getElementById("elite_asset");
     var elitePrimary = document.getElementById("elite_auth_profile");
     var eliteSecondary = document.getElementById("elite_secondary_auth_profile");
@@ -1031,7 +1023,6 @@
     timer = window.setInterval(tick, pollMs);
   }
 
-  /* AI drafts: multi-select findings + per-finding/combined mode (CSP blocks inline classic scripts). */
   function initAiDraftRunsPoll() {
     var card = document.getElementById("ai_run_card");
     if (!card) return;
@@ -1268,7 +1259,6 @@
   window.addEventListener("scroll", hide, true);
 })();
 
-/* Card header icons chosen from the heading text */
 (function () {
   "use strict";
   var RULES = [
@@ -1369,7 +1359,6 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bind); else bind();
 })();
 
-/* Engagement findings filter: data-* attributes on #findings-table rows; state kept in the URL. */
 (function () {
   function run() {
     var ids = ["ff-severity", "ff-status", "ff-tool", "ff-asset", "ff-assigned"];
@@ -1422,11 +1411,6 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
 })();
 
-/* ===== Carbon Mono shell (Phase 3) =====
-   Command palette #cmdk: Ctrl/Cmd+K or click .p-cmd; listbox with arrow keys / Enter / Esc; focus trap + restore.
-   Data (D9): Pages from <script type="application/json" id="cmdk-pages"> (server-side, can()-gated);
-   engagements lazily from GET /api/engagements; findings from GET /api/engagements/{eid}/findings for the
-   engagement in the URL (plus the 5 most recent engagements), cached per page load. */
 (function () {
   "use strict";
   var root, input, list, clearBtn, opener = null, items = [], active = -1, data = null, loading = null;
@@ -1562,7 +1546,6 @@
   "use strict";
   function ready(fn) { if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fn); else fn(); }
 
-  /* _password_check.html: #pwform with #password / #confirm, live hints in #pw_strength / #pw_match. */
   ready(function () {
     var form = document.getElementById("pwform"), pw = document.getElementById("password"), cf = document.getElementById("confirm");
     var st = document.getElementById("pw_strength"), mt = document.getElementById("pw_match");
@@ -1581,7 +1564,6 @@
     form.addEventListener("submit", function (ev) { if (pw.value !== cf.value) { ev.preventDefault(); check(); cf.focus(); } });
   });
 
-  /* _discovery_candidates.html: #discovery-candidates[data-eid] table + #discovery-candidates-msg. */
   ready(function () {
     var box = document.getElementById("discovery-candidates");
     if (!box || box.dataset.dcBound) return;
@@ -1686,15 +1668,10 @@
   });
 })();
 
-/* ======== Page scripts W-A (merged from carbon-pages-a.js in Phase 7) ======== */
-/* W-A page scripts (written in Phase 5 as carbon-pages-a.js).
-   Wrap in an IIFE, key on page ids, and no-op when they are absent. */
 (function () {
   "use strict";
   function ready(fn) { if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fn); else fn(); }
 
-  /* P02 register: live "passwords match" hint + block submit on mismatch (#register-form, #password, #confirm, #reg_pw_match).
-     The shared #pwform port in attestra.js covers invite/reset; register keeps its own form id. */
   ready(function () {
     var form = document.getElementById("register-form");
     if (!form || form.dataset.waPwBound) return;
@@ -1715,18 +1692,7 @@
   });
 })();
 
-/* ======== Page scripts W-B (merged from carbon-pages-b.js in Phase 7) ======== */
-/* W-B page scripts (written in Phase 5 as carbon-pages-b.js).
-   Wrap in an IIFE, key on page ids, and no-op when they are absent. */
 
-/* New-engagement wizard (P09–P18) - progressive enhancement of form#new_eng_form[data-wiz].
-   Without JS the template is one long form posting /engagements/new (D41). With JS:
-   7 steps, per-step validation, review, then
-     fetch POST /engagements/new  -> eid from the redirected URL
-     POST each filled target       -> /engagements/{eid}/targets        (urlencoded, engagement.html field names)
-     POST the authorization        -> /engagements/{eid}/authorizations (multipart, #auth_form field names)
-     location = /engagements/{eid}?msg=<server msg>[&error=…]#scope
-   No new endpoints. Framework recommend/clear/add-more stay in attestra.js (initNewEngagementFrameworks). */
 (function () {
   "use strict";
 
@@ -1851,7 +1817,7 @@
     }
     var identHints = {
       web_app: "https://staging.client.com", api: "https://api.staging.client.com/v1",
-      host: "10.0.4.0/24 or app01.client.internal", repo: "github.com/client/payments-service",
+      host: "203.0.113.0/24 or app01.client.internal", repo: "github.com/client/payments-service",
       image: "registry.client.com/shop/api", cloud_account: "AWS 123456789012",
       mobile_app: "com.client.app (Android) / id123456 (iOS)"
     };
@@ -2053,7 +2019,6 @@
       if (current < LAST) { ev.preventDefault(); go(current + 1); }
     });
 
-    /* (An open custom select is positioned against the viewport by the shared .asel code, so the step body never scrolls or jumps.) */
 
     /* ------------------------------------------------------------ submit */
     function finalUrl(resp) { try { return new URL(resp.url, location.href); } catch (e) { return null; } }
@@ -2173,9 +2138,6 @@
   else init();
 })();
 
-/* ======== Page scripts W-C (merged from carbon-pages-c.js in Phase 7) ======== */
-/* W-C page scripts (written in Phase 5 as carbon-pages-c.js).
-   Wrap in an IIFE, key on page ids, and no-op when they are absent. */
 (function () {
   "use strict";
   /* Engagement workspace (engagement.html, main.pg-eng): mirror the CSS :target tab switching into
@@ -2217,10 +2179,6 @@
   else initEngTabs();
 })();
 
-/* ======== Page scripts W-D (merged from carbon-pages-d.js in Phase 7) ======== */
-/* W-D page scripts (written in Phase 5 as carbon-pages-d.js).
-   Wrap in an IIFE, key on page ids, and no-op when they are absent.
-   Pages: finding detail (main.pg-find), target detail (main.pg-asset), engagement sub-pages (main.pg-sub). */
 (function () {
   "use strict";
 
@@ -2245,8 +2203,6 @@
     }
   }
 
-  /* The custom select (attestra.js .asel) re-syncs its visible label on the native "change" event.
-     Programmatic or browser-restored values (back/forward cache, form autofill) don't fire it, so nudge it. */
   function syncSelect(sel) {
     if (!sel) return;
     var ev;
@@ -2260,7 +2216,6 @@
   }
 
   function controlFor(sel) {
-    // Visible control for a native select: the .asel trigger when enhanced, else the select itself.
     var wrap = sel && sel.closest ? sel.closest(".asel") : null;
     var trig = wrap ? wrap.querySelector(".asel-trigger") : null;
     return trig || sel;
@@ -2293,7 +2248,6 @@
     }
 
     if (form && to) {
-      // Keep the themed select's label in step with the native value (covers bfcache / autofill restores).
       syncSelect(to);
       to.addEventListener("change", function () {
         if (to.value !== "false_positive") clearNoteError();
@@ -2337,7 +2291,6 @@
       });
     });
 
-    // Arriving from the server's risk redirect (?accept_risk=1) or a #accept-risk link: bring the form into view.
     var params = new URLSearchParams(window.location.search);
     if (risk && (params.get("accept_risk") === "1" || window.location.hash === "#accept-risk")) {
       setTimeout(function () { reveal(risk, expires || rationale); }, 60);
@@ -2432,7 +2385,6 @@
     });
   }
 
-  /* Auth profile create: secret required except method=none; label follows method. */
   function initAuthProfileForm(main) {
     var method = document.getElementById("ap_method");
     var secret = document.getElementById("ap_secret");
@@ -2479,15 +2431,6 @@
   window.AttestraPagesD = { syncSelect: syncSelect, setSelectValue: setSelectValue };
 })();
 
-/* ======== Page scripts W-E (merged from carbon-pages-e.js in Phase 7) ======== */
-/* W-E page scripts (written in Phase 5 as carbon-pages-e.js).
-   Wrap in an IIFE, key on page ids, and no-op when they are absent.
-   Replaces the CSP-blocked inline handlers on W-E pages (onchange / onfocus attributes):
-   - select[data-autosubmit]  submits its GET form on change (domain ownership, credits, admin status filters)
-   - select[data-nav="/path"] navigates to /path?<name>=<value> on change (AI provider, email alerts, ownership validity)
-   - #kind + [data-share-kind]  shows only the id field the chosen share kind needs (share links)
-   - #link (users_link.html)    selects the one-time link on focus
-   The custom select (attestra.js) keeps the native <select> and fires "change" on it, so these listeners work with it. */
 (function () {
   "use strict";
   function ready(fn) { if (document.readyState !== "loading") fn(); else document.addEventListener("DOMContentLoaded", fn); }
@@ -2523,10 +2466,22 @@
       sync();
     }
 
-    /* One-time invite / reset link: select the whole value on focus. */
     var link = document.getElementById("link");
     if (link && link.tagName === "INPUT" && link.readOnly) {
       link.addEventListener("focus", function () { link.select(); });
     }
   });
+})();
+
+(function () {
+  "use strict";
+  function applyBarWidths() {
+    var nodes = document.querySelectorAll("[data-w]");
+    for (var i = 0; i < nodes.length; i++) {
+      var w = parseFloat(nodes[i].getAttribute("data-w"));
+      if (isFinite(w)) nodes[i].style.width = w + "%";
+    }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", applyBarWidths);
+  else applyBarWidths();
 })();

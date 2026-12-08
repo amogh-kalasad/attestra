@@ -23,7 +23,7 @@
       <td class="num">{{ r.false_positive }}</td>
       <td class="rate-cell">
         <span class="rate-val">{{ "%.1f"|format(r.rate * 100) }}%{% if r.total < small_sample %} <span class="meta">(small sample, n={{ r.total }})</span>{% endif %}</span>
-        <span class="rate-bar" aria-hidden="true"><span style="width:{{ [[r.rate * 100, 0]|max, 100]|min|round(1) }}%"></span></span>
+        <span class="rate-bar" aria-hidden="true"><span data-w="{{ [[r.rate * 100, 0]|max, 100]|min|round(1) }}"></span></span>
       </td>
     </tr>
     {% else %}

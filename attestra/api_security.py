@@ -66,23 +66,109 @@ def _hsts_enabled() -> bool:
     return cookie_secure()
 
 
+# --- VAPT F-1 / F-21: enforcing CSP, standard headers, no-store on dynamic responses -----------------
+# Default policy for every app page and API response. Fallback-independent: each fetch directive is
+# listed explicitly so a missing directive can never fall back to something looser. No 'unsafe-inline'
+# and no third-party hosts: the UI ships no inline <script>/<style>/style="" (JSON data blocks such as
+# <script type="application/json"> are not executed and are not governed by script-src).
+APP_CSP = "; ".join(
+    [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self'",
+        "img-src 'self' data:",  # data: = inline SVG icons in attestra.css
+        "font-src 'self'",
+        "connect-src 'self'",
+        "media-src 'self'",
+        "manifest-src 'self'",
+        "worker-src 'self'",
+        "frame-src 'none'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    ]
+)
+# Sealed report HTML (/reports/{id}, /reports/{id}/sealed) is a self-contained document with an inline
+# <style> block and style="" attributes (also used for the PDF/Word pipeline) and no scripts at all.
+REPORT_CSP = "; ".join(
+    [
+        "default-src 'none'",
+        "script-src 'none'",
+        "style-src 'unsafe-inline'",  # KEPT: report documents are styled inline; scripts are fully blocked
+        "img-src 'self' data:",
+        "font-src 'self' data:",
+        "connect-src 'none'",
+        "frame-src 'none'",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'none'",
+        "frame-ancestors 'none'",
+    ]
+)
+_REPORT_VIEW_RE = re.compile(r"^/reports/\d+(?:/sealed)?/?$")
+_INLINE_SCRIPT_RE = re.compile(rb"<script(?![^>]*\bsrc\s*=)(?![^>]*\btype\s*=\s*[\"']application/json)[^>]*>(.*?)</script>", re.I | re.S)
+NO_STORE = "no-store, no-cache, must-revalidate"
+PERMISSIONS_POLICY = "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+# Paths whose caching is intentionally kept (versioned/public assets).
+_CACHEABLE_PREFIXES = ("/static/", "/docs-assets/")
+
+
+def _docs_csp(inline_scripts: list[bytes]) -> str:
+    """Policy for Swagger UI (/docs). Scripts: same origin only; the few inline <script> blocks FastAPI may
+    emit (e.g. /docs/oauth2-redirect) are allowed by SHA-256 hash, never by 'unsafe-inline'."""
+    import base64
+    import hashlib
+
+    script_src = ["'self'"] + [
+        "'sha256-" + base64.b64encode(hashlib.sha256(b).digest()).decode() + "'" for b in inline_scripts
+    ]
+    return "; ".join(
+        [
+            "default-src 'self'",
+            "script-src " + " ".join(script_src),
+            # KEPT 'unsafe-inline' (docs only): Swagger UI renders inline style attributes/elements.
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data:",
+            "font-src 'self' data:",
+            "connect-src 'self'",
+            "worker-src 'self' blob:",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+            "frame-ancestors 'none'",
+        ]
+    )
+
+
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
         response = await call_next(request)
+        path = request.url.path
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
-        if request.url.path in ("/docs", "/redoc"):
-            # API docs pages load Swagger UI / ReDoc from the jsDelivr CDN.
-            csp = (
-                "default-src 'self'; img-src 'self' data: https://fastapi.tiangolo.com; "
-                "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-                "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-                "worker-src blob:; frame-ancestors 'none'"
-            )
+        response.headers.setdefault("Permissions-Policy", PERMISSIONS_POLICY)
+        if path == "/docs" or path.startswith("/docs/") or path == "/redoc":
+            ctype = (response.headers.get("content-type") or "").lower()
+            inline: list[bytes] = []
+            if ctype.startswith("text/html") and hasattr(response, "body_iterator"):
+                chunks = [c async for c in response.body_iterator]
+                body = b"".join(c if isinstance(c, bytes) else str(c).encode() for c in chunks)
+                inline = [m.group(1) for m in _INLINE_SCRIPT_RE.finditer(body)]
+                rebuilt = Response(content=body, status_code=response.status_code)
+                rebuilt.raw_headers = list(response.raw_headers)
+                response = rebuilt
+            csp = _docs_csp(inline)
+        elif _REPORT_VIEW_RE.match(path):
+            csp = REPORT_CSP
         else:
-            csp = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
+            csp = APP_CSP
         response.headers.setdefault("Content-Security-Policy", csp)
+        # F-21: authenticated/dynamic responses must not be stored by browsers or shared caches.
+        if not path.startswith(_CACHEABLE_PREFIXES):
+            response.headers.setdefault("Cache-Control", NO_STORE)
+            response.headers.setdefault("Pragma", "no-cache")
         if _hsts_enabled():  # SEC-002: only when the site is served over HTTPS
             response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         return response

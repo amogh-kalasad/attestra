@@ -61,7 +61,7 @@
       <li class="trend-row">
         <span class="trend-week mono">{{ w.week_start }}</span>
         <span class="trend-track" role="img" aria-label="{{ w.opened }} opened in the week of {{ w.week_start }}">
-          {% if w.opened %}<span class="trend-fill" style="width:{{ [((w.opened / max_opened.v) * 100)|round(1), 2]|max }}%"></span>{% else %}<span class="trend-dot"></span>{% endif %}
+          {% if w.opened %}<span class="trend-fill" data-w="{{ [((w.opened / max_opened.v) * 100)|round(1), 2]|max }}"></span>{% else %}<span class="trend-dot"></span>{% endif %}
         </span>
         <span class="trend-n mono">{{ w.opened }}</span>
       </li>

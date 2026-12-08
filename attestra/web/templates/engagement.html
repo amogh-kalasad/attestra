@@ -74,7 +74,7 @@
 </nav>
 <div class="tab-panels">
 <section class="tp tp-default" id="p-findings">
-<!-- ============================================================ FINDINGS -->
+{# ============================================================ FINDINGS #}
 <div class="card" id="findings">
   <h2>Findings (ranked by risk)</h2>
   <div class="row eng-exports">
@@ -210,7 +210,7 @@
 </div>
 </section>
 <section class="tp" id="p-scope">
-<!-- ============================================================ SCOPE -->
+{# ============================================================ SCOPE #}
 <div class="card" id="scope">
   <h2>Signed authorization</h2>
   <p class="meta">The client's signed letter or rules of engagement, and the environments it approves. Scans and imports are only allowed for targets in an authorized environment.</p>
@@ -410,7 +410,7 @@
 </div>
 </section>
 <section class="tp" id="p-plan">
-<!-- ============================================================ TEST PLAN -->
+{# ============================================================ TEST PLAN #}
 <div class="card" id="plan">
   <h2>Test plan and coverage</h2>
   <p class="meta">What is planned against each target, which tool results to import as evidence, and what has arrived so far.</p>
@@ -432,7 +432,7 @@
 </div>
 </section>
 <section class="tp" id="p-scans">
-<!-- ============================================================ SCANS -->
+{# ============================================================ SCANS #}
 <div class="card" id="scans">
   <h2>Automated scans</h2>
   <p class="meta">Run a scanner against one target in scope. A scan needs the test window{% if auth_required %}, a valid signed authorization for the target's environment{% endif %}{% if ownership_verification_required %}, verified ownership for web/API/host targets{% endif %}, and, for the active profile, intrusive tests allowed on the target.{% if auth_bypass or ownership_bypass %} Local testing gates are bypassed (<span class="mono">{{ local_bypass_status }}</span>):{% if auth_bypass %} signed authorization{% endif %}{% if auth_bypass and ownership_bypass %} and{% endif %}{% if ownership_bypass %} ownership verification{% endif %}. Bypass is not cryptographic verification.{% elif not auth_required or not ownership_verification_required %} Optional gates are off in this deployment.{% endif %}</p>
@@ -537,7 +537,7 @@
 {% if discovery_enabled and can(prole, "finding.read") %}{% include "_discovery_candidates.html" %}{% endif %}
 
 {% if automated_vapt_enabled %}
-<!-- ============================================================ PRODUCTION SAFE-MUTATION APPROVALS -->
+{# ============================================================ PRODUCTION SAFE-MUTATION APPROVALS #}
 <div class="card" id="mutation-approvals">
   <h2>Production safe-mutation approvals</h2>
   <p class="meta">Four-eyes, one-time grants for supervised T22 body mutation against a <b>customer-designated synthetic test record</b> only. Feature flag {{ "ON" if production_safe_mutation_enabled else "OFF (requests still stored; execution remains blocked)" }}. Requester cannot approve their own request. DELETE and bulk writes are never allowed. See operator runbook.</p>
@@ -614,7 +614,7 @@
   {% endif %}
 </div>
 
-<!-- ============================================================ ELITE AUTOMATED TESTING -->
+{# ============================================================ ELITE AUTOMATED TESTING #}
 <div class="card" id="automated-testing">
   <h2>Automated security testing</h2>
   <p class="meta">Queue approved test cases against an in-scope target. The worker picks up QUEUED runs (same process as ZAP/Nuclei); this page refreshes status automatically. One test-run credit is used per queued execution when subscription enforcement is on. Evidence and validation results appear below when a run finishes.</p>
@@ -740,7 +740,7 @@
 </div>
 {% endif %}
 
-<!-- ============================================================ IMPORT -->
+{# ============================================================ IMPORT #}
 <div class="card" id="import">
   <h2>Import results</h2>
   <p class="meta">Upload result files from the tools your testers ran under this authorization. Findings are matched to targets by URL, host or path, deduplicated and risk-ranked.</p>
@@ -831,7 +831,7 @@
   </table></div>
 </div>
 
-<!-- ============================================================ PASSED CHECKS (C5) -->
+{# ============================================================ PASSED CHECKS (C5) #}
 <div class="card" id="passed-checks">
   <h2>Passed checks</h2>
   <p class="meta">Green rows are checks that ran and passed. Failed rows match findings from the same scan or import. Skipped means the check was not run for this target.</p>
