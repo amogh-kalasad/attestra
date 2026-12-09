@@ -34,9 +34,9 @@ Every piece of evidence can carry a provenance record explaining where it came f
 
 ## Retest outcomes
 
-Retests use eight explicit outcomes; only a confirmed fix closes a finding.
+Retests use explicit outcomes in [[attestra/retest.py#OUTCOMES]] (including `partially_fixed` / `regression`); only a confirmed fix closes a finding.
 
-[[attestra/retest.py#decide_outcome]] maps the requested result plus run validity to an outcome; [[attestra/retest.py#can_close]] is true only for `confirmed_fixed`. Legacy `fixed` / `still_open` map through [[attestra/retest.py#normalize_outcome]]; `Retest.result` keeps the legacy value for compatibility. [[attestra/retest.py#finalize_retest]] accepts `run_validity`; a still-present result reopens with [[attestra/retest.py#regression_link]]. [[attestra/retest.py#retest_public_dict]] exposes outcome detail.
+[[attestra/retest.py#decide_outcome]] maps the requested result plus run validity to an outcome; [[attestra/retest.py#can_close]] is true only for `confirmed_fixed`. Legacy `fixed` / `still_open` map through [[attestra/retest.py#normalize_outcome]]; `Retest.result` keeps the legacy value for compatibility. [[attestra/retest.py#finalize_retest]] accepts `run_validity`; a still-present result reopens with [[attestra/retest.py#regression_link]]. [[attestra/retest.py#retest_public_dict]] exposes outcome detail. Non-rediscovery never auto-closes ([[attestra/remediation/lifecycle.py#flag_not_rediscovered_safely]]). Operator packaging for Engagement #15: `docs/security/ENGAGEMENT_15_RETEST_RUNBOOK.md`.
 
 ## Merge and split history
 

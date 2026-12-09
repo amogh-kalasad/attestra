@@ -45,7 +45,10 @@ class CreateExecutionIn(BaseModel):
     allow_private: bool | None = None
     auth_profile_id: int | None = None
     secondary_auth_profile_id: int | None = None
+    lifecycle_auth_profile_id: int | None = None
     mutation_approval_id: str | None = None
+    # Authorized scanner allowlist: header **name** only; value from env / profile Extra Headers.
+    scanner_allowlist_header: str | None = None
 
 
 class MutationApprovalRequestIn(BaseModel):
@@ -128,7 +131,9 @@ def create_engagement_execution(eid: int, body: CreateExecutionIn, principal=Dep
                 allow_private=body.allow_private,
                 auth_profile_id=body.auth_profile_id,
                 secondary_auth_profile_id=body.secondary_auth_profile_id,
+                lifecycle_auth_profile_id=body.lifecycle_auth_profile_id,
                 mutation_approval_id=body.mutation_approval_id,
+                scanner_allowlist_header=body.scanner_allowlist_header,
             )
             return orch.execution_public_dict(ex)
     except services.ServiceError as e:
@@ -506,7 +511,11 @@ async def ui_create_execution(
         secondary_pid = _optional_form_id(
             form.get("secondary_auth_profile_id"), field="secondary auth profile"
         )
+        lifecycle_pid = _optional_form_id(
+            form.get("lifecycle_auth_profile_id"), field="lifecycle auth profile"
+        )
         mutation_approval_id = str(form.get("mutation_approval_id") or "").strip() or None
+        scanner_allowlist_header = str(form.get("scanner_allowlist_header") or "").strip() or None
         with db.session() as s:
             orch.create_execution(
                 s,
@@ -518,7 +527,9 @@ async def ui_create_execution(
                 profile=profile,
                 auth_profile_id=primary_pid,
                 secondary_auth_profile_id=secondary_pid,
+                lifecycle_auth_profile_id=lifecycle_pid,
                 mutation_approval_id=mutation_approval_id,
+                scanner_allowlist_header=scanner_allowlist_header,
             )
         return RedirectResponse(f"/engagements/{eid}#automated-testing", status_code=303)
     except services.ServiceError as e:

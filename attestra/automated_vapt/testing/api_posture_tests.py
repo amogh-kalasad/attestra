@@ -3,7 +3,12 @@
 Tier T0. Reads response headers from traffic the run **already** captured (T01
 ``_http_pairs``). Only when there is no captured traffic and ``ATTESTRA_PROBES_WEB_SAFE``
 is on does it send up to 3 plain GETs to known API URLs. Never a burst, never a
-rate-limit trigger attempt.
+rate-limit trigger attempt, and **never** a mutating fuzzer.
+
+Engagement #14 "APIPOST mutation" intent is owned by catalogue **T22** (gated
+POST/PUT/PATCH body mutation + intrusive policy), not by this module. APIPOST
+does not claim mass-assignment or state-changing POST coverage — see
+``docs/security/ENGAGEMENT_14_APIPOST_VS_T22.md``.
 
 - Rate-limit headers: IETF ``RateLimit`` / ``RateLimit-Policy``, ``X-RateLimit-*``,
   ``Retry-After``. Missing headers are **informational only**.
@@ -11,7 +16,8 @@ rate-limit trigger attempt.
   query values and version response headers, from captured URLs, JS-discovered
   endpoints and imported API specs. More than one live major version is an info note.
 
-``finding_candidate`` is always False.
+``finding_candidate`` is always False. Observations include
+``mutation_coverage: "see_T22"`` for report honesty.
 """
 
 from __future__ import annotations
@@ -227,6 +233,8 @@ def run(client, base_url: str, **kwargs) -> dict[str, Any]:
             "rate_limit": {"responses": rl_rows, "with_headers": len(with_rl), "total": len(rl_rows)},
             "versions": {"seen": versions, "majors": majors, "headers": vh},
             "informational": info,
+            # Eng14 honesty: state-changing POST / mass-assignment is T22, not APIPOST.
+            "mutation_coverage": "see_T22",
         },
         finding=False,
         detail=detail,

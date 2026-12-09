@@ -233,15 +233,24 @@ def run_dom(client, base_url: str, **kwargs) -> dict[str, Any]:
 
 
 def run_stored(client, base_url: str, **kwargs) -> dict[str, Any]:
-    """Stored XSS: post canary to lab guestbook, confirm HTML reflection, then delete.
+    """Stored XSS: post canary to a discovered or lab write sink, confirm HTML reflection, then delete.
+
+    Prefers comment/guestbook-like sinks from capture / JS / write-body inventory
+    ([[attestra/automated_vapt/testing/sink_discovery.py#resolve_sinks]]); falls back to
+    lab ``/api/comments`` → ``/guestbook`` when inventory is empty. Engagement runs with
+    no usable sink (all 404/405) return SKIPPED ``no_stored_xss_sink`` — never PASSED.
 
     Runs only when the FND-02 decision for this execution allows XSSSTORE
     (``ctx.extra["_intrusive_policy"]``); ``force=True`` is honoured for lab mock
     clients only (unit tests).
     """
+    from urllib.parse import urlsplit
+
     from attestra.automated_vapt.core import intrusive_policy
+    from attestra.automated_vapt.core.response_classifier import is_blocking, skip_reason_for
     from attestra.automated_vapt.testing._http import clear_cookies, login
     from attestra.automated_vapt.testing._session import is_lab_client
+    from attestra.automated_vapt.testing import sink_discovery as sinks
 
     decision = intrusive_policy.decision_from_ctx(kwargs.get("ctx"), "XSSSTORE")
     if not decision.allow and not (kwargs.get("force") and is_lab_client(client)):
@@ -253,56 +262,150 @@ def run_stored(client, base_url: str, **kwargs) -> dict[str, Any]:
             "XSSSTORE",
             "xss",
             SKIP_NO_AUTH_SESSION,
-            "engagement login profile not ready; skipped lab guestbook stored-XSS probes",
+            "engagement login profile not ready; skipped stored-XSS probes",
         )
 
+    resolved = sinks.resolve_sinks(
+        base_url, kwargs.get("ctx"), kind=sinks.KIND_STORED_XSS, max_sinks=sinks.MAX_SINKS
+    )
     marker = new_canary(tag="STORED")
     payload = xss_canary_payload(marker)
-    comment_url = absolute(base_url, "/api/comments")
-    session_headers = {}
-    if auth is not None and hasattr(auth, "headers_for"):
-        session_headers = auth.headers_for(comment_url, base_url) or {}
-    elif sess_mode == "lab":
+    samples: list = []
+    sinks_tried: list[dict[str, Any]] = []
+    finding = False
+    finding_detail = ""
+    evidence = []
+    last_contexts: list[str] = []
+    cleanup_attempted = False
+    used_source = resolved.sink_source
+    used_path = ""
+    used_read = ""
+    post_status = 0
+    cid = None
+    missing_only = True
+
+    if sess_mode == "lab" and auth is None:
         try:
             clear_cookies(client)
             login(client, base_url, "account_a", "account-a-pass")
         except Exception:
             pass
-    post = client.post(comment_url, json={"text": payload}, headers=session_headers or None)
-    post_status = int(getattr(post, "status_code", 0) or 0)
-    samples = [classify_httpx(post, authed=auth is not None)]
-    cid = None
-    try:
-        cid = int((post.json() or {}).get("id") or 0) or None
-    except Exception:
-        cid = None
-    guestbook = absolute(base_url, "/guestbook")
-    if auth is not None:
-        page = request_auth(client, "GET", guestbook, auth, base_url, follow_redirects=False)
-    else:
-        page = request_pair(client, "GET", guestbook, follow_redirects=False)
-    ctype = ""
-    for hk, hv in (page.response_headers or {}).items():
-        if hk.lower() == "content-type":
-            ctype = hv
-            break
-    body = page.response_body or ""
-    samples.append(classify_pair(page, authed=auth is not None))
-    # Require the quote-break / angle-bracket payload literally — marker alone can
-    # appear inside a properly HTML-escaped guestbook and must not count as XSS.
-    finding = reflected_unencoded_in_html(payload, body, content_type=ctype)
-    if not finding and f"<{marker}>" in body:
-        finding = True
-    # Cleanup stored canary when delete API exists.
-    if cid:
+
+    for sink in resolved.sinks:
+        write_url = sink.write_url
+        read_url = sink.read_url or absolute(base_url, sinks.LAB_COMMENT_READ)
+        session_headers = {}
+        if auth is not None and hasattr(auth, "headers_for"):
+            session_headers = auth.headers_for(write_url, base_url) or {}
         try:
-            client.request(
-                "DELETE",
-                absolute(base_url, f"/api/comments/{cid}"),
+            post = client.request(
+                sink.method or "POST",
+                write_url,
+                json={sink.body_field or "text": payload},
                 headers=session_headers or None,
             )
+        except Exception as exc:  # noqa: BLE001
+            sinks_tried.append({"path": sink.path, "error": type(exc).__name__, "source": sink.source})
+            continue
+        post_status = int(getattr(post, "status_code", 0) or 0)
+        samples.append(classify_httpx(post, authed=auth is not None))
+        if is_blocking(samples[-1]):
+            sinks_tried.append(
+                {
+                    "path": sink.path,
+                    "post_status": post_status,
+                    "response_class": samples[-1].cls.value,
+                    "source": sink.source,
+                }
+            )
+            result = {
+                "test_id": "XSSSTORE",
+                "category": "xss",
+                "status_hint": "BLOCKED",
+                "skip_reason": skip_reason_for(samples),
+                "observations": {
+                    "mode": "stored",
+                    "sink_source": sink.source,
+                    "sinks_tried": sinks_tried,
+                    "paths_tried": [s.get("path") for s in sinks_tried if s.get("path")],
+                    "detail": "stored XSS write answered by WAF/challenge/rate limit",
+                    "canary": marker,
+                },
+                "finding_candidate": False,
+                "evidence_hints": [],
+                "policy_decision": decision.to_json(),
+                "validity_samples": samples_to_json(samples),
+            }
+            return mark_blocked_if_needed(result, samples)
+
+        read_path = urlsplit(read_url).path or read_url
+        row = {"path": sink.path, "post_status": post_status, "source": sink.source, "read_path": read_path}
+        sinks_tried.append(row)
+        if sinks.is_missing_endpoint_status(post_status):
+            continue
+        missing_only = False
+        used_source = sink.source
+        used_path = sink.path
+        used_read = read_path
+        cid = None
+        try:
+            cid = int((post.json() or {}).get("id") or 0) or None
         except Exception:
-            pass
+            cid = None
+        if auth is not None:
+            page = request_auth(client, "GET", read_url, auth, base_url, follow_redirects=False)
+        else:
+            page = request_pair(client, "GET", read_url, follow_redirects=False)
+        ctype = ""
+        for hk, hv in (page.response_headers or {}).items():
+            if hk.lower() == "content-type":
+                ctype = hv
+                break
+        body = page.response_body or ""
+        samples.append(classify_pair(page, authed=auth is not None))
+        # Require the quote-break / angle-bracket payload literally — marker alone can
+        # appear inside a properly HTML-escaped guestbook and must not count as XSS.
+        hit = reflected_unencoded_in_html(payload, body, content_type=ctype)
+        if not hit and f"<{marker}>" in body:
+            hit = True
+        last_contexts = classify_reflection_context(marker, body)
+        row["reflected"] = hit
+        # Cleanup stored canary when delete API exists (lab comments id pattern).
+        if cid:
+            cleanup_attempted = True
+            try:
+                del_url = write_url.rstrip("/") + f"/{cid}"
+                client.request("DELETE", del_url, headers=session_headers or None)
+            except Exception:
+                pass
+        if hit and not finding:
+            finding = True
+            finding_detail = f"stored XSS canary reflected unencoded at {sink.path} → {used_read}"
+            evidence.append(page)
+            break
+
+    if missing_only and not finding:
+        return {
+            "test_id": "XSSSTORE",
+            "category": "xss",
+            "status_hint": "SKIPPED",
+            "skip_reason": sinks.SKIP_NO_STORED_XSS_SINK,
+            "observations": {
+                "mode": "stored",
+                "sink_source": resolved.sink_source,
+                "sinks_tried": sinks_tried,
+                "paths_tried": [s.get("path") for s in sinks_tried if s.get("path")],
+                "inventory_paths": resolved.inventory_paths[:20],
+                "detail": "no usable stored-XSS write sink after discovery / lab default (404/405)",
+                "canary": marker,
+                "lab_default_used": resolved.sink_source == sinks.SOURCE_LAB_DEFAULT,
+            },
+            "finding_candidate": False,
+            "evidence_hints": [],
+            "policy_decision": decision.to_json(),
+            "validity_samples": samples_to_json(samples),
+        }
+
     result = {
         "test_id": "XSSSTORE",
         "category": "xss",
@@ -312,13 +415,19 @@ def run_stored(client, base_url: str, **kwargs) -> dict[str, Any]:
             "comment_id": cid,
             "canary": marker,
             "reflected": finding,
-            "contexts": classify_reflection_context(marker, body),
-            "cleanup_attempted": bool(cid),
+            "contexts": last_contexts,
+            "cleanup_attempted": cleanup_attempted,
+            "sink_source": used_source,
+            "sink_path": used_path,
+            "read_path": used_read,
+            "sinks_tried": sinks_tried,
+            "paths_tried": [s.get("path") for s in sinks_tried if s.get("path")],
+            "lab_default_used": used_source == sinks.SOURCE_LAB_DEFAULT,
         },
         "finding_candidate": finding,
-        "detail": "stored XSS canary reflected unencoded in guestbook" if finding else "stored canary not reflected raw",
-        "evidence_pairs": [page] if finding else [],
-        "evidence_hints": ["POST /api/comments → GET /guestbook"],
+        "detail": finding_detail or "stored canary not reflected raw",
+        "evidence_pairs": evidence,
+        "evidence_hints": [f"POST {used_path or '/api/comments'} → GET {used_read or '/guestbook'}"],
         "policy_decision": decision.to_json(),
         "validity_samples": samples_to_json(samples),
     }

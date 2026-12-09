@@ -220,7 +220,12 @@ def _auth_ids_from_execution(ex: AutomatedTestExecution) -> dict[str, int]:
     if not isinstance(stored, dict):
         return {}
     out: dict[str, int] = {}
-    for key in ("auth_profile_id", "secondary_auth_profile_id", "auth_profile_id_secondary"):
+    for key in (
+        "auth_profile_id",
+        "secondary_auth_profile_id",
+        "auth_profile_id_secondary",
+        "lifecycle_auth_profile_id",
+    ):
         raw = stored.get(key)
         if raw in (None, "", 0):
             continue
@@ -265,6 +270,76 @@ def _hydrate_mutation_approval(ctx: TestContext, ex: AutomatedTestExecution) -> 
             ctx.extra.setdefault(key, meta[key])
 
 
+def _hydrate_scanner_allowlist(ctx: TestContext, ex: AutomatedTestExecution) -> None:
+    """Copy allowlist header **name** from queued meta (never a secret value)."""
+    meta = _queued_meta_from_execution(ex)
+    name = str(meta.get("scanner_allowlist_header") or "").strip()
+    if name:
+        ctx.extra.setdefault("scanner_allowlist_header", name)
+    # In-process dict may already carry header+value for lab tests; leave it alone.
+    raw = meta.get("scanner_allowlist")
+    if isinstance(raw, dict) and "scanner_allowlist" not in ctx.extra:
+        # Persist only the name if a mistaken value was queued; drop the value key.
+        hdr = str(raw.get("header") or raw.get("name") or "").strip()
+        if hdr:
+            ctx.extra.setdefault("scanner_allowlist_header", hdr)
+
+
+def _init_waf_status(ctx: TestContext, ex: AutomatedTestExecution) -> None:
+    """Ensure ``ctx.extra['_waf']`` exists; seed from prior run when available."""
+    from attestra.automated_vapt.core import waf_status as waf
+
+    if isinstance(ctx.extra.get("_waf"), dict):
+        status = ctx.extra["_waf"]
+    else:
+        status = waf.empty_waf_status()
+        ctx.extra["_waf"] = status
+    name = waf.allowlist_public_name(ctx.extra)
+    if name:
+        status["allowlist_header"] = name
+    prior_waf = None
+    previous_validity = None
+    try:
+        stored = _queued_meta_from_execution(ex)
+        if isinstance(stored.get("_waf"), dict):
+            prior_waf = stored.get("_waf")
+        rv_blob = stored.get("run_validity")
+        if isinstance(rv_blob, dict):
+            previous_validity = str(rv_blob.get("state") or "") or None
+        elif isinstance(stored.get("previous_validity"), str):
+            previous_validity = stored.get("previous_validity")
+    except Exception:  # noqa: BLE001 - seeding is best-effort
+        prior_waf = None
+    waf.seed_waf_from_prior(status, prior_waf=prior_waf, previous_validity=previous_validity)
+
+
+def _apply_allowlist_to_sessions(ctx: TestContext) -> None:
+    """Inject authorized scanner allowlist into primary/secondary SessionAuth extras."""
+    from attestra.automated_vapt.core import waf_status as waf
+
+    name = None
+    for key in ("_session_auth", "_secondary_session_auth"):
+        auth = ctx.extra.get(key)
+        if auth is None:
+            continue
+        applied = waf.apply_scanner_allowlist(auth, ctx.extra)
+        if applied:
+            name = applied
+    if name and isinstance(ctx.extra.get("_waf"), dict):
+        ctx.extra["_waf"]["allowlist_header"] = name
+    elif name:
+        status = waf.empty_waf_status()
+        status["allowlist_header"] = name
+        ctx.extra["_waf"] = status
+    # Allowlist-only: ensure a SessionAuth shell exists so probes can send extras.
+    if name and "_session_auth" not in ctx.extra:
+        from attestra.automated_vapt.core.session_auth import SessionAuth
+
+        shell = SessionAuth(status="none", note="scanner allowlist headers only")
+        waf.apply_scanner_allowlist(shell, ctx.extra)
+        ctx.extra["_session_auth"] = shell
+
+
 def create_execution(
     s: Session,
     *,
@@ -277,7 +352,9 @@ def create_execution(
     allow_private: bool | None = None,
     auth_profile_id: int | str | None = None,
     secondary_auth_profile_id: int | str | None = None,
+    lifecycle_auth_profile_id: int | str | None = None,
     mutation_approval_id: str | None = None,
+    scanner_allowlist_header: str | None = None,
 ) -> AutomatedTestExecution:
     """Queue an approved Elite test execution for an engagement asset."""
     guard.require_feature_enabled()
@@ -305,6 +382,9 @@ def create_execution(
     secondary_pid = _parse_optional_profile_id(
         secondary_auth_profile_id, field="secondary auth profile"
     )
+    lifecycle_pid = _parse_optional_profile_id(
+        lifecycle_auth_profile_id, field="lifecycle auth profile"
+    )
     if primary_pid is not None:
         _load_engagement_auth_profile(
             s,
@@ -323,6 +403,15 @@ def create_execution(
             profile_id=secondary_pid,
             field="secondary auth profile",
         )
+    if lifecycle_pid is not None:
+        _load_engagement_auth_profile(
+            s,
+            engagement_id=eng.id,
+            tenant_id=eng.tenant_id,
+            asset_id=asset.id,
+            profile_id=lifecycle_pid,
+            field="lifecycle auth profile",
+        )
     if primary_pid is not None and secondary_pid is not None and primary_pid == secondary_pid:
         raise ServiceError("secondary auth profile must be different from the primary profile")
     request_meta: dict[str, Any] = {}
@@ -330,6 +419,8 @@ def create_execution(
         request_meta["auth_profile_id"] = primary_pid
     if secondary_pid is not None:
         request_meta["secondary_auth_profile_id"] = secondary_pid
+    if lifecycle_pid is not None:
+        request_meta["lifecycle_auth_profile_id"] = lifecycle_pid
     approval_id = str(mutation_approval_id or "").strip()
     if approval_id:
         # Bind the one-time production safe-mutation grant to this queued run.
@@ -346,6 +437,12 @@ def create_execution(
         if row.status not in (_ma.STATUS_PENDING, _ma.STATUS_APPROVED):
             raise ServiceError(f"mutation approval status is {row.status}")
         request_meta["mutation_approval_id"] = row.id
+    # Authorized scanner allowlist: persist header **name** only (value from env / Extra Headers).
+    allow_hdr = str(scanner_allowlist_header or "").strip()
+    if allow_hdr:
+        if "\n" in allow_hdr or "\r" in allow_hdr or ":" in allow_hdr or len(allow_hdr) > 120:
+            raise ServiceError("scanner_allowlist_header must be a single header name")
+        request_meta["scanner_allowlist_header"] = allow_hdr
 
     ex = AutomatedTestExecution(
         engagement_id=eng.id,
@@ -442,6 +539,8 @@ def run_execution(
 
     queued_auth = _hydrate_auth_profile_ids(ctx, ex)
     _hydrate_mutation_approval(ctx, ex)
+    _hydrate_scanner_allowlist(ctx, ex)
+    _init_waf_status(ctx, ex)
 
     # Gap #3: attach production safe-mutation grant facts (if approval id on execution extra)
     # before FND-02 decisions so T22 can be narrowly allowed on production.
@@ -559,6 +658,11 @@ def run_execution(
                         engagement_id=eng.id,
                         target_url=ex.target_base_url,
                     )
+            # Authorized scanner allowlist header (env / Extra Headers / ctx) — never evade challenges.
+            _apply_allowlist_to_sessions(ctx)
+            # SESSLIFE active mode: disposable credentials for login/logout (never the primary session).
+            if "SESSLIFE" in ctx.test_case_ids and "_lifecycle_disposable" not in ctx.extra:
+                _attach_lifecycle_disposable(s, ctx, engagement_id=eng.id, target_url=ex.target_base_url)
             # Relative API paths (JS discovery / T19-T22) go to the asset's API Base URL, else the
             # login profile's same-site refresh URL origin, else the target. Pages stay on the target.
             try:
@@ -582,12 +686,21 @@ def run_execution(
                 # I-05 (opt-in): order cases by tier and skip those whose preconditions are missing.
                 from attestra.automated_vapt.core import planner
 
+                _prior_rv = None
+                try:
+                    _rv0 = (_queued_meta_from_execution(ex).get("run_validity") or {})
+                    if isinstance(_rv0, dict):
+                        _prior_rv = str(_rv0.get("state") or "") or None
+                except Exception:  # noqa: BLE001
+                    _prior_rv = None
                 _plan = planner.plan_cases(
                     ctx.test_case_ids,
                     planner.PlanFacts(
                         has_session="_session_auth" in ctx.extra,
                         has_secondary_session="_secondary_session_auth" in ctx.extra,
+                        # Same-run planner sees seeded prior `_waf` / validity; live updates follow cases.
                         cdn_detected=bool((ctx.extra.get("_waf") or {}).get("detected")),
+                        previous_validity=_prior_rv,
                         intrusive_decisions=ctx.extra.get(intrusive_policy.CTX_KEY),
                     ),
                 )
@@ -638,6 +751,10 @@ def run_execution(
                     results.append(case_result)
                     mid = {"cases": results, "coverage_ledger": coverage_ledger, "policy_decisions": _policy_public}
                     mid.update(queued_auth)
+                    if isinstance(ctx.extra.get("_waf"), dict):
+                        from attestra.automated_vapt.core import waf_status as _waf
+
+                        mid["_waf"] = _waf.public_waf_status(ctx.extra["_waf"])
                     ex.result_json = json.dumps(mid, sort_keys=True)
                     s.flush()
                     continue
@@ -660,6 +777,15 @@ def run_execution(
                         or "production safe-mutation stop"
                     )[:400]
                     _halt = ("production_safe_mutation_stop", stop_msg)
+                # Eng14 Sprint 3: populate `_waf` from validity samples before they are stripped.
+                try:
+                    from attestra.automated_vapt.core import waf_status as _waf
+
+                    _waf.update_ctx_waf_from_case(
+                        ctx.extra, tid, case_result, url=ex.target_base_url
+                    )
+                except Exception:  # noqa: BLE001 - never fail the run on WAF bookkeeping
+                    pass
                 _apply_case_validity(tid, case_result, ctx, _case_validities)
                 if ctx.extra.get("_auth_events"):
                     case_result.setdefault("auth_events", list(ctx.extra["_auth_events"]))
@@ -752,12 +878,18 @@ def run_execution(
                     "run_validity": _aggregate_validity(_case_validities, ctx).to_json(),
                 }
                 mid.update(queued_auth)
+                if isinstance(ctx.extra.get("_waf"), dict):
+                    from attestra.automated_vapt.core import waf_status as _waf
+
+                    mid["_waf"] = _waf.public_waf_status(ctx.extra["_waf"])
                 ex.result_json = json.dumps(mid, sort_keys=True)
                 s.flush()
 
             _run_valid = _aggregate_validity(_case_validities, ctx)
             sess_final = ctx.extra.pop("_session_auth", None)  # in-memory only; never persisted
             ctx.extra.pop("_secondary_session_auth", None)
+            ctx.extra.pop("_lifecycle_disposable", None)  # disposable password; never persisted
+            _waf_final = ctx.extra.pop("_waf", None)
             summary: dict[str, Any] = {
                 "cases": results,
                 "coverage_ledger": coverage_ledger,
@@ -771,6 +903,10 @@ def run_execution(
             if api_inv is not None:
                 summary["api_coverage"] = _api_coverage(api_inv, ctx)
             summary.update(queued_auth)
+            if isinstance(_waf_final, dict):
+                from attestra.automated_vapt.core import waf_status as _waf
+
+                summary["_waf"] = _waf.public_waf_status(_waf_final)
             if sess_final is not None and hasattr(sess_final, "public"):
                 summary["auth"] = sess_final.public()
                 if ctx.extra.get("_auth_events"):
@@ -1041,13 +1177,44 @@ def _record_auth_event(ctx: TestContext, kind: str, note: str, *, test_id: str =
     del events[:-30]
 
 
+def _attach_lifecycle_disposable(s: Session, ctx: TestContext, *, engagement_id: int, target_url: str) -> None:
+    """Populate ``ctx.extra['_lifecycle_disposable']`` for SESSLIFE when a disposable profile is available."""
+    from attestra.automated_vapt.core import session_auth as sa_mod
+
+    life_pid = ctx.extra.get("lifecycle_auth_profile_id")
+    if not life_pid and sa_mod.sesslife_active_env():
+        life_pid = ctx.extra.get("secondary_auth_profile_id") or ctx.extra.get("auth_profile_id_secondary")
+        # Prefer building from secondary only when that session actually loaded.
+        if life_pid and "_secondary_session_auth" not in ctx.extra:
+            life_pid = None
+    if not life_pid:
+        return
+    disposable, skip = sa_mod.build_lifecycle_disposable(
+        s,
+        profile_id=int(life_pid),
+        engagement_id=engagement_id,
+        target_url=target_url,
+    )
+    if disposable is None:
+        if skip:
+            ctx.extra["_lifecycle_disposable_skip_reason"] = skip
+        return
+    ctx.extra["_lifecycle_disposable"] = disposable
+    ctx.extra["lifecycle_auth_profile_id"] = int(life_pid)
+
+
 def _ensure_session_for_case(test_id: str, ctx: TestContext) -> dict[str, Any] | None:
     """Before a session-dependent case, confirm the login is alive (re-login once dead).
 
     Returns a BLOCKED case result when the session was lost and could not be recovered,
-    else ``None`` (run the case). No-op without a ready session / guard or when
-    ``ATTESTRA_AUTH_MIDSCAN_ENABLED=0``.
+    or NOT_TESTED when mid-scan was required but no guard is available; else ``None``
+    (run the case). No-op without a ready session when mid-scan is not required.
     """
+    from attestra.automated_vapt.core.session_auth import (
+        MIDSCAN_GUARD_REQUIRED_NOTE,
+        SKIP_REASON_MIDSCAN_GUARD_REQUIRED,
+    )
+
     if test_id not in _SESSION_DEPENDENT:
         return None
     auth = ctx.extra.get("_session_auth")
@@ -1055,6 +1222,8 @@ def _ensure_session_for_case(test_id: str, ctx: TestContext) -> dict[str, Any] |
         return None
     if getattr(auth, "status", "") == "lost":
         reason = getattr(auth, "note", "") or "session lost earlier in this run"
+        if reason == MIDSCAN_GUARD_REQUIRED_NOTE or SKIP_REASON_MIDSCAN_GUARD_REQUIRED in reason:
+            return _not_tested_case(test_id, reason, auth, skip_reason=SKIP_REASON_MIDSCAN_GUARD_REQUIRED)
         return _blocked_case(test_id, reason, auth)
     if getattr(auth, "status", "") != "ready":
         return None
@@ -1065,6 +1234,8 @@ def _ensure_session_for_case(test_id: str, ctx: TestContext) -> dict[str, Any] |
             _record_auth_event(ctx, "relogin_ok", note, test_id=test_id)
         return None
     _record_auth_event(ctx, "lost", note, test_id=test_id)
+    if note == MIDSCAN_GUARD_REQUIRED_NOTE:
+        return _not_tested_case(test_id, note, auth, skip_reason=SKIP_REASON_MIDSCAN_GUARD_REQUIRED)
     return _blocked_case(test_id, note, auth)
 
 
@@ -1079,6 +1250,27 @@ def _blocked_case(test_id: str, reason: str, auth: Any) -> dict[str, Any]:
         "skip_reason": SKIP_REASON_AUTH_LOST,
         "category": getattr(case, "category", "") if case is not None else "",
         "auth": auth.public() if hasattr(auth, "public") else {"status": "lost"},
+        "endpoints": [],
+        "validation": {},
+    }
+
+
+def _not_tested_case(
+    test_id: str,
+    reason: str,
+    auth: Any,
+    *,
+    skip_reason: str,
+) -> dict[str, Any]:
+    """Honest skip when a session-dependent case cannot run (e.g. mid-scan guard required)."""
+    case = get_test_case(test_id)
+    return {
+        "test_id": test_id,
+        "status": "NOT_TESTED",
+        "detail": f"not tested: {reason}"[:400],
+        "skip_reason": skip_reason,
+        "category": getattr(case, "category", "") if case is not None else "",
+        "auth": auth.public() if hasattr(auth, "public") else {"status": getattr(auth, "status", "lost")},
         "endpoints": [],
         "validation": {},
     }

@@ -143,6 +143,12 @@ Fragmented CSP directive alerts share one concept and fingerprint per origin; di
 
 [[attestra/finding_normalize.py#CSP_WEAK_OR_INCOMPLETE]] / [[attestra/finding_normalize.py#is_csp_weak_or_incomplete]] / [[attestra/finding_normalize.py#csp_fingerprint_kwargs]] collide subtypes on origin. [[attestra/dedup.py#score_observation_against_finding]] soft-merges same [[attestra/finding_normalize.py#security_context_key]]; [[attestra/services.py#import_results]] keeps one [[attestra/finding_normalize.py#CSP_CANONICAL_TITLE]] finding and appends bullets via [[attestra/finding_normalize.py#append_csp_observation]]. Unified pack in [[attestra/remediation/packs.py#REMEDIATION_PACKS]] includes a directive checklist and Turnstile/CDN host note. Never invents Confirmed.
 
+### TLS weak-cipher report grouping
+
+Report-time only: multiple weak-cipher scanner rows on one host fold into one card; DB rows stay separate.
+
+Crossmerge concept `tls:weak-cipher` remains for DB linking. [[attestra/reports/consolidate.py#_REPORT_CONCEPTS]] `report:tls-weak-cipher` folds testssl cipher weak titles and nuclei `weak-cipher-suites` at report time (same-tool allowed like CSP). TLS 1.0/1.1 and cert concepts do not fold in. See [[reports#Generation#TLS weak-cipher report grouping]]; tests [[tests#Engagement 14 Sprint 4 TLS weak-cipher consolidate]].
+
 ### ZAP notices and static cache
 
 ZAP SPA/session-mgmt notices and cache alerts on static or CDN assets are informational, not open vulns.

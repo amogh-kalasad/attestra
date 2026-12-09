@@ -32,6 +32,10 @@ Libraries named on the primary page are inventoried; vulnerability claims need a
 
 [[attestra/supply_chain/frontend_deps.py#component_from_url]] accepts only a full `x.y.z` version from a known file-name or CDN-path shape. [[attestra/supply_chain/frontend_deps.py#assess]] uses [[attestra/intel/osv.py#correlate]]: OSV high confidence is `vulnerable`, medium is `likely_vulnerable`, low stays `unverified_match` (no finding), a newer known release with no advisory is `outdated` (Info). Without `ATTESTRA_FRONTEND_ADVISORY_FILE` the `frontend-deps` check row is `skipped` with the inventory. [[attestra/supply_chain/frontend_deps.py#findings_from_assessment]] emits one finding per component with package, CVEs, fixed version and provenance; [[attestra/importers/webcheck.py#parse]] keeps those fields. The vendored Swagger UI assets are pinned by sha256 in `attestra/supply_chain/vendored_assets.json`.
 
+## Engagement 14 Sprint 5 EXTERNAL checklist
+
+Ops-only Final report F remediations (Cloudflare/WAF, TLS, CAA/SPF/DANE, firewall) live in `docs/security/ENGAGEMENT_14_EXTERNAL_DEPLOYMENT_CHECKLIST.md`; in-repo checks stay in [[tests#Engagement 14 Sprint 5 external checklist]].
+
 ## Tests
 
 Offline coverage in `tests/test_gap_s5_perimeter.py` (no network, no database).

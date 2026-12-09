@@ -8,10 +8,13 @@ any echo from captured evidence.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
+
+# @lat: [[runner#Authenticated scan wiring#Mid-scan session guard]]
 
 _AUTH_HEADER_NAMES = frozenset(
     {
@@ -23,6 +26,18 @@ _AUTH_HEADER_NAMES = frozenset(
         "x-api-key",
     }
 )
+
+_TRUE = ("1", "true", "yes", "on")
+
+# ensure_alive note when ATTESTRA_AUTH_MIDSCAN_REQUIRED is on but no guard is available.
+MIDSCAN_GUARD_REQUIRED_NOTE = "mid-scan guard required but unavailable"
+SKIP_REASON_MIDSCAN_GUARD_REQUIRED = "midscan_guard_required"
+
+
+def midscan_required() -> bool:
+    """``ATTESTRA_AUTH_MIDSCAN_REQUIRED``; unset/false keeps unguarded sessions assumed alive."""
+    raw = os.environ.get("ATTESTRA_AUTH_MIDSCAN_REQUIRED", "").strip().lower()
+    return raw in _TRUE
 
 
 def _non_auth_header_map(headers: dict[str, str] | list[tuple[str, str]] | None) -> dict[str, str]:
@@ -73,6 +88,9 @@ class SessionAuth:
         if self.guard is not None and hasattr(self.guard, "public"):
             g = self.guard.public()
             out["midscan"] = {k: g.get(k) for k in ("enabled", "status", "checks", "relogins", "failed_relogins", "lost_reason")}
+        if self.status == "ready":
+            guard_ok = self.guard is not None and bool(getattr(self.guard, "enabled", False))
+            out["auth_assurance"] = "midscan" if guard_ok else "unguarded"
         return out
 
     def adopt_guard_material(self) -> None:
@@ -88,11 +106,17 @@ class SessionAuth:
     def ensure_alive(self) -> tuple[bool, str]:
         """Liveness check + bounded re-login via the guard. ``(False, reason)`` → status ``lost``.
 
-        Without a guard (no verify path / mid-scan disabled) the session is assumed alive.
+        Without a guard (no verify path / mid-scan disabled) the session is assumed alive unless
+        ``ATTESTRA_AUTH_MIDSCAN_REQUIRED`` is set (opt-in strict).
         """
         if self.status != "ready":
             return self.status == "none", self.note
         if self.guard is None or not getattr(self.guard, "enabled", False):
+            if midscan_required():
+                self.status = "lost"
+                self.note = MIDSCAN_GUARD_REQUIRED_NOTE
+                self.headers = {}
+                return False, MIDSCAN_GUARD_REQUIRED_NOTE
             return True, "no mid-scan guard"
         ok, note = self.guard.check_and_recover()
         if ok:
@@ -237,3 +261,80 @@ def load_session_auth(
             out.note = msg[:200]
         out.headers = {}
         return out
+
+
+def sesslife_active_env() -> bool:
+    """``ATTESTRA_SESSLIFE_ACTIVE``; when set, secondary profile may supply disposable SESSLIFE creds."""
+    raw = os.environ.get("ATTESTRA_SESSLIFE_ACTIVE", "").strip().lower()
+    return raw in _TRUE
+
+
+def build_lifecycle_disposable(
+    s: Any,
+    *,
+    profile_id: int | None,
+    engagement_id: int,
+    target_url: str = "",
+) -> tuple[dict[str, str] | None, str]:
+    """Build in-memory disposable login material for SESSLIFE active mode.
+
+    Returns ``(dict_or_None, skip_reason)``. The dict holds username/password and URLs for
+    the session_lifecycle worker; never log or persist the password. Missing profile,
+    login_url, or secret → ``(None, reason)`` so SESSLIFE stays passive.
+    """
+    if not profile_id:
+        return None, "no lifecycle auth profile"
+    try:
+        from attestra.auth_web import scan_auth as sa
+        from attestra import credentials
+
+        profile = sa.load_profile_for_run(
+            s, SimpleNamespace(auth_profile_id=int(profile_id), engagement_id=engagement_id)
+        )
+        if profile is None:
+            return None, "lifecycle auth profile not found"
+        method = (getattr(profile, "method", None) or "").strip().lower()
+        if method in ("", "none", "sso_bootstrap"):
+            return None, f"lifecycle profile method={method or 'none'} cannot drive active SESSLIFE"
+        cfg = sa._profile_cfg(profile)
+        login_url = str(cfg.get("login_url") or getattr(profile, "login_url", "") or "").strip()
+        if not login_url:
+            return None, "lifecycle profile missing login_url"
+        ref = (getattr(profile, "secret_ref", None) or "").strip()
+        if not ref:
+            return None, "lifecycle profile has no stored secret"
+        password = credentials.get_secret(ref)
+        if not password:
+            return None, "lifecycle profile secret empty"
+        username = str(cfg.get("username") or "").strip()
+        if not username:
+            username = str(getattr(profile, "label", "") or "").strip()
+        if not username:
+            return None, "lifecycle profile missing username"
+        user_field, pass_field = sa._login_fields(cfg, "form")
+        logout_url = str(cfg.get("logout_url") or "").strip() or "/logout"
+        protected = str(
+            cfg.get("protected_path")
+            or cfg.get("verify_url")
+            or cfg.get("success_url")
+            or ""
+        ).strip()
+        if protected and protected.lower().startswith(("http://", "https://")):
+            protected_path = urlsplit(protected).path or "/app"
+        else:
+            protected_path = protected or "/app"
+        out = {
+            "username": username,
+            "password": str(password),
+            "login_url": login_url,
+            "logout_url": logout_url,
+            "protected_path": protected_path,
+            "username_field": str(user_field or "username"),
+            "password_field": str(pass_field or "password"),
+            "profile_label": str(getattr(profile, "label", "") or "")[:100],
+        }
+        # target_url kept for callers that want absolute URLs later; unused here.
+        _ = target_url
+        return out, ""
+    except Exception as exc:  # noqa: BLE001 - value-free skip only
+        return None, f"lifecycle disposable unavailable: {type(exc).__name__}"

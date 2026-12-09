@@ -24,7 +24,7 @@ Precedence: 80% network failures, then session loss (guard or `AUTH_EXPIRED` sam
 
 [[attestra/automated_vapt/core/intrusive_policy.py#decide_from_policy_input]] decides SSRF, UPLOAD, XSSSTORE, and T22 from server-side facts; `APP_ENV` is no longer used for target gating.
 
-Allow needs all of: the per-test flag, an active or intrusive profile, the scope policy allowing the engagement/asset as an active profile, an asset environment in the allowlist (default `dev,demo`; production, prod, live, prd are always refused and refusing to parse), and a cleanup plan acknowledgement for UPLOAD and XSSSTORE. Any error denies. Modules read the stored decision with [[attestra/automated_vapt/core/intrusive_policy.py#decision_from_ctx]], which re-checks the flag and forbidden environments; no stored decision means deny. `force=True` is honoured only for in-process lab clients. T22 sends need the flag and the decision; an explicit `dry_run=False` cannot override them.
+Allow needs all of: the per-test flag, an active or intrusive profile, the scope policy allowing the engagement/asset as an active profile, an asset environment in the allowlist (default `dev,demo`; production, prod, live, prd are always refused and refusing to parse), and a cleanup plan acknowledgement for UPLOAD and XSSSTORE. Any error denies. Modules read the stored decision with [[attestra/automated_vapt/core/intrusive_policy.py#decision_from_ctx]], which re-checks the flag and forbidden environments; no stored decision means deny. `force=True` is honoured only for in-process lab clients. T22 sends need the flag and the decision; an explicit `dry_run=False` cannot override them. When allowed, XSSSTORE/UPLOAD still SKIP with `no_stored_xss_sink` / `no_upload_endpoint` if discovery and lab defaults all 404/405 ([[architecture#Elite automated security testing#Sink discovery]]).
 
 ### Production safe-mutation (Gap #3)
 
@@ -58,9 +58,11 @@ Checks: weak or none algorithms, missing signature, self-referencing key headers
 
 [[attestra/automated_vapt/testing/session_lifecycle.py#run]] (case `SESSLIFE`) checks session id rotation on login, invalidation on logout, and expiry.
 
-Rotation and logout run only against lab mock clients; on a live engagement session the case is passive (cookie and JWT lifetimes) and reports INCONCLUSIVE rather than PASSED, with the identity recorded as `profile#N`.
+Lab mocks use controlled login/logout (`controlled_lab`). A live engagement `_session_auth` alone stays passive (cookie/JWT lifetimes) and reports INCONCLUSIVE, with identity `profile#N`. When disposable credentials are supplied via `lifecycle_disposable` / `ctx.extra["_lifecycle_disposable"]` / `_lifecycle_disposable` (see [[attestra/automated_vapt/testing/session_lifecycle.py#_extract_lifecycle_disposable]]), [[attestra/automated_vapt/testing/session_lifecycle.py#_run_active_session]] runs `active_session` on a fresh cookie jar without using or clearing engagement `SessionAuth.headers`. Cross-jar replay after logout covers WSTG-SESS-10 (`old_session_replay_after_logout`). Incomplete disposable config falls through to passive or lab behaviour.
 
-Each result carries `observations.test_mode` (`controlled_lab`, `passive_observation` or `not_tested`) and `observations.properties`, a per-property `tested` / `not_tested` map (rotation, fixation, logout invalidation, old-session replay, cookie flags, expiry attributes, idle and absolute timeout, concurrent sessions). Idle and absolute timeouts are always `not_tested` here because they need a controlled clock. Cookie-flag rows are observations only; the `SESSION` case owns those findings. In the lab, a second login probes whether the earlier session is still accepted (`concurrent_allowed` or `single_session`). An `active_session` mode with disposable engagement credentials is not implemented.
+Orchestrator populates `_lifecycle_disposable` for queued `SESSLIFE` via [[attestra/automated_vapt/core/orchestrator.py#_attach_lifecycle_disposable]] from `lifecycle_auth_profile_id` or, when `ATTESTRA_SESSLIFE_ACTIVE=1`, the loaded secondary profile ([[attestra/automated_vapt/core/session_auth.py#build_lifecycle_disposable]]); the password is never persisted.
+
+Each result carries `observations.test_mode` (`controlled_lab`, `passive_observation`, `active_session`, or `not_tested`) and `observations.properties`, a per-property `tested` / `not_tested` map (rotation, fixation, logout invalidation, old-session replay, cookie flags, expiry attributes, idle and absolute timeout, concurrent sessions). Idle and absolute timeouts are always `not_tested` here because they need a controlled clock. Cookie-flag rows are observations only; the `SESSION` case owns those findings. A second login probes whether the earlier session is still accepted (`concurrent_allowed` or `single_session`). Results never include passwords, cookie values, or tokens.
 
 ## OIDC metadata
 
@@ -70,19 +72,25 @@ It flags implicit or ROPC flows, missing PKCE S256, wildcard redirect metadata, 
 
 ## Identity comparison
 
-[[attestra/automated_vapt/testing/tenant_isolation_tests.py#compare_identities]] compares the same URLs as two engagement identities.
+[[attestra/automated_vapt/testing/tenant_isolation_tests.py#compare_identities]] and [[attestra/automated_vapt/testing/tenant_isolation_tests.py#evaluate_tenant_markers]] compare the same URLs as two engagement identities.
 
-Tenant or owner values seen by only one identity prove the identities differ; the other identity seeing them is cross-identity access. T06 is INCONCLUSIVE when identities cannot be told apart. BIZ no longer reports an unusable session or an identical shared body as a finding.
+Tenant or owner values seen by only one identity prove the identities differ; the other identity seeing them is cross-identity access. T06 is INCONCLUSIVE with `no_tenant_markers` when bodies lack identity keys, or `identities_not_distinguishable` when markers do not separate A from B — never PASSED. Optional `expected_tenant_a` / `expected_tenant_b` strengthen checks; missing configured markers stay INCONCLUSIVE. BIZ no longer reports an unusable session or an identical shared body as a finding.
 
 ## XSS reflection context
 
 [[attestra/automated_vapt/testing/_reflection.py#classify_reflection_context]] labels where a canary lands (HTML text, quoted or unquoted attribute, URL attribute, event handler, script, style, comment, tag name) so reflected XSS findings name the context and whether a breakout is possible.
 
+## WAF status and scanner allowlist
+
+[[attestra/automated_vapt/core/waf_status.py#merge_case_into_waf]] builds a value-free `_waf` object (`detected`, `classes_seen`, `by_host`, `by_module`) from case `validity_samples`.
+
+Only `waf_block` / `challenge` / `rate_limited` set `detected`; `app_auth_denied` does not. [[attestra/automated_vapt/core/orchestrator.py#_init_waf_status]] seeds from prior `_waf` / run_validity when present; after each case [[attestra/automated_vapt/core/waf_status.py#update_ctx_waf_from_case]] updates `ctx.extra["_waf"]` before samples are stripped, and the public summary is written to `result_json._waf`. Authorized scanner allowlist: profile Extra Headers (primary), env `ATTESTRA_SCANNER_ALLOWLIST_HEADER` + `ATTESTRA_SCANNER_ALLOWLIST_VALUE`, or in-memory `ctx.extra["scanner_allowlist"]`; create_execution may store header **name** only. [[attestra/automated_vapt/core/waf_status.py#apply_scanner_allowlist]] injects into `SessionAuth.non_auth_headers` (target/API origins). No challenge solving — see `docs/security/ENGAGEMENT_14_WAF_ALLOWLIST.md`.
+
 ## Planner
 
 [[attestra/automated_vapt/core/planner.py#plan_cases]] orders cases passive first, then authorization comparisons, then intrusive writes, and marks each run, skip, or defer with a reason.
 
-[[attestra/automated_vapt/core/planner.py#rate_profile]] picks a one-request-per-second profile when a CDN/WAF was detected or the previous run was blocked. It sends no traffic and is opt-in. Skipped cases persist `skip_reason` and a detail from [[attestra/automated_vapt/core/planner.py#skip_detail]] (reason code plus short why); the engagement UI Detail column must never show a generic "planner precondition missing" placeholder.
+[[attestra/automated_vapt/core/planner.py#rate_profile]] picks a one-request-per-second profile when a CDN/WAF was detected or the previous run was blocked (`cdn_detected` reads `ctx.extra["_waf"].detected`, often seeded from a prior run because same-run planning precedes cases). It sends no traffic and is opt-in. Skipped cases persist `skip_reason` and a detail from [[attestra/automated_vapt/core/planner.py#skip_detail]] (reason code plus short why); the engagement UI Detail column must never show a generic "planner precondition missing" placeholder.
 
 ## Guided business-flow plans
 

@@ -5,6 +5,11 @@ allowed UPLOAD for this execution (``ctx.extra["_intrusive_policy"]["UPLOAD"]``:
 flag on, active profile, scope policy, asset environment in the dev/demo allowlist and
 a cleanup-plan acknowledgement). Never plants executable content intended for shared
 hosting. Verifies whether the stored URL is reachable anonymously.
+
+Prefers upload/multipart sinks from capture / JS / write-body inventory
+([[attestra/automated_vapt/testing/sink_discovery.py#resolve_sinks]]); falls back to lab
+``/api/upload`` when inventory is empty. No usable sink (all 404/405) → SKIPPED
+``no_upload_endpoint`` — never PASSED.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from attestra.automated_vapt.testing._session import (
     resolve_mode,
     skip_result,
 )
+from attestra.automated_vapt.testing import sink_discovery as sinks
 
 # @lat: [[architecture#Remaining gaps plan (auth depth)]]
 
@@ -34,7 +40,7 @@ MARKER = b"<html><!-- attestra-upload-marker --></html>"
 MARKER_NAME = "attestra-probe.html"
 SKIP_DISABLED = "upload_probe_disabled"
 SKIP_POLICY_DENIED = "policy_denied"
-SKIP_NO_ENDPOINT = "no_upload_endpoint"
+SKIP_NO_ENDPOINT = sinks.SKIP_NO_UPLOAD_ENDPOINT
 
 
 def probe_enabled(ctx: Any | None = None) -> bool:
@@ -54,14 +60,14 @@ def run(client, base_url: str, **kwargs) -> dict[str, Any]:
             "UPLOAD",
             "file",
             SKIP_NO_AUTH_SESSION,
-            "engagement login profile not ready; skipped lab /api/upload probes",
+            "engagement login profile not ready; skipped upload probes",
         )
 
-    upload_url = absolute(base_url, "/api/upload")
-    session_headers = {}
-    if auth is not None and hasattr(auth, "headers_for"):
-        session_headers = auth.headers_for(upload_url, base_url) or {}
-    elif mode == "lab":
+    resolved = sinks.resolve_sinks(
+        base_url, kwargs.get("ctx"), kind=sinks.KIND_UPLOAD, max_sinks=sinks.MAX_SINKS
+    )
+
+    if mode == "lab" and auth is None:
         # Prefer authenticated session when lab login works; anon is also informative.
         try:
             clear_cookies(client)
@@ -69,98 +75,158 @@ def run(client, base_url: str, **kwargs) -> dict[str, Any]:
         except Exception:
             pass
 
-    try:
-        r = client.post(
-            upload_url,
-            files={"file": (MARKER_NAME, MARKER, "text/html")},
-            headers=session_headers or None,
+    samples: list = []
+    sinks_tried: list[dict[str, Any]] = []
+    missing_only = True
+
+    for sink in resolved.sinks:
+        upload_url = sink.write_url
+        session_headers = {}
+        if auth is not None and hasattr(auth, "headers_for"):
+            session_headers = auth.headers_for(upload_url, base_url) or {}
+        try:
+            r = client.request(
+                sink.method or "POST",
+                upload_url,
+                files={"file": (MARKER_NAME, MARKER, "text/html")},
+                headers=session_headers or None,
+            )
+        except Exception as exc:  # noqa: BLE001
+            sinks_tried.append({"path": sink.path, "error": type(exc).__name__, "source": sink.source})
+            continue
+
+        status = int(getattr(r, "status_code", 0) or 0)
+        body_text = getattr(r, "text", "") or ""
+        up_cls = classify_httpx(r, authed=auth is not None)
+        samples.append(up_cls)
+        sinks_tried.append(
+            {"path": sink.path, "upload_status": status, "source": sink.source, "response_class": up_cls.cls.value}
         )
-    except Exception as exc:  # noqa: BLE001
-        return {
-            "test_id": "UPLOAD",
-            "category": "file",
-            "status_hint": "SKIPPED",
-            "skip_reason": SKIP_NO_ENDPOINT,
-            "observations": {"detail": f"upload request failed: {exc}"},
-            "finding_candidate": False,
-            "evidence_hints": [],
-        }
 
-    status = int(getattr(r, "status_code", 0) or 0)
-    body_text = getattr(r, "text", "") or ""
-    up_cls = classify_httpx(r, authed=auth is not None)
-    samples = [up_cls]
-    if is_blocking(up_cls):
-        return {
-            "test_id": "UPLOAD",
-            "category": "file",
-            "status_hint": "BLOCKED",
-            "skip_reason": skip_reason_for(samples),
-            "observations": {"upload_status": status, "response_class": up_cls.cls.value,
-                             "detail": "upload answered by WAF/challenge/rate limit, not the application"},
-            "finding_candidate": False,
-            "evidence_hints": [],
-            "validity_samples": samples_to_json(samples),
-        }
-    stored_url = ""
-    try:
-        data = r.json()
-        stored_url = str((data or {}).get("url") or "")
-    except Exception:
-        data = None
+        if is_blocking(up_cls):
+            return {
+                "test_id": "UPLOAD",
+                "category": "file",
+                "status_hint": "BLOCKED",
+                "skip_reason": skip_reason_for(samples),
+                "observations": {
+                    "upload_status": status,
+                    "response_class": up_cls.cls.value,
+                    "sink_source": sink.source,
+                    "sink_path": sink.path,
+                    "sinks_tried": sinks_tried,
+                    "paths_tried": [s.get("path") for s in sinks_tried if s.get("path")],
+                    "detail": "upload answered by WAF/challenge/rate limit, not the application",
+                },
+                "finding_candidate": False,
+                "evidence_hints": [],
+                "validity_samples": samples_to_json(samples),
+            }
 
-    if status in (401, 403, 404, 405):
-        return {
+        if sinks.is_missing_endpoint_status(status):
+            continue
+
+        missing_only = False
+        stored_url = ""
+        try:
+            data = r.json()
+            stored_url = str((data or {}).get("url") or "")
+        except Exception:
+            data = None
+
+        if status in (401, 403):
+            return {
+                "test_id": "UPLOAD",
+                "category": "file",
+                "observations": {
+                    "upload_status": status,
+                    "stored_url": stored_url,
+                    "anon_fetch_status": None,
+                    "marker_served": False,
+                    "detail": "upload rejected or unavailable",
+                    "response_class": up_cls.cls.value,
+                    "sink_source": sink.source,
+                    "sink_path": sink.path,
+                    "sinks_tried": sinks_tried,
+                    "paths_tried": [s.get("path") for s in sinks_tried if s.get("path")],
+                    "lab_default_used": sink.source == sinks.SOURCE_LAB_DEFAULT,
+                },
+                "finding_candidate": False,
+                "evidence_hints": [f"POST {sink.path} rejected"],
+                "validity_samples": samples_to_json(samples),
+                "policy_decision": decision.to_json(),
+            }
+
+        if status not in (200, 201) or not stored_url:
+            # Endpoint answered but not a usable upload success — try next sink if any.
+            continue
+
+        # Anonymous fetch of stored URL (clear cookies, no session headers).
+        clear_cookies(client)
+        fetch = request_pair(client, "GET", absolute(base_url, stored_url), follow_redirects=False)
+        served = (fetch.response_body or "").encode("utf-8", "replace") if isinstance(fetch.response_body, str) else b""
+        marker_served = b"attestra-upload-marker" in served or "attestra-upload-marker" in (fetch.response_body or "")
+        ct = (fetch.response_headers or {}).get("content-type") or (fetch.response_headers or {}).get("Content-Type") or ""
+        finding = marker_served and int(fetch.status or 0) == 200 and "text/html" in ct.lower()
+        samples.append(classify_pair(fetch))
+
+        result = {
             "test_id": "UPLOAD",
             "category": "file",
             "observations": {
                 "upload_status": status,
                 "stored_url": stored_url,
-                "anon_fetch_status": None,
-                "marker_served": False,
-                "detail": "upload rejected or unavailable",
-                "response_class": up_cls.cls.value,
+                "anon_fetch_status": fetch.status,
+                "marker_served": marker_served,
+                "content_type": ct,
+                "sink_source": sink.source,
+                "sink_path": sink.path,
+                "sinks_tried": sinks_tried,
+                "paths_tried": [s.get("path") for s in sinks_tried if s.get("path")],
+                "lab_default_used": sink.source == sinks.SOURCE_LAB_DEFAULT,
             },
-            "finding_candidate": False,
-            "evidence_hints": ["POST /api/upload rejected"],
+            "finding_candidate": finding,
+            "evidence_pairs": [fetch] if finding else [],
+            "evidence_hints": [f"POST {sink.path} → GET {stored_url}"],
+            "policy_decision": decision.to_json(),
             "validity_samples": samples_to_json(samples),
         }
+        return mark_blocked_if_needed(result, samples)
 
-    if status not in (200, 201) or not stored_url:
+    if missing_only:
         return {
             "test_id": "UPLOAD",
             "category": "file",
             "status_hint": "SKIPPED",
             "skip_reason": SKIP_NO_ENDPOINT,
-            "observations": {"upload_status": status, "body": body_text[:200]},
+            "observations": {
+                "detail": "no usable upload endpoint after discovery / lab default (404/405)",
+                "sink_source": resolved.sink_source,
+                "sinks_tried": sinks_tried,
+                "paths_tried": [s.get("path") for s in sinks_tried if s.get("path")],
+                "inventory_paths": resolved.inventory_paths[:20],
+                "lab_default_used": resolved.sink_source == sinks.SOURCE_LAB_DEFAULT,
+            },
             "finding_candidate": False,
             "evidence_hints": [],
+            "policy_decision": decision.to_json(),
+            "validity_samples": samples_to_json(samples),
         }
 
-    # Anonymous fetch of stored URL (clear cookies, no session headers).
-    clear_cookies(client)
-    fetch = request_pair(client, "GET", absolute(base_url, stored_url), follow_redirects=False)
-    served = (fetch.response_body or "").encode("utf-8", "replace") if isinstance(fetch.response_body, str) else b""
-    # TestClient may leave text as str containing the marker.
-    marker_served = b"attestra-upload-marker" in served or "attestra-upload-marker" in (fetch.response_body or "")
-    ct = (fetch.response_headers or {}).get("content-type") or (fetch.response_headers or {}).get("Content-Type") or ""
-    finding = marker_served and int(fetch.status or 0) == 200 and "text/html" in ct.lower()
-    samples.append(classify_pair(fetch))
-
-    result = {
+    # Sinks answered but none produced a stored URL / success — still not a pass.
+    return {
         "test_id": "UPLOAD",
         "category": "file",
+        "status_hint": "SKIPPED",
+        "skip_reason": SKIP_NO_ENDPOINT,
         "observations": {
-            "upload_status": status,
-            "stored_url": stored_url,
-            "anon_fetch_status": fetch.status,
-            "marker_served": marker_served,
-            "content_type": ct,
+            "detail": "upload endpoints answered without a stored URL",
+            "sink_source": resolved.sink_source,
+            "sinks_tried": sinks_tried,
+            "paths_tried": [s.get("path") for s in sinks_tried if s.get("path")],
         },
-        "finding_candidate": finding,
-        "evidence_pairs": [fetch] if finding else [],
-        "evidence_hints": [f"POST /api/upload → GET {stored_url}"],
+        "finding_candidate": False,
+        "evidence_hints": [],
         "policy_decision": decision.to_json(),
         "validity_samples": samples_to_json(samples),
     }
-    return mark_blocked_if_needed(result, samples)

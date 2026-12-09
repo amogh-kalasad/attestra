@@ -111,17 +111,22 @@ def subscription_view(tenant_id: int, *, include_billing: bool) -> dict[str, Any
 
 
 def _api_principal(request: Request):
+    """Resolve the API caller; local dep so `_perm` does not import `attestra.api` at decorate time."""
     from attestra.api import get_principal
 
     return get_principal(request)
 
 
 def _perm(permission: str):
-    def dep(request: Request):
-        principal = _api_principal(request)
+    def dep(request: Request, principal=Depends(_api_principal)):
         if not has_permission(principal.role, permission):
+            from attestra.auth.authz_audit import record_denial
+
+            record_denial(principal, permission=permission, method=request.method, path=request.url.path)
             raise HTTPException(403, f"permission denied: {permission}")
         return principal
+
+    dep.attestra_permission = permission  # introspection for the authz regression matrix
     return dep
 
 
@@ -779,6 +784,14 @@ def _ui_admin(request: Request):
     if redirect:
         return None, redirect
     if not has_permission(principal.role, "subscription.administer"):
+        from attestra.auth.authz_audit import record_denial
+
+        record_denial(
+            principal,
+            permission="subscription.administer",
+            method=request.method,
+            path=request.url.path,
+        )
         raise HTTPException(403, "permission denied: subscription.administer")
     return principal, None
 

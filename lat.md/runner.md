@@ -147,6 +147,8 @@ Detect session loss during ZAP, Nuclei, and automated VAPT; bounded re-login fro
 
 [[attestra/auth_web/session_guard.py]] wraps verify/relogin with `ATTESTRA_AUTH_MIDSCAN_ENABLED` (default on), `ATTESTRA_AUTH_RELOGIN_MAX`, and heartbeat/chunk spacing. [[attestra/auth_web/scan_auth.py#prepare_for_run]] attaches a guard that can rewrite Nuclei `-sf` / ZAP hook data on renew. Nuclei chunks re-verify between batches; automated cases T19–T22/SESSION call [[attestra/automated_vapt/core/orchestrator.py#_ensure_session_for_case]]. Public notes use `auth-loss:` / `auth-recovered:` markers without secrets. Set `ATTESTRA_AUTH_MIDSCAN_ENABLED=0` for pre-flight-only behaviour.
 
+[[attestra/automated_vapt/core/session_auth.py#midscan_required]] reads opt-in `ATTESTRA_AUTH_MIDSCAN_REQUIRED` (default off). When set and no enabled guard is attached, [[attestra/automated_vapt/core/session_auth.py#SessionAuth#ensure_alive]] returns lost with `mid-scan guard required but unavailable` instead of assuming alive; the orchestrator maps that to `NOT_TESTED` / `midscan_guard_required`. Ready sessions without a guard report `auth_assurance: unguarded` in [[attestra/automated_vapt/core/session_auth.py#SessionAuth#public]].
+
 ## Scan execution record
 
 Value-free per-scan coverage/limitations JSON written beside ScanRun status for reports and UI.

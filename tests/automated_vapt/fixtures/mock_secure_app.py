@@ -2,16 +2,19 @@
 
 Expected behavior: authentication required where claimed, admin-only admin routes,
 owner-scoped project access, tenant isolation, and no secret leakage in list APIs.
+Eng14 Sprint 1 counterparts deny BFLA/IDOR/mass-assignment on HarmonyPM-shaped lab paths.
 """
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from tests.automated_vapt.fixtures._common import (
+    MEETINGS,
     PROJECTS,
     USERS,
     register_common_routes,
@@ -31,6 +34,95 @@ def create_secure_app() -> FastAPI:
     """Build the secure mock used as the negative-control target."""
     app = FastAPI(title="Attestra Elite secure mock", docs_url=None, redoc_url=None)
     register_common_routes(app, mode=MODE)
+    projects: dict[str, dict[str, Any]] = {pid: copy.deepcopy(p) for pid, p in PROJECTS.items()}
+    meetings: dict[str, dict[str, Any]] = {mid: dict(m) for mid, m in MEETINGS.items()}
+    app.state.lab_projects = projects
+    app.state.lab_meetings = meetings
+
+    @app.get("/api/admin/get-admin-details")
+    def get_admin_details(request: Request) -> Response:
+        denied = require_auth_json(request)
+        if denied is not None:
+            return denied
+        if session_role(request) != "admin":
+            return JSONResponse({"detail": "forbidden"}, status_code=403)
+        return JSONResponse(
+            {
+                "platform_admins": ["admin"],
+                "total_users": len(USERS),
+                "total_tenants": len({u["tenant"] for u in USERS.values()}),
+                "revenue_cents": 0,
+                "internal_flags": {"maintenance": False, "god_mode": False},
+            }
+        )
+
+    @app.get("/api/token/get-meeting-analytic-data/{meeting_id}")
+    def get_meeting_analytic_data(meeting_id: str, request: Request) -> Response:
+        denied = require_auth_json(request)
+        if denied is not None:
+            return denied
+        meeting = meetings.get(meeting_id)
+        if meeting is None:
+            return JSONResponse({"detail": "not found"}, status_code=404)
+        user = session_user(request)
+        tenant = session_tenant(request)
+        if meeting["owner"] != user or meeting["tenant"] != tenant:
+            return JSONResponse({"detail": "not found"}, status_code=404)
+        return JSONResponse(
+            {
+                "id": meeting["id"],
+                "title": meeting["title"],
+                "owner": meeting["owner"],
+                "tenant": meeting["tenant"],
+                "attendees": meeting["attendees"],
+                "duration_min": meeting["duration_min"],
+            }
+        )
+
+    @app.post("/api/projects/update-stakeholders")
+    async def update_stakeholders(request: Request) -> Response:
+        denied = require_auth_json(request)
+        if denied is not None:
+            return denied
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"detail": "json body required"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"detail": "json body required"}, status_code=400)
+        pid = str(body.get("projectId") or body.get("project_id") or body.get("id") or "").strip()
+        project = projects.get(pid)
+        user = session_user(request)
+        role = session_role(request)
+        tenant = session_tenant(request)
+        if (
+            project is None
+            or project["tenant"] != tenant
+            or (project["owner"] != user and role != "admin")
+        ):
+            return JSONResponse({"detail": "not found"}, status_code=404)
+        raw = body.get("stakeholders")
+        if not isinstance(raw, list):
+            return JSONResponse({"detail": "stakeholders list required"}, status_code=422)
+        existing_by_name = {
+            str(s.get("name") or ""): str(s.get("email") or "")
+            for s in (project.get("stakeholders") or [])
+            if isinstance(s, dict)
+        }
+        cleaned: list[dict[str, str]] = []
+        for item in raw[:20]:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or "")[:80]
+            role_name = str(item.get("role") or "viewer")[:40]
+            if role == "admin":
+                email = str(item.get("email") or "")[:120]
+            else:
+                # Non-admin: email is immutable (keep prior or blank for new names).
+                email = existing_by_name.get(name, "")
+            cleaned.append({"name": name, "email": email, "role": role_name})
+        project["stakeholders"] = cleaned
+        return JSONResponse({"projectId": pid, "stakeholders": cleaned})
 
     @app.get("/api/projects")
     def list_projects(request: Request) -> Response:

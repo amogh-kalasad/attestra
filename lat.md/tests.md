@@ -2947,6 +2947,146 @@ Authenticated members receive user passwords and project tokens from `/api/users
 
 Account B successfully reads `proj-b` on both secure and vulnerable mocks.
 
+## Engagement 14 Sprint 2 T06
+
+Multi-tenant honesty for Elite T06 plus optional QA hard-block (`tests/automated_vapt/test_engagement14_sprint2_t06.py`). Operators need two tenant profiles with non-overlapping markers; see `docs/security/ENGAGEMENT_14_T06_TENANT_PROFILES.md`.
+
+### compare_identities cross and indistinct
+
+[[attestra/automated_vapt/testing/tenant_isolation_tests.py#compare_identities]] flags mixed same-object rows as cross-identity and treats identical shared markers as not distinct.
+
+### evaluate_tenant_markers honesty reasons
+
+[[attestra/automated_vapt/testing/tenant_isolation_tests.py#evaluate_tenant_markers]] returns `no_tenant_markers` or `identities_not_distinguishable` instead of implying a pass when markers are absent or shared.
+
+### expected markers strengthen and refuse false pass
+
+Configured `expected_tenant_a` / `expected_tenant_b` detect foreign-tenant leakage and refuse PASSED when the expected markers are not observed.
+
+### no tenant markers is inconclusive
+
+Engagement-session T06 against marker-free JSON bodies is INCONCLUSIVE with `no_tenant_markers` (forged-tenant not applicable).
+
+### expected markers missing refuse pass
+
+When `expected_tenant_a` is configured but absent from primary bodies, T06 is INCONCLUSIVE with `expected_tenant_a_not_observed`.
+
+### expected markers detect foreign tenant
+
+Expected markers plus a leaky item endpoint mark `finding_candidate` without a false honesty pass.
+
+### isolated with expected markers passes
+
+Distinct A/B markers with matching expected labels leave T06 without a non-pass `status_hint`.
+
+### lab mocks still detect cross tenant
+
+Lab account_a path still finds cross-tenant access on the vulnerable mock and not on the secure mock.
+
+### QA authz gap warning by default
+
+[[attestra/reports/qa/checks.py#check_authz_manual_testing_gap]] includes T19, stays warning by default, and mentions the T06 tenant-profile runbook when T06 is among gaps.
+
+### QA authz gap critical when env set
+
+With `ATTESTRA_QA_AUTHZ_GAP_BLOCK` truthy (`1`/`true`/`yes`/`on`), the same authz gap issue is emitted as critical so sign-off hard-blocks.
+
+## Engagement 14 Sprint 1 target patterns
+
+HarmonyPM-shaped lab routes on Elite mocks for Eng14 F-3/F-5 and ShieldByte 4.1/4.2 scanner proof (`tests/automated_vapt/test_engagement14_sprint1_target_patterns.py`). Not Attestra product APIs.
+
+### Vulnerable admin BFLA
+
+Any authenticated member receives platform admin metrics from `GET /api/admin/get-admin-details` on the vulnerable mock.
+
+### Secure admin BFLA blocked
+
+Non-admin sessions receive 403 on `GET /api/admin/get-admin-details`; admin sessions succeed without god-mode flags.
+
+### Vulnerable meeting IDOR
+
+Account A reading `meet-b` analytics returns 200 with `secret_metric` and `analytics_token` on the vulnerable mock.
+
+### Secure meeting IDOR blocked
+
+Cross-owner meeting analytics return 404 on the secure mock; own meetings omit sensitive fields.
+
+### Vulnerable stakeholder mass assignment
+
+Authenticated non-owners can POST `update-stakeholders` including email changes on foreign projects (vulnerable mock).
+
+### Secure stakeholder controls
+
+Secure mock denies cross-owner stakeholder writes; owner updates keep email immutable for non-admin.
+
+### T19 classifies admin details
+
+`classify_function` and `looks_privileged_url` treat `/api/admin/get-admin-details` as an admin/privileged function.
+
+### Authz flags vulnerable admin details
+
+Engagement-mode `authorization_tests` against the vulnerable mock marks `finding_candidate` when both roles reach admin details.
+
+### Authz passes secure admin details
+
+Engagement-mode `authorization_tests` against the secure mock reports role enforced and no finding for admin details.
+
+### IDOR flags vulnerable meeting
+
+Engagement-mode `idor_bola_tests` against vulnerable meeting analytics sets `finding_candidate` with exposed secrets.
+
+### IDOR passes secure meeting
+
+Engagement-mode `idor_bola_tests` against secure meeting analytics reports unauthorized blocked and no finding.
+
+### Platform open redirect safe
+
+Attestra `safe_next_path` rejects absolute/`//` URLs (Eng14 F-4 open-redirect analogue; no product `/user?q=`).
+
+## Engagement 14 Sprint 2 auth lifecycle
+
+Mid-scan required opt-in, SESSLIFE disposable wiring, and Eng14 T19/T20 path depth (`tests/automated_vapt/test_engagement14_sprint2_auth_lifecycle.py`).
+
+### Unguarded ensure_alive when midscan not required
+
+With `ATTESTRA_AUTH_MIDSCAN_REQUIRED` unset, [[attestra/automated_vapt/core/session_auth.py#SessionAuth#ensure_alive]] stays `(True, no mid-scan guard)` and [[attestra/automated_vapt/core/session_auth.py#SessionAuth#public]] reports `auth_assurance: unguarded`.
+
+### Strict midscan marks lost
+
+When midscan is required and no guard is attached, ensure_alive returns false, clears headers, and sets status `lost` with the mid-scan guard required note.
+
+### Orchestrator NOT_TESTED when midscan required
+
+[[attestra/automated_vapt/core/orchestrator.py#_ensure_session_for_case]] returns `NOT_TESTED` / `midscan_guard_required` for session-dependent cases instead of inventing PASSED coverage.
+
+### Disabled guard still assumed alive by default
+
+A present but disabled guard keeps backward-compatible assumed-alive behaviour when midscan is not required.
+
+### Lifecycle disposable from profile
+
+[[attestra/automated_vapt/core/session_auth.py#build_lifecycle_disposable]] loads username/password/login URLs from a form profile without logging the secret.
+
+### Attach lifecycle disposable via profile id
+
+[[attestra/automated_vapt/core/orchestrator.py#_attach_lifecycle_disposable]] stores `_lifecycle_disposable` from `lifecycle_auth_profile_id` for SESSLIFE.
+
+### SESSLIFE_ACTIVE uses secondary profile
+
+With `ATTESTRA_SESSLIFE_ACTIVE=1` and a loaded secondary session, disposable material is built from the secondary profile id.
+
+### Eng14 path classification
+
+`classify_function` marks admin details as admin and update-stakeholders as sensitive_write; meeting analytics URLs are object-level for T20.
+
+### T20 discovers meeting analytics object URL
+
+[[attestra/automated_vapt/core/cross_identity_authz.py#object_candidates]] includes captured `get-meeting-analytic-data/{id}` URLs when the id is owned.
+
+### T19 inconclusive on expired sessions
+
+T19 does not PASS when both identities answer 401 / expired on Eng14 admin routes.
+
 ## Elite Phase E3 orchestrator
 
 Orchestrator, scope validation, execution status, and API wiring for Elite automated security testing (`tests/automated_vapt/test_e3_orchestrator.py`).
@@ -4113,7 +4253,7 @@ Nuclei chunk loop re-verifies between batches, blocks remaining URLs on unrecove
 
 ### Automated cases are BLOCKED on unrecovered loss
 
-[[attestra/automated_vapt/core/orchestrator.py#_ensure_session_for_case]] returns BLOCKED with skip_reason auth_lost for T19â€“T22/SESSION when the session cannot be recovered.
+[[attestra/automated_vapt/core/orchestrator.py#_ensure_session_for_case]] returns BLOCKED with skip_reason auth_lost for T19–T22/SESSION when the session cannot be recovered. Opt-in `ATTESTRA_AUTH_MIDSCAN_REQUIRED` maps a missing guard to NOT_TESTED instead (see [[tests#Engagement 14 Sprint 2 auth lifecycle]]).
 
 ### Checklist maps BLOCKED and auth-lost scans to blocked
 
@@ -4182,7 +4322,7 @@ When account_a login fails, T06 returns SKIPPED with skip_reason `no_mock_accoun
 
 Scoped SSRF canary (SSRF) and safe HTML-marker upload probe (UPLOAD), gated to local/test/development.
 
-[[attestra/automated_vapt/testing/ssrf_tests.py#run]] never uses metadata/loopback as the canary host; [[attestra/automated_vapt/testing/file_upload_tests.py#run]] uploads a benign marker and checks anonymous fetch. Both register in the catalogue and coverage matrix as partial.
+[[attestra/automated_vapt/testing/ssrf_tests.py#run]] never uses metadata/loopback as the canary host; [[attestra/automated_vapt/testing/ssrf_tests.py#_candidate_urls]] discovers URL-param fetchers from capture/JS/OpenAPI (not only `/fetch` paths) and supports `ATTESTRA_SSRF_CANARY_URL`. [[attestra/automated_vapt/testing/file_upload_tests.py#run]] uploads a benign marker to a discovered or lab sink (Eng14 Sprint 3: [[tests#Engagement 14 Sprint 3 sinks]]). Both register in the catalogue and coverage matrix as partial.
 
 ### Registry and matrix
 
@@ -4209,7 +4349,7 @@ With ATTESTRA_AUTOMATED_VAPT_SSRF/UPLOAD=0 both cases SKIP with explicit skip_re
 
 Safe DOM sink inspection (XSSDOM) and stored guestbook canary with cleanup (XSSSTORE); stronger boolean-safe injection error signatures on INJ.
 
-[[attestra/automated_vapt/testing/xss_tests.py#run_dom]] flags location→innerHTML sinks; [[attestra/automated_vapt/testing/xss_tests.py#run_stored]] posts a canary, requires unencoded payload reflection, then deletes. Lab fixtures add `/dom-sink` and `/guestbook`.
+[[attestra/automated_vapt/testing/xss_tests.py#run_dom]] flags location→innerHTML sinks; [[attestra/automated_vapt/testing/xss_tests.py#run_stored]] posts a canary to a discovered or lab write sink, requires unencoded payload reflection, then deletes (Eng14 Sprint 3: [[tests#Engagement 14 Sprint 3 sinks]]). Lab fixtures add `/dom-sink` and `/guestbook`.
 
 ### Registry XSSDOM XSSSTORE
 
@@ -4253,7 +4393,7 @@ When `automated_coverage_limitations.section` is set, the technical template emi
 
 Reproduction steps use real captured HTTP evidence instead of generic scanner boilerplate, and QA gates sign-off on background scans finishing while surfacing skipped multi-role IDOR/BOLA testing ([[tests/test_phase10_report_genuineness.py]]).
 
-[[attestra/reports/render.py#_reproduction_steps_for_finding]] prefers (1) an explicit stored narrative, (2) steps derived from [[attestra/reports/render.py#_verified_http_pairs_for_finding]] (shared with [[attestra/reports/render.py#_http_pair_embeds]]), then (3) a generic default — honest about "not independently reproduced" for unvalidated/needs-manual/potential findings instead of implying a PoC was performed. [[attestra/reports/qa/checks.py#check_background_scans_running]] is a critical gate blocking QA approval/signing while any [[attestra/models.py#AutomatedTestExecution]] is QUEUED/RUNNING. [[attestra/reports/qa/checks.py#check_authz_manual_testing_gap]] is a non-blocking warning raised when T04/T05/T06/T20/T22/ROLEDIFF cases were SKIPPED/BLOCKED (no secondary login profile, no write templates, mutation sends disabled), prompting a human reviewer to confirm manual multi-role (Admin vs. Standard User vs. Tenant B) and state-changing workflow testing before sign-off.
+[[attestra/reports/render.py#_reproduction_steps_for_finding]] prefers (1) an explicit stored narrative, (2) steps derived from [[attestra/reports/render.py#_verified_http_pairs_for_finding]] (shared with [[attestra/reports/render.py#_http_pair_embeds]]), then (3) a generic default — honest about "not independently reproduced" for unvalidated/needs-manual/potential findings instead of implying a PoC was performed. [[attestra/reports/qa/checks.py#check_background_scans_running]] is a critical gate blocking QA approval/signing while any [[attestra/models.py#AutomatedTestExecution]] is QUEUED/RUNNING. [[attestra/reports/qa/checks.py#check_authz_manual_testing_gap]] warns (or critically blocks when `ATTESTRA_QA_AUTHZ_GAP_BLOCK` is set) when T04/T05/T06/T19/T20/T22/ROLEDIFF cases were SKIPPED/BLOCKED, prompting a human reviewer to confirm manual multi-role and state-changing workflow testing before sign-off.
 
 ### Reproduction steps use real HTTP evidence
 
@@ -4269,7 +4409,7 @@ An unvalidated finding with no captured HTTP evidence states plainly that it is 
 
 ### QA warns on skipped IDOR BOLA probes
 
-[[attestra/reports/qa/checks.py#check_authz_manual_testing_gap]] raises a warning (never critical) naming the skipped/blocked test id when T22 (or another authorization probe) could not run.
+[[attestra/reports/qa/checks.py#check_authz_manual_testing_gap]] raises a warning by default (critical when `ATTESTRA_QA_AUTHZ_GAP_BLOCK` is set) naming skipped/blocked T04/T05/T06/T19/T20/T22/ROLEDIFF probes.
 
 ### Live HTML view drops DRAFT mark once signed
 
@@ -4765,6 +4905,236 @@ Migration 0007 behavior (`tests/subscriptions/test_migration.py`).
 #### Existing organizations classified explicitly
 
 Self-registered tenants become `customer`; others become `managed` flagged for review; plan strings, credits, ledger rows, and engagements are untouched; the migration is repeatable, survives interruption, and is additive for rollback.
+
+## Engagement 14 Sprint 1 platform authz
+
+Regression coverage for Engagement #14 v7 Sprint 1 Attestra-platform admin authorization hardening.
+
+### Admin plans denies anonymous
+
+Unauthenticated `GET /api/admin/plans` returns 401 or 403 without plan catalogue data.
+
+### Admin plans denies non-admin
+
+Customer and lead roles receive 403 on `/api/admin/plans`; denial is audited via [[attestra/auth/authz_audit.py#record_denial]].
+
+### Admin plans allows admin
+
+Platform `admin` with `subscription.administer` gets 200 when plan listing is stubbed.
+
+### Forged role claim ignored
+
+Client-supplied role/admin headers do not elevate a non-admin principal past [[attestra/subscriptions/routes.py#_perm]].
+
+### Denial body does not leak metrics
+
+403 responses for admin plans omit platform-wide plan lists and admin metrics.
+
+### Admin routes expose attestra_permission
+
+At least one `/api/admin/*` route carries `attestra_permission` for the authz regression matrix (same introspection as `require`).
+
+## Engagement 14 Sprint 3 WAF
+
+WAF `_waf` population from validity samples and authorized scanner allowlist header injection (`tests/automated_vapt/test_engagement14_sprint3_waf.py`). No challenge solving.
+
+### Challenge samples set detected
+
+[[attestra/automated_vapt/core/waf_status.py#merge_case_into_waf]] sets `detected` and host/module buckets when samples include `challenge`.
+
+### WAF block sets detected
+
+`waf_block` classifications mark `_waf.detected` and per-host classes.
+
+### App auth denial does not mark WAF
+
+Ordinary `app_auth_denied` (application 403) increments sample_count but does not set `detected`.
+
+### Rate limited marks detected
+
+`rate_limited` samples set `detected` like other infrastructure classes.
+
+### Seed from prior validity
+
+[[attestra/automated_vapt/core/waf_status.py#seed_waf_from_prior]] marks detected from prior `CHALLENGE_DETECTED` run_validity.
+
+### Orchestrator updates ctx _waf
+
+[[attestra/automated_vapt/core/waf_status.py#update_ctx_waf_from_case]] writes `ctx.extra["_waf"]` from a case result’s samples.
+
+### Public waf omits secrets
+
+[[attestra/automated_vapt/core/waf_status.py#public_waf_status]] keeps header name only and drops non-public keys/values.
+
+### Allowlist from ctx extra
+
+[[attestra/automated_vapt/core/waf_status.py#apply_scanner_allowlist]] injects `scanner_allowlist` into `extra_headers_for`; value is redacted from `public()`.
+
+### Allowlist from env
+
+`ATTESTRA_SCANNER_ALLOWLIST_HEADER` + `ATTESTRA_SCANNER_ALLOWLIST_VALUE` populate non_auth and ready headers for target origin only.
+
+### Allowlist name override with env value
+
+`scanner_allowlist_header` name with env value alone is enough to inject.
+
+### Orchestrator apply allowlist helper
+
+[[attestra/automated_vapt/core/orchestrator.py#_apply_allowlist_to_sessions]] updates session extras and `_waf.allowlist_header`.
+
+### No challenge solver symbols
+
+`waf_status` source must not contain challenge-solver / evasion tokens.
+
+### Create execution stores header name only
+
+[[attestra/automated_vapt/core/orchestrator.py#create_execution]] persists `scanner_allowlist_header` name in queued meta and rejects malformed names.
+
+## Engagement 14 Sprint 3 sinks
+
+XSSSTORE and UPLOAD discover write/upload sinks from capture inventory instead of only lab paths (`tests/automated_vapt/test_engagement14_sprint3_sinks.py`).
+
+[[attestra/automated_vapt/testing/sink_discovery.py#resolve_sinks]] prefers `_capture_api_urls` / `_capture_urls` / `_js_api` / `_write_captures` matching comment/guestbook/feedback or upload/attachment heuristics, caps probes, and falls back to lab `/api/comments`+`/guestbook` or `/api/upload` when inventory is empty. [[attestra/automated_vapt/testing/xss_tests.py#run_stored]] and [[attestra/automated_vapt/testing/file_upload_tests.py#run]] record `sink_source` and `paths_tried`; all 404/405 → SKIPPED (`no_stored_xss_sink` / `no_upload_endpoint`), never PASSED.
+
+### Discovery prefers inventory paths
+
+Pure discovery picks feedback/attachment paths and body fields from a fake ctx inventory; empty inventory resolves to lab defaults.
+
+### Stored posts discovered feedback sink
+
+With policy allow + ready session, XSSSTORE posts the canary to `/api/feedback` from inventory (not lab `/api/comments`) and reflects on `/feedback`.
+
+### Upload posts discovered attachment sink
+
+UPLOAD posts the HTML marker to `/api/attachments` from inventory when lab `/api/upload` is absent.
+
+### No sink skips not passes
+
+Empty app + lab-default 404 yields SKIPPED with `no_stored_xss_sink` / `no_upload_endpoint`, not PASSED.
+
+### Lab default force regression
+
+`force=True` on Elite mocks still uses lab `/api/comments` and `/api/upload` (vulnerable finding, secure clean).
+
+### Policy denied still skipped
+
+Flag on without a stored intrusive decision still returns `policy_denied` for both modules.
+
+### No secrets in result json
+
+Serialized XSSSTORE observations omit passwords from write-body inventory and session cfg.
+
+## Engagement 14 Sprint 2 SESSLIFE
+
+Active `SESSLIFE` with disposable credentials: fresh-jar login/logout/replay without mutating engagement `SessionAuth` (`tests/automated_vapt/test_engagement14_sprint2_sesslife.py`).
+
+### Active disposable ignores engagement SessionAuth
+
+Disposable lifecycle creds select `active_session`; a decoy ready `_session_auth` is unused and its headers stay unchanged while rotation and logout are assessed.
+
+### Kwargs lifecycle_disposable preferred
+
+Top-level `lifecycle_disposable` wins over `ctx.extra["_lifecycle_disposable"]` and still runs active mode beside a decoy engagement profile.
+
+### Cross-jar replay flags weak logout
+
+On the secure mock, static session ids and client-only logout yield `not_rotated` / `not_invalidated` via cross-jar old-session replay after logout.
+
+### Incomplete disposable falls through
+
+A disposable dict missing password does not enter `active_session`; engagement mode stays passive and never POSTs login or logout.
+
+### Incomplete disposable keeps lab mode
+
+Incomplete disposable kwargs on a lab TestClient leave `controlled_lab` behaviour (default lab login) unchanged.
+
+### No secrets in active result
+
+Active-mode result JSON must omit disposable passwords and session cookie values.
+
+## Engagement 14 Sprint 3 SSRF APIPOST
+
+SSRF fetcher discovery beyond `/fetch` paths, and APIPOST kept as T0 passive with T22 owning mutation (`tests/automated_vapt/test_engagement14_sprint3_ssrf_apipost.py`).
+
+### URL-param capture without fetch path
+
+[[attestra/automated_vapt/testing/ssrf_tests.py#_candidate_urls]] accepts captured API URLs whose query keys match URL-param names even when the path has no `fetch`/`proxy`/`webhook` hint.
+
+### OpenAPI inventory query param
+
+In-scope GET/HEAD inventory ops with a matching query param (for example `target`) become SSRF candidates.
+
+### Blocked destinations refused
+
+[[attestra/automated_vapt/testing/ssrf_tests.py#is_blocked_ssrf_destination]] still rejects metadata and loopback canary hosts.
+
+### No fetcher is SKIPPED never PASSED
+
+When engagement mode finds no URL-fetcher params, SSRF returns SKIPPED with `no_ssrf_fetcher_param` and never PASSED.
+
+### Observations list params not full canary URL
+
+SSRF observations expose `params_tried` / `paths_tried` / `canary_host` rather than a full canary URL field.
+
+### APIPOST passive and T22 owns mutation
+
+APIPOST stays `finding_candidate` False with `mutation_coverage: "see_T22"`; matrix notes and `docs/security/ENGAGEMENT_14_APIPOST_VS_T22.md` state T22 owns mutation/mass-assignment.
+
+## Engagement 14 Sprint 4 Eng15 runbook
+
+Operator runbook for formal Eng #15 retest packaging plus constant checks (`tests/test_engagement14_sprint4_retest_runbook.py`). Primitives stay in [[attestra/retest.py]] / [[attestra/remediation/lifecycle.py]]; new creates still omit type `retest`.
+
+### Runbook file exists
+
+`docs/security/ENGAGEMENT_15_RETEST_RUNBOOK.md` is present and references the gap audit, WAF allowlist, false-close outcomes, and historical-only `retest` engagement type.
+
+### Closing outcome only confirmed_fixed
+
+Only `confirmed_fixed` closes a finding ([[attestra/retest.py#can_close]]) and maps to report `FIXED`; blocked / challenged / auth_expired / not_reached never map to FIXED via [[attestra/remediation/lifecycle.py#report_outcome]].
+
+### Retest kind without new type create
+
+Report [[attestra/reports/render.py#KINDS]] includes `retest` while [[attestra/models.py#NEW_ENGAGEMENT_TYPES]] excludes engagement type `retest` (still in [[attestra/models.py#ENGAGEMENT_TYPES]] for historical rows).
+
+## Engagement 14 Sprint 4 TLS weak-cipher consolidate
+
+Report-time folding of same-host weak TLS cipher rows into one card (`tests/test_engagement14_sprint4_tls_consolidate.py`).
+
+### Same-tool testssl folds
+
+Two+ testssl `TLS: weak cipher offered (...)` findings on one host become one `report:tls-weak-cipher` card with member titles in `issues_covered`.
+
+### TLS1.0 stays separate
+
+A TLS 1.0 protocol-offered finding does not fold into the weak-cipher report card.
+
+### Cross-tool nuclei and testssl
+
+Nuclei `weak-cipher-suites` and testssl weak-cipher rows on the same host merge under the canonical weak-cipher title.
+
+### Cert issues stay apart
+
+Certificate-expired (and similar cert) findings remain separate from the weak-cipher card.
+
+## Engagement 14 Sprint 5 external checklist
+
+In-repo security.txt / headers / compose wiring plus EXTERNAL ops checklist topics (`tests/test_engagement14_sprint5_external.py`). Edge Cloudflare/TLS/DNS remediations stay checklist-only.
+
+### Checklist covers Final report F
+
+`docs/security/ENGAGEMENT_14_EXTERNAL_DEPLOYMENT_CHECKLIST.md` covers Cloudflare/WAF, TLS, CAA, SPF, DANE/TLSA, firewall/ports, security.txt, staging/retest, and that app code alone does not claim EXTERNAL complete.
+
+### security.txt env contract
+
+[[attestra/web/security_txt.py#CONTACT_ENV]] is `ATTESTRA_SECURITY_CONTACT`; [[attestra/web/security_txt.py#render]] returns None without contact and a Contact+Expires body when set; `public_router` answers 404 without contact.
+
+### App CSP and Referrer-Policy in-repo
+
+[[attestra/api_security.py#APP_CSP]] includes `script-src 'self'` and omits `unsafe-eval`; Referrer-Policy default is `no-referrer` in the security headers middleware.
+
+### Compose env wires SECURITY_CONTACT
+
+`.env.example` and/or `compose.yaml` mention `ATTESTRA_SECURITY_CONTACT` so deploy wiring is documented offline.
 
 ## Report signing keys
 

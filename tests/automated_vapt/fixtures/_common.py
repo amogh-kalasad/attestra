@@ -27,6 +27,9 @@ PROJECTS: dict[str, dict[str, Any]] = {
         "tenant": "tenant-a",
         "secret_note": "SENSITIVE: payroll for account_a only",
         "api_token": "tok_account_a_proj_a_synthetic",
+        "stakeholders": [
+            {"name": "Alice Lab", "email": "alice@tenant-a.test", "role": "viewer"},
+        ],
     },
     "proj-b": {
         "id": "proj-b",
@@ -35,6 +38,33 @@ PROJECTS: dict[str, dict[str, Any]] = {
         "tenant": "tenant-b",
         "secret_note": "SENSITIVE: payroll for account_b only",
         "api_token": "tok_account_b_proj_b_synthetic",
+        "stakeholders": [
+            {"name": "Bob Lab", "email": "bob@tenant-b.test", "role": "viewer"},
+        ],
+    },
+}
+
+# Synthetic meeting analytics objects for Eng14 F-5 IDOR positive/negative controls.
+MEETINGS: dict[str, dict[str, Any]] = {
+    "meet-a": {
+        "id": "meet-a",
+        "title": "Account A standup",
+        "owner": "account_a",
+        "tenant": "tenant-a",
+        "attendees": 3,
+        "duration_min": 30,
+        "secret_metric": "SENSITIVE: conversion for account_a only",
+        "analytics_token": "tok_meet_a_synthetic",
+    },
+    "meet-b": {
+        "id": "meet-b",
+        "title": "Account B board",
+        "owner": "account_b",
+        "tenant": "tenant-b",
+        "attendees": 8,
+        "duration_min": 60,
+        "secret_metric": "SENSITIVE: conversion for account_b only",
+        "analytics_token": "tok_meet_b_synthetic",
     },
 }
 

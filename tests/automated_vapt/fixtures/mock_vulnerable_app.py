@@ -10,12 +10,16 @@ Controlled weaknesses for offline tests only:
   unauthenticated upload that serves files back verbatim (``POST /api/upload`` →
   ``GET /uploads/{name}``), and a URL-fetcher with no destination allowlist
   (``GET /api/fetch?url=``) that "reaches" loopback / link-local hosts.
+- Eng14 Sprint 1 HarmonyPM-shaped paths (lab only, not Attestra product APIs):
+  ``GET /api/admin/get-admin-details`` (BFLA), ``GET /api/token/get-meeting-analytic-data/{id}``
+  (IDOR), ``POST /api/projects/update-stakeholders`` (function-level + email mass-assignment).
 
 Do not deploy outside an isolated local test environment.
 """
 
 from __future__ import annotations
 
+import copy
 import re
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -25,6 +29,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.datastructures import UploadFile
 
 from tests.automated_vapt.fixtures._common import (
+    MEETINGS,
     PROJECTS,
     USERS,
     register_common_routes,
@@ -45,11 +50,76 @@ def create_vulnerable_app() -> FastAPI:
     app = FastAPI(title="Attestra Elite vulnerable mock", docs_url=None, redoc_url=None)
     register_common_routes(app, mode=MODE)
     # Mutable lab state (per app instance): created projects and uploaded files.
-    projects: dict[str, dict[str, Any]] = {pid: dict(p) for pid, p in PROJECTS.items()}
+    projects: dict[str, dict[str, Any]] = {pid: copy.deepcopy(p) for pid, p in PROJECTS.items()}
+    meetings: dict[str, dict[str, Any]] = {mid: dict(m) for mid, m in MEETINGS.items()}
     uploads: dict[str, tuple[bytes, str]] = {}
     app.state.lab_projects = projects
+    app.state.lab_meetings = meetings
     app.state.lab_uploads = uploads
     app.state.fetch_log = []
+
+    @app.get("/api/admin/get-admin-details")
+    def get_admin_details(request: Request) -> Response:
+        denied = require_auth_json(request)
+        if denied is not None:
+            return denied
+        # Weakness (Eng14 F-3 BFLA): any authenticated role receives platform admin metrics.
+        return JSONResponse(
+            {
+                "platform_admins": ["admin"],
+                "total_users": len(USERS),
+                "total_tenants": len({u["tenant"] for u in USERS.values()}),
+                "revenue_cents": 999999,
+                "internal_flags": {"maintenance": False, "god_mode": True},
+                "admin_emails": ["admin@lab.test"],
+            }
+        )
+
+    @app.get("/api/token/get-meeting-analytic-data/{meeting_id}")
+    def get_meeting_analytic_data(meeting_id: str, request: Request) -> Response:
+        denied = require_auth_json(request)
+        if denied is not None:
+            return denied
+        meeting = meetings.get(meeting_id)
+        if meeting is None:
+            return JSONResponse({"detail": "not found"}, status_code=404)
+        # Weakness (Eng14 F-5 IDOR): no owner/tenant check; returns sensitive analytics.
+        _ = session_user(request)
+        return JSONResponse(dict(meeting))
+
+    @app.post("/api/projects/update-stakeholders")
+    async def update_stakeholders(request: Request) -> Response:
+        denied = require_auth_json(request)
+        if denied is not None:
+            return denied
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"detail": "json body required"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"detail": "json body required"}, status_code=400)
+        pid = str(body.get("projectId") or body.get("project_id") or body.get("id") or "").strip()
+        project = projects.get(pid)
+        if project is None:
+            return JSONResponse({"detail": "not found"}, status_code=404)
+        raw = body.get("stakeholders")
+        if not isinstance(raw, list):
+            return JSONResponse({"detail": "stakeholders list required"}, status_code=422)
+        # Weakness (ShieldByte 4.1/4.2): any authenticated user may rewrite stakeholders,
+        # including email mass-assignment, with no owner/admin check.
+        cleaned: list[dict[str, str]] = []
+        for item in raw[:20]:
+            if not isinstance(item, dict):
+                continue
+            cleaned.append(
+                {
+                    "name": str(item.get("name") or "")[:80],
+                    "email": str(item.get("email") or "")[:120],
+                    "role": str(item.get("role") or "viewer")[:40],
+                }
+            )
+        project["stakeholders"] = cleaned
+        return JSONResponse({"projectId": pid, "stakeholders": cleaned, "updated_by": session_user(request)})
 
     @app.get("/api/projects")
     def list_projects(request: Request) -> Response:

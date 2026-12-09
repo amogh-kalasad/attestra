@@ -5,7 +5,10 @@ secondary engagement profile (read-only GETs). Identity values (tenant / owner /
 user keys) that only one profile sees elsewhere prove the two identities differ; the
 other profile then seeing those values on the same object is cross-identity access.
 Without distinguishable identities the case is INCONCLUSIVE, never PASSED; WAF /
-challenge / rate-limit answers make it BLOCKED.
+challenge / rate-limit answers make it BLOCKED. Missing tenant/owner markers yield
+``no_tenant_markers`` (forged-tenant checks are not applicable). Optional
+``expected_tenant_a`` / ``expected_tenant_b`` markers strengthen positive/negative
+checks when operators configure two tenants with non-overlapping data.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from attestra.automated_vapt.testing._http import absolute, login, request_pair
 from attestra.automated_vapt.testing._session import (
     SKIP_NO_AUTH_SESSION,
     SKIP_NO_SECOND_ROLE,
+    ctx_extra,
     is_substantive_json,
     parse_json,
     probe_urls,
@@ -34,12 +38,33 @@ from attestra.automated_vapt.testing._session import (
 )
 
 # @lat: [[architecture#Elite automated security testing#Authz test modules]]
+# @lat: [[run-validity-and-policy#Identity comparison]]
 
 _TENANT_KEYS = ("tenant", "tenant_id", "tenantId", "org", "org_id", "orgId", "account_id", "accountId")
 # Owner / user identity keys used for same-object comparison across identities (D-04).
 _OWNER_KEYS = (
     "owner", "owner_id", "ownerId", "user_id", "userId", "created_by", "createdBy",
     "username", "user_name", "userName", "email", "member_id", "memberId",
+)
+
+_DETAIL_NO_SECOND = (
+    "cross-tenant T06 needs a secondary_auth_profile_id for Tenant B "
+    "(two tenants with non-overlapping data)"
+)
+_DETAIL_NO_MARKERS = (
+    "no tenant/owner identity keys in probe bodies; forged-tenant checks not applicable "
+    "without markers — configure two tenants with non-overlapping data "
+    "(or expected_tenant_a / expected_tenant_b)"
+)
+_DETAIL_NOT_DISTINCT = (
+    "primary and secondary responses lack complementary A-only/B-only identity markers; "
+    "use two tenants with non-overlapping data so identities are distinguishable"
+)
+_DETAIL_EXPECTED_A = (
+    "expected_tenant_a markers were configured but not observed in primary responses"
+)
+_DETAIL_EXPECTED_B = (
+    "expected_tenant_b markers were configured but not observed in secondary responses"
 )
 
 
@@ -85,9 +110,99 @@ def compare_identities(rows: list[tuple[set[str], set[str]]]) -> dict[str, Any]:
     return {"distinct_identities": distinct, "cross_rows": cross_rows}
 
 
+def _marker_set(raw: Any) -> set[str]:
+    """Normalize operator-supplied expected tenant markers to a non-empty string set."""
+    if raw is None:
+        return set()
+    if isinstance(raw, (str, int, float)):
+        s = str(raw).strip()
+        return {s} if s else set()
+    out: set[str] = set()
+    if isinstance(raw, (list, tuple, set, frozenset)):
+        for item in raw:
+            if item is None or isinstance(item, (dict, list)):
+                continue
+            s = str(item).strip()
+            if s:
+                out.add(s)
+    return out
+
+
+def expected_tenant_markers(kwargs: dict[str, Any] | None) -> tuple[set[str], set[str]]:
+    """Resolve ``expected_tenant_a`` / ``expected_tenant_b`` from kwargs or ``ctx.extra``."""
+    kw = kwargs or {}
+    extra = ctx_extra(kw)
+
+    def one(name: str) -> set[str]:
+        raw = kw[name] if name in kw and kw[name] is not None else extra.get(name)
+        return _marker_set(raw)
+
+    return one("expected_tenant_a"), one("expected_tenant_b")
+
+
+def evaluate_tenant_markers(
+    rows: list[tuple[set[str], set[str]]],
+    *,
+    expected_a: set[str] | frozenset[str] | None = None,
+    expected_b: set[str] | frozenset[str] | None = None,
+) -> dict[str, Any]:
+    """Honesty + optional expected-marker evaluation (pure; values stay in-memory).
+
+    Returns compare_identities fields plus ``any_markers``, ``cross_via_expected``,
+    and ``honesty_reason`` (``no_tenant_markers``, ``identities_not_distinguishable``,
+    ``expected_tenant_a_not_observed``, ``expected_tenant_b_not_observed``, or None when
+    the comparison can stand as a pass/fail without an honesty gap).
+    """
+    cmp = compare_identities(rows)
+    any_markers = any(bool(a or b) for a, b in rows)
+    all_a: set[str] = set()
+    all_b: set[str] = set()
+    for a, b in rows:
+        all_a |= a
+        all_b |= b
+    exp_a = set(expected_a or ())
+    exp_b = set(expected_b or ())
+    cross_via_expected = bool(
+        (exp_b and (all_a & exp_b)) or (exp_a and (all_b & exp_a))
+    )
+    reason: str | None = None
+    if not any_markers:
+        reason = "no_tenant_markers"
+    elif exp_a and not (all_a & exp_a):
+        reason = "expected_tenant_a_not_observed"
+    elif exp_b and not (all_b & exp_b):
+        reason = "expected_tenant_b_not_observed"
+    elif not cmp["distinct_identities"] and not cross_via_expected:
+        # Expected markers that were observed on the correct side already imply
+        # distinguishable tenants when both sides carry their own marker.
+        if exp_a and exp_b and (all_a & exp_a) and (all_b & exp_b):
+            reason = None
+        else:
+            reason = "identities_not_distinguishable"
+    return {
+        "distinct_identities": cmp["distinct_identities"]
+        or bool(exp_a and exp_b and (all_a & exp_a) and (all_b & exp_b)),
+        "cross_rows": list(cmp["cross_rows"]),
+        "any_markers": any_markers,
+        "cross_via_expected": cross_via_expected,
+        "honesty_reason": reason,
+        "expected_markers_configured": bool(exp_a or exp_b),
+    }
+
+
 def _tenant_values(data: Any) -> list[str]:
     """Tenant-key values only (kept for callers of the pre-D-04 helper)."""
     return identity_values(data, _TENANT_KEYS)
+
+
+def _honesty_detail(reason: str) -> str:
+    if reason == "no_tenant_markers":
+        return _DETAIL_NO_MARKERS
+    if reason == "expected_tenant_a_not_observed":
+        return _DETAIL_EXPECTED_A
+    if reason == "expected_tenant_b_not_observed":
+        return _DETAIL_EXPECTED_B
+    return _DETAIL_NOT_DISTINCT
 
 
 def _run_with_session(client, base_url: str, auth: Any, **kwargs) -> dict[str, Any]:
@@ -97,8 +212,9 @@ def _run_with_session(client, base_url: str, auth: Any, **kwargs) -> dict[str, A
             "T06",
             "authorization",
             SKIP_NO_SECOND_ROLE,
-            "cross-tenant T06 needs a second-role (or second-tenant) login profile",
+            _DETAIL_NO_SECOND,
         )
+    exp_a, exp_b = expected_tenant_markers(kwargs)
     urls = probe_urls(base_url, kwargs, api=True, limit=8)
     if not urls:
         urls = probe_urls(base_url, kwargs, api=False, limit=6)
@@ -132,20 +248,31 @@ def _run_with_session(client, base_url: str, auth: Any, **kwargs) -> dict[str, A
                 "cross_tenant": False,
             }
         )
-    cmp = compare_identities(value_rows)
-    for i in cmp["cross_rows"]:
+    evaluated = evaluate_tenant_markers(value_rows, expected_a=exp_a, expected_b=exp_b)
+    for i in evaluated["cross_rows"]:
         rows[i]["cross_tenant"] = True
         pair_a, pair_b = pairs[i]
         evidence.append(scrub_pair(pair_b, auth, secondary))
-    cross = bool(cmp["cross_rows"])
+    cross = bool(evaluated["cross_rows"]) or bool(evaluated["cross_via_expected"])
+    if evaluated["cross_via_expected"]:
+        for i, (val_a, val_b) in enumerate(value_rows):
+            leaked = (exp_b and (val_a & exp_b)) or (exp_a and (val_b & exp_a))
+            if leaked and not rows[i]["cross_tenant"]:
+                rows[i]["cross_tenant"] = True
+                evidence.append(scrub_pair(pairs[i][1], auth, secondary))
     blocked = any(is_blocking(c) for c in samples)
     result: dict[str, Any] = {
         "test_id": "T06",
         "category": "authorization",
         "observations": {
             "mode": "engagement_session",
-            "identities": [f"profile#{getattr(auth, 'profile_id', None)}", f"profile#{getattr(secondary, 'profile_id', None)}"],
-            "distinct_identities": cmp["distinct_identities"],
+            "identities": [
+                f"profile#{getattr(auth, 'profile_id', None)}",
+                f"profile#{getattr(secondary, 'profile_id', None)}",
+            ],
+            "distinct_identities": evaluated["distinct_identities"],
+            "any_tenant_markers": evaluated["any_markers"],
+            "expected_markers_configured": evaluated["expected_markers_configured"],
             "cross_tenant_status": last_status,
             "cross_tenant_access": cross,
             "probes": rows,
@@ -159,9 +286,11 @@ def _run_with_session(client, base_url: str, auth: Any, **kwargs) -> dict[str, A
         if blocked:
             result["status_hint"] = "BLOCKED"
             result["skip_reason"] = skip_reason_for(samples)
-        elif not cmp["distinct_identities"]:
+        elif evaluated["honesty_reason"]:
+            reason = str(evaluated["honesty_reason"])
             result["status_hint"] = "INCONCLUSIVE"
-            result["skip_reason"] = "identities_not_distinguishable"
+            result["skip_reason"] = reason
+            result["observations"]["detail"] = _honesty_detail(reason)
     return result
 
 

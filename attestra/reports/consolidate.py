@@ -8,8 +8,9 @@ reportable finding list and does two passes:
    page) become one entry that lists every affected URL.
 2. **Cross-tool issue merge** - entries from different tools that describe the same issue
    on the same host (missing header X between ZAP / Nuclei / webcheck; weak CSP; weak
-   HSTS; deprecated X-XSS-Protection) become one entry with every tool under
-   Detected by / Sources.
+   TLS ciphers; weak HSTS; deprecated X-XSS-Protection) become one entry with every
+   tool under Detected by / Sources. Same-tool fragments also fold for weak CSP and
+   weak TLS cipher families (see ``report:csp-weak`` / ``report:tls-weak-cipher``).
 
 Each merged entry is a :class:`ReportFinding`: a read-only view over the primary row
 (highest severity, open first) with merged URLs, tools, evidence and member ids.
@@ -62,6 +63,14 @@ _REPORT_CONCEPTS: dict[str, tuple[str, dict[str, list[tuple[str, str]]]]] = {
             "zap": [(r"^10016(-\d+)?$", r"")],
             "nuclei": [(r"^xss-deprecated-header(:.*)?$", r"")],
             "webcheck": [(r"^webcheck/x-xss-protection", r"")],
+        },
+    ),
+    # Weak cipher suites only — TLS 1.0/1.1 protocol offers stay separate concepts.
+    "report:tls-weak-cipher": (
+        "Weak TLS cipher suites offered",
+        {
+            "testssl": [(r"^cipher", r"weak cipher")],
+            "nuclei": [(r"^weak-cipher-suites(:.*)?$", r"")],
         },
     ),
 }
@@ -348,6 +357,8 @@ def _report_concept(rows: list[Any], obs_by: dict[int, list[Any]]) -> str | None
     csp = {c for c in concepts if c.startswith("csp:") or c in {"header:csp-weak"}}
     if csp and csp == concepts:
         return "report:csp-weak"
+    if concepts == {"tls:weak-cipher"}:
+        return "report:tls-weak-cipher"
     if len(concepts) == 1:
         return next(iter(concepts))
     return None
@@ -430,8 +441,8 @@ def consolidate(s: Any, findings: list[Any], obs_by: dict[int, list[Any]] | None
         for i in idxs:
             all_members.extend(entries[i][1])
         tools = {t for m in all_members for t in _tools(m)}
-        # Same-tool CSP directive fragments also fold into one Weak/Incomplete CSP entry.
-        if len(tools) < 2 and concept != "report:csp-weak":
+        # Same-tool CSP / weak-cipher fragments also fold into one report card.
+        if len(tools) < 2 and concept not in {"report:csp-weak", "report:tls-weak-cipher"}:
             continue
         canon = _REPORT_COMPILED.get(concept, (None,))[0]
         title = canon

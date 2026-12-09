@@ -57,17 +57,27 @@ _UNSAFE_PATH_RE = re.compile(
 # Sensitive function kinds, most specific first.
 _FUNCTION_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("admin", re.compile(r"(?i)/(?:admin|administrator|superuser|sudo|root|system|internal|debug|actuator|"
-                         r"backoffice|back-office|management|manage|ops)(?:/|$|\?)")),
+                         r"backoffice|back-office|management|manage|ops|"
+                         r"get-admin-details)(?:/|$|\?)")),
     ("user_management", re.compile(r"(?i)/(?:users?|members?|accounts?|roles?|permissions?|invites?|"
                                    r"invitations?|staff|groups?|employees?)(?:/|$|\?)")),
     ("tenant_management", re.compile(r"(?i)/(?:tenants?|orgs?|organi[sz]ations?|workspaces?|companies|"
                                      r"company|customers?)(?:/|$|\?)")),
     ("billing", re.compile(r"(?i)/(?:billing|subscriptions?|invoices?|payments?|plans?|credits?|stripe|"
                            r"checkout|pricing-admin)(?:/|$|\?)")),
+    # Eng14 / HarmonyPM-shaped write surfaces (also used when a GET twin appears in inventory).
+    ("sensitive_write", re.compile(r"(?i)/(?:update-stakeholders|stakeholders?(?:/|$|\?)|"
+                                   r"mass-?assign|bulk-?(?:update|edit|assign))")),
     ("privileged", re.compile(r"(?i)/(?:settings|config|configuration|audit|audit-log|keys?|api-keys|tokens?|"
                               r"secrets?|webhooks?|integrations?|exports?|reports?)(?:/|$|\?)")),
 )
 SENSITIVE_KINDS = frozenset(k for k, _ in _FUNCTION_KINDS)
+
+# Object-level / IDOR-relevant path shapes (Eng14 meeting analytics and similar).
+_OBJECT_LEVEL_PATH_RE = re.compile(
+    r"(?i)/(?:get-meeting-analytic-data|meeting-analytic(?:s)?(?:-data)?|"
+    r"get-(?:[a-z0-9\-]+-)?(?:detail|details|data|record|item)s?)/[^/?#]+"
+)
 
 # Role privilege rank (higher = more privileged). Attestra roles plus common names.
 _ROLE_RANK: dict[str, int] = {
@@ -509,8 +519,19 @@ class _Harvest:
 _VERSION_SEG_RE = re.compile(r"(?i)^v\d{1,3}$")
 
 
+def is_object_level_url(url: str) -> bool:
+    """True when the path looks like an object lookup (trailing id / Eng14 meeting analytics)."""
+    path = urlsplit(url or "").path or "/"
+    if _OBJECT_LEVEL_PATH_RE.search(path):
+        return True
+    return not is_collection_url(url)
+
+
 def is_collection_url(url: str) -> bool:
     """True when no path segment / query value looks like an object id (digits, uuid-ish)."""
+    path = urlsplit(url or "").path or "/"
+    if _OBJECT_LEVEL_PATH_RE.search(path):
+        return False
     p = urlsplit(url)
     parts = [s for s in (p.path or "").split("/") if s] + [v for _, v in parse_qsl(p.query or "")]
     for seg in parts:
@@ -717,5 +738,6 @@ def run_object_level(
 
 __all__ = [
     "NOT_TESTED", "SENSITIVE_KINDS", "classify_function", "discover_routes", "identity_gate",
-    "object_candidates", "role_name", "role_rank", "run_function_level", "run_object_level", "verdict",
+    "is_collection_url", "is_object_level_url", "object_candidates", "role_name", "role_rank",
+    "run_function_level", "run_object_level", "verdict",
 ]

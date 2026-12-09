@@ -115,9 +115,10 @@ _CASES: tuple[TestCase, ...] = (
         "SSRF",
         "injection",
         "Scoped SSRF canary",
-        "Probe URL-fetcher params with an Attestra canary; finding only with canary reflection. "
-        "Needs ATTESTRA_AUTOMATED_VAPT_SSRF=1, an active profile and a dev/demo asset "
-        "(server-side policy; APP_ENV is not used).",
+        "Probe discovered URL-fetcher params (capture/JS/OpenAPI query keys, not only /fetch paths) "
+        "with an Attestra canary (optional ATTESTRA_SSRF_CANARY_URL); finding only with canary "
+        "reflection; SKIPPED when no fetcher. Needs ATTESTRA_AUTOMATED_VAPT_SSRF=1, an active "
+        "profile and a dev/demo asset (server-side policy; APP_ENV is not used).",
     ),
     TestCase(
         "UPLOAD",
@@ -187,7 +188,9 @@ _CASES: tuple[TestCase, ...] = (
         "APIPOST",
         "api_security",
         "API rate-limit headers and versions",
-        "T0 passive header review from captured traffic (<=3 GETs with ATTESTRA_PROBES_WEB_SAFE=1).",
+        "T0 passive rate-limit/version posture from captured traffic (<=3 GETs with "
+        "ATTESTRA_PROBES_WEB_SAFE=1). Not a mutating fuzzer; Eng14 POST/mutation and "
+        "mass-assignment belong to T22.",
     ),
     TestCase(
         "SCOPE_SMOKE",

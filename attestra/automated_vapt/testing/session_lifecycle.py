@@ -9,10 +9,24 @@ Three questions, answered with an authorized test account only:
 * **Expiry** (WSTG-SESS-07 / ASVS V3.3.2): cookie ``Max-Age``/``Expires`` and JWT
   lifetime, observed passively.
 
-Rotation and logout need a login/logout flow, so they run only against in-process lab
-mock clients. On a live engagement session the module is passive (expiry only): it
-never logs the engagement session out, never logs in, and records an identity label
-(``profile#N``), never a token or cookie value.
+Lab mock clients get controlled login/logout (``controlled_lab``). A live engagement
+``_session_auth`` alone stays **passive** (expiry only): never login/logout on that
+profile. When **disposable** lifecycle credentials are supplied (see
+``_extract_lifecycle_disposable``), ``run`` uses ``active_session`` on a **fresh
+cookie jar** — independent of the engagement SessionAuth headers, which are never
+cleared or used for login/logout. Results record an identity label only, never
+passwords, cookies, or tokens.
+
+Orchestrator / parent kwargs contract (first match wins)::
+
+    kwargs["lifecycle_disposable"]  OR
+    kwargs["ctx"].extra["_lifecycle_disposable"]  OR
+    kwargs["_lifecycle_disposable"]
+
+Dict fields: ``username``, ``password`` (required); optional ``login_url`` (default
+``/login``), ``logout_url`` (``/logout``), ``login_method`` (``post_form``),
+``username_field`` / ``password_field``, ``protected_path`` (``/app``),
+``profile_label``. Incomplete config falls through to passive/lab behaviour.
 """
 
 # @lat: [[run-validity-and-policy#Session lifecycle]]
@@ -23,6 +37,7 @@ import re
 from collections.abc import Mapping
 from email.utils import parsedate_to_datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from attestra.automated_vapt.core.response_classifier import (
     ResponseClass,
@@ -45,9 +60,7 @@ NOT_ASSESSED = "not_assessed"
 CONCURRENT_ALLOWED = "concurrent_allowed"
 SINGLE_SESSION = "single_session"
 
-# gap-S2 3.2: which kind of test actually ran (reported as ``observations.test_mode``).
-# ``active_session`` (login/logout with dedicated disposable engagement credentials) is
-# not implemented: on a live engagement only passive observation runs.
+# Reported as ``observations.test_mode``. ``active_session`` needs disposable creds.
 MODE_CONTROLLED_LAB = "controlled_lab"
 MODE_PASSIVE = "passive_observation"
 MODE_ACTIVE_SESSION = "active_session"
@@ -204,6 +217,71 @@ def _not_run(reason: str) -> dict[str, Any]:
     return {"result": NOT_ASSESSED, "reason": reason}
 
 
+def _extract_lifecycle_disposable(kwargs: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Resolve disposable lifecycle credentials for ``MODE_ACTIVE_SESSION``.
+
+    First match wins (orchestrator should prefer ``lifecycle_disposable``)::
+
+        1. kwargs["lifecycle_disposable"]
+        2. kwargs["ctx"].extra["_lifecycle_disposable"]  (ctx may be nested)
+        3. kwargs["_lifecycle_disposable"]
+
+    Required for activation: non-empty ``username`` and ``password``. Optional:
+    ``login_url``, ``logout_url``, ``login_method`` (only ``post_form`` supported),
+    ``username_field``, ``password_field``, ``protected_path``, ``profile_label``.
+
+    Returns a normalized dict, or ``None`` when missing/incomplete so ``run`` falls
+    through to engagement passive or lab behaviour. Never invents credentials.
+    Does not mutate engagement ``SessionAuth.headers``.
+    """
+    if not kwargs:
+        return None
+    raw: Any = kwargs.get("lifecycle_disposable")
+    if not isinstance(raw, dict):
+        ctx = kwargs.get("ctx")
+        extra = getattr(ctx, "extra", None) if ctx is not None else None
+        if isinstance(extra, dict):
+            raw = extra.get("_lifecycle_disposable")
+        if not isinstance(raw, dict):
+            raw = kwargs.get("_lifecycle_disposable")
+    if not isinstance(raw, dict):
+        return None
+    user = str(raw.get("username") or "").strip()
+    password = str(raw.get("password") or "")
+    if not user or not password:
+        return None
+    method = str(raw.get("login_method") or "post_form").strip().lower() or "post_form"
+    if method != "post_form":
+        return None
+    out: dict[str, Any] = {
+        "username": user,
+        "password": password,
+        "login_url": str(raw.get("login_url") or "/login").strip() or "/login",
+        "logout_url": str(raw.get("logout_url") or "/logout").strip() or "/logout",
+        "login_method": method,
+        "username_field": str(raw.get("username_field") or "username").strip() or "username",
+        "password_field": str(raw.get("password_field") or "password").strip() or "password",
+        "protected_path": str(raw.get("protected_path") or "/app").strip() or "/app",
+    }
+    label = str(raw.get("profile_label") or "").strip()
+    if label:
+        out["profile_label"] = label[:80]
+    return out
+
+
+def _absolute_or_url(base_url: str, path_or_url: str) -> str:
+    """Join path to base, or return absolute http(s) URLs unchanged."""
+    from attestra.automated_vapt.testing._http import absolute
+
+    raw = (path_or_url or "").strip()
+    if not raw:
+        return absolute(base_url, "/")
+    scheme = (urlsplit(raw).scheme or "").lower()
+    if scheme in ("http", "https"):
+        return raw
+    return absolute(base_url, raw)
+
+
 def _check_previous_session(client, protected: str, first_jar: Mapping[str, str], second_jar: Mapping[str, str]) -> dict[str, Any]:
     """After a second login, is the FIRST session still accepted? Informational (lab only)."""
     from attestra.automated_vapt.testing._http import clear_cookies
@@ -358,6 +436,184 @@ def _run_lab(client, base_url: str, **kwargs) -> dict[str, Any]:
     return result
 
 
+def _run_active_session(client, base_url: str, disposable: Mapping[str, Any], **kwargs) -> dict[str, Any]:
+    """Login/logout/replay with disposable credentials on a fresh cookie jar.
+
+    Never reads or clears engagement ``SessionAuth.headers``. WSTG-SESS-03/06/10:
+    rotation, logout invalidation, and cross-jar old-session replay after logout.
+    """
+    from attestra.automated_vapt.testing._http import clear_cookies
+
+    user = str(disposable["username"])
+    password = str(disposable["password"])
+    login_url = _absolute_or_url(base_url, str(disposable["login_url"]))
+    logout_url = _absolute_or_url(base_url, str(disposable["logout_url"]))
+    protected = _absolute_or_url(base_url, str(disposable["protected_path"]))
+    user_field = str(disposable.get("username_field") or "username")
+    pass_field = str(disposable.get("password_field") or "password")
+    identity = str(disposable.get("profile_label") or "disposable-lifecycle")
+    samples = []
+
+    def do_login() -> Any:
+        return client.post(
+            login_url,
+            data={user_field: user, pass_field: password},
+            follow_redirects=False,
+        )
+
+    # Fresh jar: do not carry primary engagement cookies into disposable login.
+    clear_cookies(client)
+    first = do_login()
+    first_jar = _jar(client)
+    lines = _set_cookie_lines(first)
+    status = int(getattr(first, "status_code", 0) or 0)
+    first_cls = classify_httpx(first)
+    if is_blocking(first_cls):
+        samples.append(first_cls)
+        return {
+            "test_id": TEST_ID,
+            "category": CATEGORY,
+            "status_hint": "BLOCKED",
+            "skip_reason": skip_reason_for(samples),
+            "observations": {
+                "mode": "active_session",
+                "test_mode": MODE_ACTIVE_SESSION,
+                "identity": identity,
+                "detail": "login answered by a security control",
+                "properties": _all_not_tested("login blocked by security control"),
+            },
+            "finding_candidate": False,
+            "evidence_hints": ["POST disposable login (blocked)"],
+            "validity_samples": samples_to_json(samples),
+        }
+    if status not in (200, 302, 303) or not session_values(first_jar):
+        return {
+            "test_id": TEST_ID,
+            "category": CATEGORY,
+            "status_hint": "NOT_TESTED",
+            "skip_reason": "no_disposable_login_session",
+            "observations": {
+                "mode": "active_session",
+                "test_mode": MODE_NOT_TESTED,
+                "identity": identity,
+                "detail": "disposable login did not yield a session cookie",
+                "properties": _all_not_tested("disposable login did not yield a session cookie"),
+            },
+            "finding_candidate": False,
+            "evidence_hints": [],
+            "validity_samples": [],
+        }
+
+    # Second login while presenting the first session id (fixation / rotation).
+    do_login()
+    second_jar = _jar(client)
+    rotation = assess_rotation(first_jar, second_jar)
+    concurrent = _check_previous_session(client, protected, first_jar, second_jar)
+    cookie_flags = cookie_flag_posture(lines, https=str(base_url).lower().startswith("https://"))
+
+    authed = client.get(protected, follow_redirects=False)
+    authed_cls = classify_httpx(authed, authed=True)
+    samples.append(authed_cls)
+    old_cookies = session_values(second_jar)
+
+    client.get(logout_url, follow_redirects=False)
+
+    # Multi-browser / cross-jar replay (WSTG-SESS-10): fresh jar + old session cookies.
+    clear_cookies(client)
+    replay = None
+    if old_cookies:
+        try:
+            for k, v in old_cookies.items():
+                client.cookies.set(k, v)
+        except Exception:
+            pass
+        replay = client.get(protected, follow_redirects=False)
+    replay_cls = classify_httpx(replay) if replay is not None else None
+    if replay_cls is not None:
+        samples.append(replay_cls)
+    logout = assess_logout(replay_cls.cls if replay_cls is not None else None)
+    if authed_cls.cls is not ResponseClass.APP_OK:
+        logout = {"result": NOT_ASSESSED, "reason": "protected page not reachable with the session"}
+    clear_cookies(client)
+    expiry = expiry_posture(lines)
+
+    if any(is_blocking(c) for c in samples):
+        return {
+            "test_id": TEST_ID,
+            "category": CATEGORY,
+            "status_hint": "BLOCKED",
+            "skip_reason": skip_reason_for(samples),
+            "observations": {
+                "mode": "active_session",
+                "test_mode": MODE_ACTIVE_SESSION,
+                "identity": identity,
+                "rotation": rotation,
+                "logout": {"result": NOT_ASSESSED},
+                "expiry": expiry,
+                "cookie_flags": cookie_flags,
+                "concurrent_sessions": concurrent,
+                "cross_jar_replay": True,
+                "properties": tested_properties(
+                    rotation=rotation,
+                    logout=_not_run("blocked"),
+                    expiry=expiry,
+                    cookie_flags=cookie_flags,
+                    concurrent=concurrent,
+                ),
+            },
+            "finding_candidate": False,
+            "evidence_hints": [],
+            "validity_samples": samples_to_json(samples),
+        }
+
+    finding = rotation["result"] == NOT_ROTATED or logout["result"] == NOT_INVALIDATED
+    result: dict[str, Any] = {
+        "test_id": TEST_ID,
+        "category": CATEGORY,
+        "observations": {
+            "mode": "active_session",
+            "test_mode": MODE_ACTIVE_SESSION,
+            "identity": identity,
+            "rotation": rotation,
+            "logout": logout,
+            "expiry": expiry,
+            "cookie_flags": cookie_flags,
+            "concurrent_sessions": concurrent,
+            "cross_jar_replay": True,
+            "properties": tested_properties(
+                rotation=rotation,
+                logout=logout,
+                expiry=expiry,
+                cookie_flags=cookie_flags,
+                concurrent=concurrent,
+            ),
+            "replay_class": replay_cls.cls.value if replay_cls is not None else None,
+            "replay_denied": bool(replay_cls is not None and is_security_control_evidence(replay_cls)),
+        },
+        "finding_candidate": finding,
+        "detail": ", ".join(
+            x
+            for x in (
+                "session id not rotated on login" if rotation["result"] == NOT_ROTATED else "",
+                "logout does not invalidate the session" if logout["result"] == NOT_INVALIDATED else "",
+            )
+            if x
+        )
+        or "session rotated on login and invalidated on logout",
+        "evidence_hints": [
+            "POST disposable login x2 (session ids compared, values not stored)",
+            "GET disposable logout",
+            "GET protected with old id on fresh cookie jar (cross-jar replay)",
+        ],
+        "validity_samples": samples_to_json(samples),
+    }
+    if not finding and NOT_ASSESSED in (rotation["result"], logout["result"]):
+        # Never claim PASS when rotation/logout were not assessed.
+        result["status_hint"] = "INCONCLUSIVE"
+        result["skip_reason"] = "lifecycle_partially_assessed"
+    return result
+
+
 def _run_engagement(client, base_url: str, auth: Any, **kwargs) -> dict[str, Any]:
     """Passive only: never logs the engagement session in or out."""
     from attestra.automated_vapt.testing._http import find_jwt_candidates
@@ -424,8 +680,17 @@ def _all_not_tested(reason: str) -> dict[str, dict[str, Any]]:
 
 
 def run(client, base_url: str, **kwargs) -> dict[str, Any]:
-    """SESSLIFE entry point (same signature as other authz modules)."""
+    """SESSLIFE entry point (same signature as other authz modules).
+
+    Disposable lifecycle credentials (see module docstring /
+    ``_extract_lifecycle_disposable``) take precedence over engagement
+    ``_session_auth`` and run ``active_session`` on a fresh cookie jar.
+    """
     from attestra.automated_vapt.testing._session import resolve_mode
+
+    disposable = _extract_lifecycle_disposable(kwargs)
+    if disposable is not None:
+        return _run_active_session(client, base_url, disposable, **kwargs)
 
     mode, auth = resolve_mode(client, kwargs)
     if mode == "engagement":

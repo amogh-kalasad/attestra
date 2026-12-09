@@ -85,7 +85,8 @@
           <div class="fields wgrid wgrid-2">
             <div><label for="name">Engagement name <span class="req" aria-hidden="true">*</span></label><input type="text" id="name" name="name" required placeholder="FY27 Q3 pentest: customer portal"></div>
             <div><label for="type">Type of test <span class="req" aria-hidden="true">*</span></label>
-              <select id="type" name="type" required>{% for k, label in types.items() %}<option value="{{ k }}" {{ "selected" if k == "vapt" }}>{{ label }}</option>{% endfor %}</select></div>
+              <select id="type" name="type" required>{% for k, label in types.items() %}<option value="{{ k }}" {{ "selected" if k == "vapt" }}>{{ label }}</option>{% endfor %}</select>
+              <p class="hint">Formal retests use finding-level retest requests and report type <code>retest</code> on the original engagement (or a new VA / PT / VA+PT named for the cycle). Historical engagement type <code>retest</code> is read-only. See <code>docs/security/ENGAGEMENT_15_RETEST_RUNBOOK.md</code>.</p></div>
           </div>
 
           <h3 id="fw_heading" class="wsub">Compliance Frameworks to Report Against</h3>

@@ -7,6 +7,13 @@ when the FND-02 target-environment policy allowed it for this execution
 [[attestra/automated_vapt/core/intrusive_policy.py]]); Attestra's own environment
 setting plays no part. Lab fixtures may reflect a canary when they fetch the
 supplied URL; findings require canary reflection or a clear fetch-error proof.
+
+Fetcher discovery uses captured API URLs and query keys matching
+``_URL_PARAM_NAMES`` (not only paths containing ``fetch``), JS-discovered
+endpoints with those query keys, and OpenAPI/inventory ops with matching query
+params. Operators may set ``ATTESTRA_SSRF_CANARY_URL`` to an Attestra-controlled
+callback host (must not be metadata/loopback — see
+[[attestra/automated_vapt/testing/ssrf_tests.py#is_blocked_ssrf_destination]]).
 """
 
 from __future__ import annotations
@@ -39,6 +46,8 @@ _BLOCKED_HOST_RE = re.compile(
 )
 
 _URL_PARAM_NAMES = ("url", "uri", "target", "src", "source", "webhook", "callback", "fetch", "link")
+_URL_PARAM_SET = frozenset(_URL_PARAM_NAMES)
+_PATH_FETCHER_HINTS = ("fetch", "proxy", "webhook", "callback", "outbound", "preview")
 _MAX_PROBES = 6
 
 SKIP_DISABLED = "ssrf_probe_disabled"
@@ -68,6 +77,7 @@ def is_blocked_ssrf_destination(url: str) -> bool:
 
 
 def canary_url() -> str:
+    """Operator-controlled callback via ``ATTESTRA_SSRF_CANARY_URL``, else built-in invalid host."""
     return (os.environ.get("ATTESTRA_SSRF_CANARY_URL") or _DEFAULT_CANARY_URL).strip()
 
 
@@ -78,39 +88,95 @@ def _with_param(url: str, name: str, value: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(pairs), ""))
 
 
+def _op_as_dict(op: Any) -> dict[str, Any]:
+    if hasattr(op, "to_dict"):
+        return op.to_dict()
+    if isinstance(op, dict):
+        return dict(op)
+    return {}
+
+
+def _param_name_location(raw: Any) -> tuple[str, str]:
+    if isinstance(raw, dict):
+        return str(raw.get("name") or "").lower(), str(raw.get("location") or "").lower()
+    return str(getattr(raw, "name", "") or "").lower(), str(getattr(raw, "location", "") or "").lower()
+
+
 def _candidate_urls(base_url: str, ctx: Any | None, *, include_lab_default: bool = True) -> list[tuple[str, str]]:
-    """Return (url, param_name) pairs that look like URL fetchers."""
+    """Return (url, param_name) pairs that look like URL fetchers.
+
+    Discovery sources (Eng14 Sprint 3):
+    - Lab default ``/api/fetch?url=`` when ``include_lab_default``
+    - Captured API URLs whose query keys match ``_URL_PARAM_NAMES`` (even without
+      ``fetch`` in the path), plus path-hint fetchers defaulting to ``url``
+    - JS-discovered endpoints listing those query keys
+    - OpenAPI / inventory ops (``_api_inventory_ops``) with matching query params
+    """
     out: list[tuple[str, str]] = []
     seen: set[str] = set()
+
+    def add(endpoint: str, param: str) -> None:
+        ep = (endpoint or "").split("?", 1)[0].strip()
+        pname = (param or "url").lower()
+        if not ep or "{" in ep:
+            return
+        key = f"{ep}|{pname}"
+        if key in seen:
+            return
+        seen.add(key)
+        out.append((ep, pname))
+
     if include_lab_default:
-        for name in ("url",):
-            u = absolute(base_url, "/api/fetch")
-            key = f"{u}?{name}"
-            if key not in seen:
-                seen.add(key)
-                out.append((u, name))
-    extra = []
-    if ctx is not None:
-        extra = list((getattr(ctx, "extra", {}) or {}).get("_capture_api_urls") or [])
-        for ep in ((getattr(ctx, "extra", {}) or {}).get("_js_api") or {}).get("endpoints_list") or []:
-            path = ep.get("path") if isinstance(ep, dict) else getattr(ep, "path", "")
-            qkeys = ep.get("query_keys") if isinstance(ep, dict) else getattr(ep, "query_keys", ()) or ()
-            for q in qkeys:
-                if str(q).lower() in _URL_PARAM_NAMES and path:
-                    api_root = (getattr(ctx, "extra", {}) or {}).get("_api_base_url") or base_url
-                    extra.append(absolute(api_root, str(path)))
-    for u in extra:
-        low = u.lower()
-        if "fetch" in low or "proxy" in low or "webhook" in low or "url=" in low:
-            param = "url"
-            for name in _URL_PARAM_NAMES:
-                if f"{name}=" in low:
-                    param = name
-                    break
-            key = f"{u}|{param}"
-            if key not in seen:
-                seen.add(key)
-                out.append((u.split("?", 1)[0], param))
+        add(absolute(base_url, "/api/fetch"), "url")
+
+    if ctx is None:
+        return out[:_MAX_PROBES]
+
+    extra = getattr(ctx, "extra", {}) or {}
+    api_root = str(extra.get("_api_base_url") or base_url)
+
+    for raw in list(extra.get("_capture_api_urls") or []):
+        u = str(raw or "").strip()
+        if not u:
+            continue
+        parts = urlsplit(u if "://" in u else absolute(api_root, u))
+        endpoint = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+        qnames = {k.lower() for k, _ in parse_qsl(parts.query, keep_blank_values=True)}
+        matched = [n for n in _URL_PARAM_NAMES if n in qnames]
+        if matched:
+            for name in matched:
+                add(endpoint, name)
+            continue
+        path_low = (parts.path or "").lower()
+        if any(h in path_low for h in _PATH_FETCHER_HINTS):
+            add(endpoint, "url")
+
+    js = extra.get("_js_api") or {}
+    for ep in (js.get("endpoints_list") or []) if isinstance(js, dict) else []:
+        path = ep.get("path") if isinstance(ep, dict) else getattr(ep, "path", "")
+        qkeys = ep.get("query_keys") if isinstance(ep, dict) else getattr(ep, "query_keys", ()) or ()
+        for q in qkeys or ():
+            qn = str(q).lower()
+            if qn in _URL_PARAM_SET and path:
+                add(absolute(api_root, str(path)), qn)
+
+    for op in extra.get("_api_inventory_ops") or []:
+        d = _op_as_dict(op)
+        path = str(d.get("path") or "")
+        method = str(d.get("method") or "GET").upper()
+        if method not in ("GET", "HEAD") or not path or "{" in path:
+            continue
+        if d.get("in_scope") is False:
+            continue
+        for raw_p in d.get("params") or []:
+            name, loc = _param_name_location(raw_p)
+            if name not in _URL_PARAM_SET:
+                continue
+            if loc and loc not in ("query", "querystring"):
+                continue
+            server = str(d.get("server") or "").strip()
+            add(absolute(server or api_root, path), name)
+
     return out[:_MAX_PROBES]
 
 
@@ -149,7 +215,11 @@ def run(client, base_url: str, **kwargs) -> dict[str, Any]:
             "category": "injection",
             "status_hint": "SKIPPED",
             "skip_reason": SKIP_NO_FETCHER,
-            "observations": {"detail": "no URL-fetcher parameters discovered"},
+            "observations": {
+                "detail": "no URL-fetcher parameters discovered",
+                "params_tried": [],
+                "paths_tried": [],
+            },
             "finding_candidate": False,
             "evidence_hints": [],
         }
@@ -172,7 +242,7 @@ def run(client, base_url: str, **kwargs) -> dict[str, Any]:
         # Also accept lab's internal-service-banner when it fetched a blocked host *if* the
         # caller forced a metadata URL in tests — production path never sends those.
         row = {
-            "url": probe,
+            "path": urlsplit(endpoint).path or endpoint,
             "status": pair.status,
             "canary_reflected": reflected or lab_proof,
             "param": param,
@@ -184,12 +254,16 @@ def run(client, base_url: str, **kwargs) -> dict[str, Any]:
             evidence.append(pair)
             break
 
+    canary_host = (urlsplit(canary).hostname or "").lower()
     result = {
         "test_id": "SSRF",
         "category": "injection",
         "observations": {
             "probes": observations,
-            "canary": canary,
+            "canary_host": canary_host,
+            "canary_from_env": bool((os.environ.get("ATTESTRA_SSRF_CANARY_URL") or "").strip()),
+            "params_tried": sorted({p for _, p in candidates}),
+            "paths_tried": [urlsplit(u).path or u for u, _ in candidates],
             "finding": finding,
         },
         "finding_candidate": finding,

@@ -113,7 +113,7 @@ PHASE3_COVERAGE: dict[str, list[dict[str, Any]]] = {
             "module": "body_mutation",
             "test_ids": ["T22"],
             "status": "partial",
-            "notes": "Off by default; never DELETE; local/dev only",
+            "notes": "Mass-assignment / BOLA write via gated POST/PUT/PATCH body mutation; off by default; never DELETE; Eng14 mutation intent (not APIPOST)",
         },
     ],
     "session": [
@@ -194,7 +194,7 @@ PHASE3_COVERAGE: dict[str, list[dict[str, Any]]] = {
             "module": "ssrf_tests",
             "test_ids": ["SSRF"],
             "status": "partial",
-            "notes": "Scoped URL-fetcher canary; blocked metadata hosts; target-environment policy (dev/demo) + flag",
+            "notes": "URL-param/OpenAPI fetcher discovery + canary; ATTESTRA_SSRF_CANARY_URL operator callback; blocked metadata; SKIPPED when no fetcher; policy+flag",
         },
         {
             "capability": "server_side_sink_indicators",
@@ -240,7 +240,7 @@ PHASE3_COVERAGE: dict[str, list[dict[str, Any]]] = {
             "module": "graphql_tests",
             "test_ids": ["GRAPHQL", "APIPOST"],
             "status": "partial",
-            "notes": "GraphQL introspection/field exposure + rate-limit headers; OAuth/mass-assignment still deferred",
+            "notes": "GraphQL introspection + APIPOST passive rate-limit/version headers; mass-assignment is T22 (not APIPOST); OAuth still deferred",
         },
         {
             "capability": "graphql",
@@ -254,7 +254,7 @@ PHASE3_COVERAGE: dict[str, list[dict[str, Any]]] = {
             "module": "api_posture_tests",
             "test_ids": ["APIPOST"],
             "status": "implemented",
-            "notes": "Passive rate-limit / version header review",
+            "notes": "T0 passive rate-limit/version posture only; mutation_coverage see_T22; does not test mass-assignment",
         },
         {
             "capability": "api_spec_coverage",

@@ -56,9 +56,9 @@ Catalogue id `GRAPHQL` (WSTG-APIT-01), tier T1, at most 10 requests.
 
 ## API posture
 
-Catalogue id `APIPOST`, tier T0. Never a burst.
+Catalogue id `APIPOST`, tier T0. Never a burst. Eng14 mutation/mass-assignment is T22, not APIPOST.
 
-[[attestra/automated_vapt/testing/api_posture_tests.py#run]] reads rate-limit headers ([[attestra/automated_vapt/testing/api_posture_tests.py#rate_limit_headers]]) and version headers from responses T01 already captured, and builds an API version inventory ([[attestra/automated_vapt/testing/api_posture_tests.py#versions_in_url]]) from captured, JS-discovered and imported paths. Only without captured traffic and with the web-safe flag on does it send up to 3 GETs. Missing headers are informational; the case never raises a finding.
+[[attestra/automated_vapt/testing/api_posture_tests.py#run]] reads rate-limit headers ([[attestra/automated_vapt/testing/api_posture_tests.py#rate_limit_headers]]) and version headers from responses T01 already captured, and builds an API version inventory ([[attestra/automated_vapt/testing/api_posture_tests.py#versions_in_url]]) from captured, JS-discovered and imported paths. Only without captured traffic and with the web-safe flag on does it send up to 3 GETs. Missing headers are informational; the case never raises a finding. Observations set `mutation_coverage: "see_T22"` so reports do not treat APIPOST as state-changing POST coverage (`docs/security/ENGAGEMENT_14_APIPOST_VS_T22.md`).
 
 ## API inventory import
 

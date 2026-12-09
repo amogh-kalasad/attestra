@@ -752,19 +752,28 @@ def check_background_scans_running(ctx: QaContext) -> None:
     )
 
 
-_AUTHZ_PROBE_TEST_IDS = frozenset({"T04", "T05", "T05-PRIV", "T06", "T20", "T22", "ROLEDIFF"})
+_AUTHZ_PROBE_TEST_IDS = frozenset({"T04", "T05", "T05-PRIV", "T06", "T19", "T20", "T22", "ROLEDIFF"})
 _AUTHZ_INCOMPLETE_STATUSES = frozenset({"SKIPPED", "BLOCKED"})
 
 
-def check_authz_manual_testing_gap(ctx: QaContext) -> None:
-    """Warn when multi-role IDOR/BOLA/state-changing probes were skipped or blocked.
+def _authz_gap_block_enabled() -> bool:
+    """True when ``ATTESTRA_QA_AUTHZ_GAP_BLOCK`` requests a hard QA block (critical)."""
+    import os
 
-    Automated T04/T05/T06/T20/T22/ROLEDIFF probes approximate manual Admin vs. Standard
+    raw = (os.environ.get("ATTESTRA_QA_AUTHZ_GAP_BLOCK") or "").strip().lower()
+    return raw in ("1", "true", "yes", "on")
+
+
+def check_authz_manual_testing_gap(ctx: QaContext) -> None:
+    """Warn (or optionally hard-block) when multi-role authz probes were skipped/blocked.
+
+    Automated T04/T05/T06/T19/T20/T22/ROLEDIFF probes approximate manual Admin vs. Standard
     User vs. Tenant B authorization testing and state-changing (write) workflow testing.
     When they could not run — no secondary login profile, no write templates captured,
     mutation sends disabled — a human reviewer must confirm real manual testing was
-    performed (or document the scope limitation) before sign-off; this is a visibility
-    warning, not a hard block, since some engagements are legitimately read-only in scope.
+    performed (or document the scope limitation) before sign-off. Default severity is
+    warning (backward compatible); set ``ATTESTRA_QA_AUTHZ_GAP_BLOCK=1`` to emit critical
+    so incomplete authz probes hard-block QA approval.
     """
     # @lat: [[reports#World-class report QA (Phase 9)]]
     if ctx.kind not in ("technical", ""):
@@ -816,14 +825,23 @@ def check_authz_manual_testing_gap(ctx: QaContext) -> None:
 
     if not gaps:
         return
-    ctx.add(
-        "authz_manual_testing_gap",
-        "warning",
+    msg = (
         f"Authorization probe(s) {', '.join(sorted(seen_ids))} were skipped or blocked "
         "(no secondary login profile / no write templates captured / mutation disabled); "
         "confirm manual multi-role (Admin vs. Standard User vs. Tenant B) IDOR/BOLA and "
-        "state-changing workflow testing was performed before sign-off, or document the limitation",
-        details={"gaps": gaps},
+        "state-changing workflow testing was performed before sign-off, or document the limitation"
+    )
+    if "T06" in seen_ids:
+        msg += (
+            "; T06 needs two tenant login profiles (secondary_auth_profile_id) with "
+            "non-overlapping tenant/owner markers — see docs/security/ENGAGEMENT_14_T06_TENANT_PROFILES.md"
+        )
+    severity = "critical" if _authz_gap_block_enabled() else "warning"
+    ctx.add(
+        "authz_manual_testing_gap",
+        severity,
+        msg,
+        details={"gaps": gaps, "authz_gap_block": severity == "critical"},
     )
 
 
