@@ -1309,8 +1309,44 @@ def prepare_for_run(
     if verify:
         ok, vnote = verify_logged_in(cfg, headers, cookies, login_probe=login_probe)
         if not ok:
-            raise ScanAuthError(vnote)
-        note = f"{note}; {vnote}"
+            # Header/cookie profiles with refresh_url: try one JSON/cookie refresh before
+            # failing setup. HarmonyPM-style access tokens often 401 while refreshToken is
+            # still valid; mid-scan guard already renews, but prepare used to refuse first.
+            refresh_url = str(cfg.get("refresh_url") or "").strip()
+            if method in ("header", "cookie") and refresh_url:
+                from attestra.auth_web import session_guard as sg
+
+                fail_bag: dict[str, str] = {"note": ""}
+                mat = sg.attempt_relogin(
+                    method,
+                    cfg,
+                    secret,
+                    http_post=http_post,
+                    login_probe=login_probe,
+                    imap_search=imap_search,
+                    extra_headers=extra,
+                    extra_cookies=extra_cookies,
+                    current_cookies=cookies,
+                    verify=True,
+                    http_request=http_request,
+                    failure_note=fail_bag,
+                )
+                if mat is None:
+                    rnote = (fail_bag.get("note") or "refresh failed").strip()
+                    raise ScanAuthError(f"{vnote}; {rnote}"[:480])
+                headers = mat.headers
+                cookies = mat.cookies
+                if mat.redact_values:
+                    redact = tuple(mat.redact_values)
+                else:
+                    redact = _redaction_values(
+                        secret, headers, cookies, extra_values=[v for _, v in extra_cookies]
+                    )
+                note = f"{note}; setup refresh after failed login check; {mat.note}"
+            else:
+                raise ScanAuthError(vnote)
+        else:
+            note = f"{note}; {vnote}"
 
     created = secret_dir is None
     sdir = new_secret_dir(getattr(run, "id", None)) if created else Path(secret_dir)

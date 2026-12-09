@@ -292,6 +292,94 @@ def test_prepare_for_run_guard_disabled_by_env(tmp_path, secrets, monkeypatch):
     plan.cleanup()
 
 
+# @lat: [[tests#test_session_guard.py#Prepare refreshes before refusing setup]]
+def test_prepare_for_run_refreshes_after_failed_login_check(tmp_path, secrets, monkeypatch):
+    """Stale access token + valid refresh cookie: setup recovers instead of refusing."""
+    monkeypatch.delenv("ATTESTRA_AUTH_MIDSCAN_ENABLED", raising=False)
+    cfg = {
+        "header_name": "Authorization",
+        "verify_url": "https://api.example.com/me",
+        "logged_in_indicator": "ok",
+        "refresh_url": "https://api.example.com/auth/refresh-token",
+        "refresh_method": "POST",
+        "refresh_cookies": ["refreshToken"],
+        "refresh_token_json_path": "accessToken",
+        "refresh_apply_as": "bearer",
+    }
+    profile = _profile(
+        method="header",
+        login_url="",
+        config_json=cfg,
+        extra_cookies_ref="ref-cookies",
+        extra_cookie_names="refreshToken",
+    )
+    probes: list[str] = []
+
+    def login_probe(url, headers):
+        auth = headers.get("Authorization") or headers.get("authorization") or ""
+        probes.append(auth)
+        if "NEWTOK" in auth:
+            return 200, '{"status":"ok"}'
+        return 401, '{"msg":"Unauthorized"}'
+
+    def http_request(url, *, method="POST", body=b"", headers=None, cookies=None):
+        assert "refresh-token" in url
+        assert (cookies or {}).get("refreshToken") == "REFRESH1"
+        return otp_mod.HttpReply(
+            status=200,
+            body='{"accessToken":"NEWTOK"}',
+            cookies={},
+            final_url=url,
+            headers={},
+        )
+
+    monkeypatch.setattr(scan_auth, "_load_extra_cookies", lambda *a, **k: [("refreshToken", "REFRESH1")])
+    plan = scan_auth.prepare_for_run(
+        _FakeSession(profile),
+        SimpleNamespace(id=67, engagement_id=1, auth_profile_id=7),
+        tmp_path / "raw",
+        tool="zap",
+        target_url="https://api.example.com/",
+        login_probe=login_probe,
+        http_request=http_request,
+        secret_dir=tmp_path / "sec",
+    )
+    assert plan.authenticated and plan.status == "ready"
+    assert "setup refresh after failed login check" in plan.note
+    assert any("NEWTOK" in a for a in probes)
+    assert "NEWTOK" in plan.redact_values
+    plan.cleanup()
+
+
+def test_prepare_for_run_refresh_failure_keeps_login_note(tmp_path, secrets, monkeypatch):
+    cfg = {
+        "header_name": "Authorization",
+        "verify_url": "https://api.example.com/me",
+        "logged_in_indicator": "ok",
+        "refresh_url": "https://api.example.com/auth/refresh-token",
+        "refresh_cookies": ["refreshToken"],
+        "refresh_token_json_path": "accessToken",
+        "refresh_apply_as": "bearer",
+    }
+    profile = _profile(method="header", login_url="", config_json=cfg)
+    monkeypatch.setattr(scan_auth, "_load_extra_cookies", lambda *a, **k: [("refreshToken", "DEAD")])
+
+    def http_request(url, *, method="POST", body=b"", headers=None, cookies=None):
+        return otp_mod.HttpReply(status=401, body='{"msg":"Unauthorized"}', cookies={}, final_url=url, headers={})
+
+    with pytest.raises(scan_auth.ScanAuthError, match=r"login check got HTTP 401.*refresh failed"):
+        scan_auth.prepare_for_run(
+            _FakeSession(profile),
+            SimpleNamespace(id=68, engagement_id=1, auth_profile_id=7),
+            tmp_path / "raw",
+            tool="zap",
+            target_url="https://api.example.com/",
+            login_probe=lambda u, h: (401, '{"msg":"Unauthorized"}'),
+            http_request=http_request,
+            secret_dir=tmp_path / "sec",
+        )
+
+
 # ------------------------------------------------------------------ nuclei chunk loop
 
 

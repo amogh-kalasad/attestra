@@ -139,11 +139,19 @@ Link a scan run to an auth credential profile and pass session material into ZAP
 
 Migrations `0031_scan_run_auth`, `0032_auth_profile_extra_headers`, and `0033_auth_profile_extra_cookies` add `auth_profile_id` / auth result fields on [[attestra/models.py#ScanRun]] plus optional non-secret headers and encrypted extra cookies on [[attestra/models.py#AuthCredentialProfile]]. [[attestra/auth_web/scan_auth.py]] loads the profile, resolves [[attestra/credentials/store.py#get_secret]], and builds scanner auth options. Worker paths pass those options into adapters; plaintext never enters SQL columns or ScanRun logs. Per-scan secret dirs come from [[attestra/auth_web/scan_auth.py#new_secret_dir]] under `ATTESTRA_AUTH_SECRET_DIR` (default OS temp). Compose workers must set that under the `/data` bind mount (e.g. `/data/auth-secrets`) so nested `docker run -v` can mount Nuclei's `attestra-nuclei-auth.yaml` via [[attestra/runner/scanners/base.py#docker_host_path]]; see [[architecture#Local Docker Compose]].
 
+For ``header`` / ``cookie`` profiles with ``config_json.refresh_url``, [[attestra/auth_web/scan_auth.py#prepare_for_run]] runs the pre-scan ``verify_url`` check first; on failure it tries one [[attestra/auth_web/session_guard.py#attempt_relogin]] (JSON/cookie refresh) and re-verifies before refusing the scan. That covers short-lived access tokens whose refresh cookie is still valid (e.g. HarmonyPM ``Unauthorized`` / ``SESSION_EXPIRED`` on the pasted Bearer while ``refreshToken`` renews). Refresh failure keeps the original login-check note and appends the refresh reason. Profiles without ``refresh_url`` still fail closed on the first failed login check.
+
 ### Mid-scan session guard
 
 Detect session loss during ZAP, Nuclei, and automated VAPT; bounded re-login from the auth profile; unrecovered work is blocked, never passed.
 
 [[attestra/auth_web/session_guard.py]] wraps verify/relogin with `ATTESTRA_AUTH_MIDSCAN_ENABLED` (default on), `ATTESTRA_AUTH_RELOGIN_MAX`, and heartbeat/chunk spacing. [[attestra/auth_web/scan_auth.py#prepare_for_run]] attaches a guard that can rewrite Nuclei `-sf` / ZAP hook data on renew. Nuclei chunks re-verify between batches; automated cases T19–T22/SESSION call [[attestra/automated_vapt/core/orchestrator.py#_ensure_session_for_case]]. Public notes use `auth-loss:` / `auth-recovered:` markers without secrets. Set `ATTESTRA_AUTH_MIDSCAN_ENABLED=0` for pre-flight-only behaviour.
+
+## Scan execution record
+
+Value-free per-scan coverage/limitations JSON written beside ScanRun status for reports and UI.
+
+[[attestra/runner/scan_execution.py]] builds schema ``se1`` ``scan-execution.json`` from adapter notes (timeouts, auth loss, skipped start URLs) without secrets; redacts error text again before persist.
 
 ## Email OTP login
 

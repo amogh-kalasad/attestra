@@ -4103,6 +4103,10 @@ Against the session-expiry lab app, a valid password recovers after N requests; 
 
 [[attestra/auth_web/scan_auth.py#prepare_for_run]] attaches an enabled guard for Nuclei that rewrites the secret file on renew; `ATTESTRA_AUTH_MIDSCAN_ENABLED=0` disables the guard.
 
+### Prepare refreshes before refusing setup
+
+When a header profile's first verify_url check fails but refresh_url + refresh cookie succeed, [[attestra/auth_web/scan_auth.py#prepare_for_run]] recovers via [[attestra/auth_web/session_guard.py#attempt_relogin]] and continues; a failed refresh still raises ScanAuthError with both notes.
+
 ### Nuclei chunks re-verify between runs
 
 Nuclei chunk loop re-verifies between batches, blocks remaining URLs on unrecovered loss, and continues after a successful mid-scan re-login.
