@@ -42,6 +42,17 @@ NOT_ROTATED = "not_rotated"
 INVALIDATED = "invalidated"
 NOT_INVALIDATED = "not_invalidated"
 NOT_ASSESSED = "not_assessed"
+CONCURRENT_ALLOWED = "concurrent_allowed"
+SINGLE_SESSION = "single_session"
+
+# gap-S2 3.2: which kind of test actually ran (reported as ``observations.test_mode``).
+# ``active_session`` (login/logout with dedicated disposable engagement credentials) is
+# not implemented: on a live engagement only passive observation runs.
+MODE_CONTROLLED_LAB = "controlled_lab"
+MODE_PASSIVE = "passive_observation"
+MODE_ACTIVE_SESSION = "active_session"
+MODE_NOT_TESTED = "not_tested"
+_TIME_BASED_REASON = "needs a controlled clock or a long wait; never simulated against a live target"
 
 _SESSION_NAME_RE = re.compile(r"(?i)(sess|sid$|^sid|token|auth|jwt|connect\.sid|aspxauth)")
 
@@ -119,6 +130,111 @@ def expiry_posture(set_cookie_lines: list[str], jwt_summary: Mapping[str, Any] |
     }
 
 
+def cookie_flag_posture(set_cookie_lines: list[str], *, https: bool) -> dict[str, Any]:
+    """HttpOnly / Secure / SameSite / Path / Domain on session-like Set-Cookie lines. Value-free.
+
+    Observation only: the ``SESSION`` case owns cookie-flag findings, so SESSLIFE never
+    raises a duplicate finding from these rows.
+    """
+    from attestra.automated_vapt.testing._http import parse_set_cookie_header
+
+    rows: list[dict[str, Any]] = []
+    for line in set_cookie_lines or []:
+        attrs = parse_set_cookie_header(line)
+        if not attrs or not is_session_cookie_name(attrs["_name"]):
+            continue
+        if attrs.get("max-age") == "0":
+            continue  # deletion, not an issued session cookie
+        samesite = (attrs.get("samesite") or "").strip().lower() or None
+        row: dict[str, Any] = {
+            "name": attrs["_name"],
+            "httponly": "httponly" in attrs,
+            "secure": "secure" in attrs,
+            "samesite": samesite,
+            "path": attrs.get("path") or None,
+            "domain_set": bool(attrs.get("domain")),
+        }
+        issues = []
+        if not row["httponly"]:
+            issues.append("missing_httponly")
+        if https and not row["secure"]:
+            issues.append("missing_secure")
+        if samesite == "none" and not row["secure"]:
+            issues.append("samesite_none_without_secure")
+        if not samesite:
+            issues.append("samesite_not_set")
+        row["issues"] = issues
+        rows.append(row)
+    return {
+        "cookies": rows,
+        "observed": bool(rows),
+        "issues": sorted({f"{r['name']}:{i}" for r in rows for i in r["issues"]}),
+        "finding_owner": "SESSION",
+    }
+
+
+def tested_properties(
+    *,
+    rotation: Mapping[str, Any],
+    logout: Mapping[str, Any],
+    expiry: Mapping[str, Any],
+    cookie_flags: Mapping[str, Any],
+    concurrent: Mapping[str, Any],
+) -> dict[str, dict[str, Any]]:
+    """Per-property coverage: ``tested`` only when a result was actually obtained."""
+
+    def st(res: Mapping[str, Any]) -> str:
+        return "tested" if res.get("result") not in (None, NOT_ASSESSED) else "not_tested"
+
+    fixation = {ROTATED: "protected", NOT_ROTATED: "vulnerable"}.get(str(rotation.get("result")), NOT_ASSESSED)
+    return {
+        "session_rotation_on_login": {"status": st(rotation), "result": rotation.get("result")},
+        "session_fixation": {"status": st(rotation), "result": fixation},
+        "logout_invalidation": {"status": st(logout), "result": logout.get("result")},
+        "old_session_replay_after_logout": {"status": st(logout), "result": logout.get("result")},
+        "cookie_flags": {"status": "tested" if cookie_flags.get("observed") else "not_tested"},
+        "expiry_attributes": {"status": "tested" if expiry.get("observed") else "not_tested"},
+        "idle_timeout": {"status": "not_tested", "reason": _TIME_BASED_REASON},
+        "absolute_timeout": {"status": "not_tested", "reason": _TIME_BASED_REASON},
+        "concurrent_sessions": {"status": st(concurrent), "result": concurrent.get("result")},
+    }
+
+
+def _not_run(reason: str) -> dict[str, Any]:
+    return {"result": NOT_ASSESSED, "reason": reason}
+
+
+def _check_previous_session(client, protected: str, first_jar: Mapping[str, str], second_jar: Mapping[str, str]) -> dict[str, Any]:
+    """After a second login, is the FIRST session still accepted? Informational (lab only)."""
+    from attestra.automated_vapt.testing._http import clear_cookies
+
+    first, second = session_values(first_jar), session_values(second_jar)
+    if not first or first == second:
+        return _not_run("no distinct earlier session to compare")
+    cls = None
+    clear_cookies(client)
+    try:
+        for k, v in first.items():
+            client.cookies.set(k, v)
+        cls = classify_httpx(client.get(protected, follow_redirects=False))
+    except Exception:
+        cls = None
+    finally:
+        clear_cookies(client)
+        try:
+            for k, v in dict(second_jar).items():
+                client.cookies.set(k, v)
+        except Exception:
+            pass
+    if cls is None:
+        return _not_run("earlier-session probe failed")
+    if cls.cls is ResponseClass.APP_OK:
+        return {"result": CONCURRENT_ALLOWED, "reason": "earlier session still accepted after a new login"}
+    if cls.cls in (ResponseClass.APP_AUTH_DENIED, ResponseClass.AUTH_REDIRECT, ResponseClass.AUTH_EXPIRED):
+        return {"result": SINGLE_SESSION, "reason": "earlier session refused after a new login"}
+    return _not_run(f"earlier-session probe answered {cls.cls.value}")
+
+
 def _set_cookie_lines(resp: Any) -> list[str]:
     headers = getattr(resp, "headers", None)
     if headers is None:
@@ -162,13 +278,16 @@ def _run_lab(client, base_url: str, **kwargs) -> dict[str, Any]:
     if int(getattr(first, "status_code", 0) or 0) not in (200, 302, 303) or not session_values(first_jar):
         return {
             "test_id": TEST_ID, "category": CATEGORY, "status_hint": "NOT_TESTED", "skip_reason": "no_lab_login",
-            "observations": {"detail": "lab login did not yield a session cookie"},
+            "observations": {"detail": "lab login did not yield a session cookie", "test_mode": MODE_NOT_TESTED,
+                             "properties": _all_not_tested("lab login did not yield a session cookie")},
             "finding_candidate": False, "evidence_hints": [], "validity_samples": [],
         }
     # Second login while presenting the first session id (fixation / static id check).
     do_login()
     second_jar = _jar(client)
     rotation = assess_rotation(first_jar, second_jar)
+    concurrent = _check_previous_session(client, protected, first_jar, second_jar)
+    cookie_flags = cookie_flag_posture(lines, https=str(base_url).lower().startswith("https://"))
 
     authed = client.get(protected, follow_redirects=False)
     authed_cls = classify_httpx(authed, authed=True)
@@ -195,7 +314,13 @@ def _run_lab(client, base_url: str, **kwargs) -> dict[str, Any]:
     if any(is_blocking(c) for c in samples):
         return {
             "test_id": TEST_ID, "category": CATEGORY, "status_hint": "BLOCKED", "skip_reason": skip_reason_for(samples),
-            "observations": {"mode": "lab", "rotation": rotation, "logout": {"result": NOT_ASSESSED}, "expiry": expiry},
+            "observations": {
+                "mode": "lab", "test_mode": MODE_CONTROLLED_LAB, "rotation": rotation,
+                "logout": {"result": NOT_ASSESSED}, "expiry": expiry, "cookie_flags": cookie_flags,
+                "concurrent_sessions": concurrent,
+                "properties": tested_properties(rotation=rotation, logout=_not_run("blocked"), expiry=expiry,
+                                                cookie_flags=cookie_flags, concurrent=concurrent),
+            },
             "finding_candidate": False, "evidence_hints": [], "validity_samples": samples_to_json(samples),
         }
     finding = rotation["result"] == NOT_ROTATED or logout["result"] == NOT_INVALIDATED
@@ -204,10 +329,16 @@ def _run_lab(client, base_url: str, **kwargs) -> dict[str, Any]:
         "category": CATEGORY,
         "observations": {
             "mode": "lab",
+            "test_mode": MODE_CONTROLLED_LAB,
             "identity": "lab-mock-account",
             "rotation": rotation,
             "logout": logout,
             "expiry": expiry,
+            "cookie_flags": cookie_flags,
+            "concurrent_sessions": concurrent,
+            "properties": tested_properties(
+                rotation=rotation, logout=logout, expiry=expiry, cookie_flags=cookie_flags, concurrent=concurrent
+            ),
             "replay_class": replay_cls.cls.value if replay_cls is not None else None,
             "replay_denied": bool(replay_cls is not None and is_security_control_evidence(replay_cls)),
         },
@@ -249,16 +380,26 @@ def _run_engagement(client, base_url: str, auth: Any, **kwargs) -> dict[str, Any
             if str(k).lower() == "set-cookie":
                 lines.extend(str(v).split("\n"))
     expiry = expiry_posture(lines, jwt)
+    cookie_flags = cookie_flag_posture(lines, https=str(base_url).lower().startswith("https://"))
+    rotation = _not_run("needs a login flow; not run against the live engagement session")
+    logout = _not_run("logging out would end the engagement session; not run")
+    concurrent = _not_run("needs a second login; not run against the live engagement session")
     finding = bool(expiry["long_lived_session_cookies"]) or "missing_exp" in jwt.get("high_issues", [])
     result: dict[str, Any] = {
         "test_id": TEST_ID,
         "category": CATEGORY,
         "observations": {
             "mode": "engagement_session",
+            "test_mode": MODE_PASSIVE,
             "identity": _identity_label(auth),
-            "rotation": {"result": NOT_ASSESSED, "reason": "needs a login flow; not run against the live engagement session"},
-            "logout": {"result": NOT_ASSESSED, "reason": "logging out would end the engagement session; not run"},
+            "rotation": rotation,
+            "logout": logout,
             "expiry": expiry,
+            "cookie_flags": cookie_flags,
+            "concurrent_sessions": concurrent,
+            "properties": tested_properties(
+                rotation=rotation, logout=logout, expiry=expiry, cookie_flags=cookie_flags, concurrent=concurrent
+            ),
         },
         "finding_candidate": finding,
         "evidence_hints": ["passive Set-Cookie / JWT lifetime observation"],
@@ -272,6 +413,14 @@ def _run_engagement(client, base_url: str, auth: Any, **kwargs) -> dict[str, Any
         result["status_hint"] = "INCONCLUSIVE"
         result["skip_reason"] = "lifecycle_passive_only"
     return result
+
+
+def _all_not_tested(reason: str) -> dict[str, dict[str, Any]]:
+    none = _not_run(reason)
+    props = tested_properties(rotation=none, logout=none, expiry={}, cookie_flags={}, concurrent=none)
+    for row in props.values():
+        row.setdefault("reason", reason)
+    return props
 
 
 def run(client, base_url: str, **kwargs) -> dict[str, Any]:
@@ -288,7 +437,11 @@ def run(client, base_url: str, **kwargs) -> dict[str, Any]:
         "category": CATEGORY,
         "status_hint": "NOT_TESTED",
         "skip_reason": "no_auth_session",
-        "observations": {"detail": "no ready engagement login profile; session lifecycle not tested"},
+        "observations": {
+            "detail": "no ready engagement login profile; session lifecycle not tested",
+            "test_mode": MODE_NOT_TESTED,
+            "properties": _all_not_tested("no ready engagement login profile"),
+        },
         "finding_candidate": False,
         "evidence_hints": [],
         "validity_samples": [],

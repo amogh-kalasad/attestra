@@ -218,6 +218,7 @@ def load_session_auth(
         out.status = "ready"
         out.note = note
         out.cfg = {k: v for k, v in cfg.items() if k in ("verify_url", "success_url", "login_url", "logged_out_indicator", "logged_in_indicator")}
+        out.cfg["role_name"] = str(getattr(profile, "role_name", "") or "")[:100]  # non-secret; T19 role comparison
         if verify:
             from attestra.auth_web import session_guard as sg
 

@@ -7,6 +7,7 @@ import json
 import os
 import re
 import threading
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -180,6 +181,14 @@ def _cookie_flag_id(cookie_name: str, flag: str) -> str:
     return f"cookie:{safe}:{flag.lower()}"
 
 
+def redact_set_cookie(raw: str) -> str:
+    """Set-Cookie evidence with the cookie value masked (name and attributes kept)."""
+    head, sep, rest = (raw or "").partition(";")
+    name, eq, _value = head.partition("=")
+    masked = f"{name.strip()}=<redacted>" if eq else head.strip()
+    return masked + (sep + rest if sep else "")
+
+
 def check_cookies(headers: dict[str, str], location: str) -> tuple[list[dict], list[dict]]:
     """One finding per cookie per missing Secure / HttpOnly / SameSite flag.
 
@@ -226,7 +235,7 @@ def check_cookies(headers: dict[str, str], location: str) -> tuple[list[dict], l
                     name=f"Cookie {name} Secure+HttpOnly+SameSite",
                     status=PASSED,
                     source="webcheck",
-                    evidence=raw[:200],
+                    evidence=redact_set_cookie(raw)[:200],
                 )
             )
             continue
@@ -239,7 +248,7 @@ def check_cookies(headers: dict[str, str], location: str) -> tuple[list[dict], l
                     f"Cookie {name} missing {flag} flag",
                     severity,
                     cwe_for[flag],
-                    f"{kind} cookie {name!r} is missing the {flag} attribute. Evidence: {raw[:300]}",
+                    f"{kind} cookie {name!r} is missing the {flag} attribute. Evidence: {redact_set_cookie(raw)[:300]}",
                     location,
                     f"Set the {flag} attribute on the {name} cookie"
                     + (" (SameSite=Lax or Strict)." if flag == "SameSite" else "."),
@@ -251,7 +260,7 @@ def check_cookies(headers: dict[str, str], location: str) -> tuple[list[dict], l
                     name=f"Cookie {name} {flag}",
                     status=FAILED,
                     source="webcheck",
-                    evidence=raw[:200],
+                    evidence=redact_set_cookie(raw)[:200],
                 )
             )
     return findings, checks
@@ -571,6 +580,15 @@ def check_html_body(
     mix_f, mix_c = check_mixed_content(text, location, scheme=scheme)
     findings.extend(mix_f)
     checks.extend(mix_c)
+    # Gap 6.4: frontend library inventory / advisory match (no extra requests).
+    try:
+        from attestra.supply_chain.frontend_deps import check_frontend_dependencies
+
+        dep_f, dep_c = check_frontend_dependencies(text, location)
+        findings.extend(dep_f)
+        checks.extend(dep_c)
+    except Exception:  # noqa: BLE001 - inventory is best effort; never break header checks
+        pass
     return findings, checks
 
 
@@ -767,7 +785,7 @@ def check_hsts_present(headers: dict[str, str], location: str, *, scheme: str) -
     if scheme.lower() != "https":
         return None
     sts = _header(headers, "strict-transport-security")
-    if sts and re.search(r"max-age\s*=\s*\d+", sts, re.IGNORECASE):
+    if _hsts_max_age(sts):  # gap 6.3: max-age=0 tells browsers to drop HSTS, so it is not usable
         return None
     return _finding(
         "hsts-present",
@@ -777,6 +795,58 @@ def check_hsts_present(headers: dict[str, str], location: str, *, scheme: str) -
         f"HTTPS response has no usable Strict-Transport-Security header. Evidence: {sts or '(missing)'}",
         location,
         "Send Strict-Transport-Security with a positive max-age on HTTPS responses.",
+    )
+
+
+# Six months: the common floor for an effective HSTS policy (Mozilla / hstspreload.org asks for one year).
+HSTS_MIN_MAX_AGE = 15552000
+
+
+def _hsts_max_age(sts: str) -> int:
+    """Positive max-age from a Strict-Transport-Security value, else 0."""
+    m = re.search(r"max-age\s*=\s*\"?(\d+)", sts or "", re.IGNORECASE)
+    return int(m.group(1)) if m else 0
+
+
+def check_hsts_strength(headers: dict[str, str], location: str, *, scheme: str) -> dict | None:
+    """On HTTPS with a usable HSTS header, flag a max-age shorter than six months.
+
+    A missing / zero header is reported only by ``hsts-present`` (one finding per issue).
+    """
+    if scheme.lower() != "https":
+        return None
+    sts = _header(headers, "strict-transport-security")
+    age = _hsts_max_age(sts)
+    if not age or age >= HSTS_MIN_MAX_AGE:
+        return None
+    return _finding(
+        "hsts-weak",
+        "HSTS max-age is shorter than six months",
+        "info",
+        319,
+        f"Strict-Transport-Security max-age is {age} seconds (under {HSTS_MIN_MAX_AGE}). Evidence: {sts}",
+        location,
+        "Raise Strict-Transport-Security max-age to at least 15552000 (31536000 recommended); "
+        "this is set on the web server or reverse proxy.",
+    )
+
+
+def check_permissions_policy(headers: dict[str, str], location: str) -> dict | None:
+    """Fail when Permissions-Policy is absent (Feature-Policy alone is deprecated)."""
+    val = _header(headers, "permissions-policy")
+    if val.strip():
+        return None
+    legacy = _header(headers, "feature-policy")
+    evidence = f"only deprecated Feature-Policy is set: {legacy}" if legacy else "(missing)"
+    return _finding(
+        "permissions-policy",
+        "Permissions-Policy header not set",
+        "low",
+        693,
+        f"Permissions-Policy restricts browser features (camera, microphone, geolocation...). Evidence: {evidence}",
+        location,
+        "Send Permissions-Policy disabling features the site does not use, "
+        "for example: camera=(), microphone=(), geolocation=(), payment=(), usb=().",
     )
 
 
@@ -898,7 +968,42 @@ def check_security_txt(resp: SafeResponse | None, location: str) -> dict | None:
             location,
             "Publish RFC 9116 security.txt with at least a Contact field.",
         )
+    # RFC 9116 2.5.5: Expires is required and must not be in the past.
+    exp = re.search(r"(?mi)^\s*expires\s*:\s*(\S+)", body)
+    if not exp:
+        return _finding(
+            "security-txt",
+            "security.txt missing or invalid",
+            "info",
+            16,
+            "security.txt has no Expires field (required by RFC 9116).",
+            location,
+            "Add an Expires: field (RFC 3339 date, under a year ahead) and renew it before it lapses.",
+        )
+    when = _parse_rfc3339(exp.group(1))
+    if when is None or when <= datetime.now(UTC):
+        return _finding(
+            "security-txt",
+            "security.txt missing or invalid",
+            "info",
+            16,
+            f"security.txt Expires is {'not a valid RFC 3339 date' if when is None else 'in the past'}. "
+            f"Evidence: Expires: {exp.group(1)[:40]}",
+            location,
+            "Publish a current Expires: date (RFC 3339) so researchers know the contact data is maintained.",
+        )
     return None
+
+
+def _parse_rfc3339(text: str) -> datetime | None:
+    raw = (text or "").strip()
+    if raw[-1:] in {"Z", "z"}:
+        raw = raw[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
 def check_hsts_on_http(resp: SafeResponse | None, location: str) -> dict | None:
@@ -1185,6 +1290,17 @@ def evaluate_primary(
         findings.append(ref_f)
     checks.append(_check_status("referrer-policy", "Referrer-Policy strict value", ref_f))
 
+    # Gap 6.3: Permissions-Policy and HSTS strength (weak max-age only when HSTS is present).
+    pp_f = check_permissions_policy(headers, location)
+    if pp_f:
+        findings.append(pp_f)
+    checks.append(_check_status("permissions-policy", "Permissions-Policy header set", pp_f))
+    if scheme.lower() == "https" and hsts_f is None:
+        weak_f = check_hsts_strength(headers, location, scheme=scheme)
+        if weak_f:
+            findings.append(weak_f)
+        checks.append(_check_status("hsts-weak", "HSTS max-age at least six months", weak_f))
+
     # C10: full CSP analysis (includes missing base-uri and unsafe/wildcard/http sources).
     csp_findings, csp_checks = check_csp_policy(headers, location)
     findings.extend(csp_findings)
@@ -1332,10 +1448,22 @@ class WebcheckAdapter(ScannerAdapter):
             notes.append(f"security.txt request refused: {exc}")
         except Exception as exc:  # noqa: BLE001
             notes.append(f"security.txt request failed: {exc}")
-        sec_finding = check_security_txt(sec_resp, security_url)
-        if sec_finding:
-            findings.append(sec_finding)
-        checks.append(_check_status("security-txt", "security.txt present and valid", sec_finding))
+        if sec_resp is None:
+            # Gap 6.2: a refused / failed request proves nothing about the file.
+            checks.append(
+                check_row(
+                    check_id="security-txt",
+                    name="security.txt present and valid",
+                    status=SKIPPED,
+                    source="webcheck",
+                    evidence="inconclusive: security.txt request did not complete",
+                )
+            )
+        else:
+            sec_finding = check_security_txt(sec_resp, security_url)
+            if sec_finding:
+                findings.append(sec_finding)
+            checks.append(_check_status("security-txt", "security.txt present and valid", sec_finding))
 
         # Plain HTTP probe (no redirect follow). Skip when HTTP is out of scope.
         # One request only; reuse this answer for HSTS-on-HTTP and HTTPS-upgrade checks.

@@ -34,19 +34,24 @@ def make_playwright_capture_fn(*, full_page: bool = True, allow_private: bool = 
     without aborting the security finding.
     """
 
-    def _capture(url: str) -> bytes | None:
+    def _capture(url: str, scope=None) -> bytes | None:
         raw = (url or "").strip()
         if not raw:
             return None
         try:
             from attestra.automated_vapt.capture.browser_capture import capture_screenshot
+            from attestra.proof.capture_policy import sensitive_selectors
             from attestra.services import ServiceError
 
+            # Sprint 4: ``scope`` (CrawlScope) re-validates the final URL after redirects;
+            # sensitive selectors are masked in the DOM before the PNG is taken.
             result = capture_screenshot(
                 raw,
+                scope=scope,
                 full_page=full_page,
                 allow_private=allow_private,
                 check_dns=not allow_private,
+                sensitive_selectors=sensitive_selectors(),
             )
             png = getattr(result, "screenshot_png", None) or b""
             if not png.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -59,6 +64,7 @@ def make_playwright_capture_fn(*, full_page: bool = True, allow_private: bool = 
             log.exception("auto-screenshot capture failed for %s", raw[:120])
             return None
 
+    _capture.accepts_scope = True  # type: ignore[attr-defined]
     return _capture
 
 

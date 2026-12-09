@@ -60,6 +60,8 @@ Checks: weak or none algorithms, missing signature, self-referencing key headers
 
 Rotation and logout run only against lab mock clients; on a live engagement session the case is passive (cookie and JWT lifetimes) and reports INCONCLUSIVE rather than PASSED, with the identity recorded as `profile#N`.
 
+Each result carries `observations.test_mode` (`controlled_lab`, `passive_observation` or `not_tested`) and `observations.properties`, a per-property `tested` / `not_tested` map (rotation, fixation, logout invalidation, old-session replay, cookie flags, expiry attributes, idle and absolute timeout, concurrent sessions). Idle and absolute timeouts are always `not_tested` here because they need a controlled clock. Cookie-flag rows are observations only; the `SESSION` case owns those findings. In the lab, a second login probes whether the earlier session is still accepted (`concurrent_allowed` or `single_session`). An `active_session` mode with disposable engagement credentials is not implemented.
+
 ## OIDC metadata
 
 [[attestra/automated_vapt/testing/oidc_metadata_tests.py#run]] (case `OIDCMETA`) sends one anonymous GET to `/.well-known/openid-configuration` on the target origin and reviews it offline.

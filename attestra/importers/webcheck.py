@@ -57,6 +57,12 @@ def parse(raw: bytes) -> list[NormalizedFinding]:
                 recommendation=str(item.get("recommendation") or ""),
                 cwe=cwe,
                 param=str(item.get("param") or ""),
+                # Gap 6.4: dependency findings keep package / CVE / fix provenance (empty otherwise).
+                cves=[str(c) for c in (item.get("cves") or []) if str(c).upper().startswith("CVE-")],
+                package=str(item.get("package") or ""),
+                package_version=str(item.get("package_version") or ""),
+                fixed_version=str(item.get("fixed_version") or ""),
+                confidence=str(item.get("confidence") or ""),
             )
         )
     return out

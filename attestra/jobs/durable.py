@@ -358,6 +358,7 @@ def _run_one_job(s: Session, job: Job, *, cancel: threading.Event | None = None)
             else:
                 result = adapter.scan(target, **kwargs)
     except Exception as exc:  # noqa: BLE001 - a broken scanner run must not stop the worker
+        _persist_execution(out_dir, run, None, error=f"{run.tool} could not run: {exc}")
         _fail_run(s, run, job, f"{run.tool} could not run: {exc}")
         return
     finally:
@@ -375,6 +376,9 @@ def _run_one_job(s: Session, job: Job, *, cancel: threading.Event | None = None)
             stamp(result)
         except Exception:  # noqa: BLE001 - metadata only
             pass
+
+    # Phase 3 (4.2): per-module execution state + coverage record (scan-execution.json).
+    _persist_execution(out_dir, run, result)
 
     # Mid-scan session guard outcome (auth-loss / re-login) → redacted ScanRun.auth_note so
     # checklist and reports never present post-loss coverage as authenticated.
@@ -516,6 +520,16 @@ def sweep_auth_secrets(s: Session) -> list[str]:
     from attestra.auth_web import scan_auth
 
     return scan_auth.sweep_leftover_secrets(config.DATA_DIR / "raw", active_run_ids=active_scan_run_ids(s))
+
+
+def _persist_execution(out_dir: Path, run: ScanRun, result, *, error: str = "") -> None:
+    """Write scan-execution.json (status, exit code, retries, coverage). Never raises."""
+    try:
+        from attestra.runner import scan_execution
+
+        scan_execution.persist_for_run(out_dir, run, result, error=error)
+    except Exception:  # noqa: BLE001 - diagnostics only
+        pass
 
 
 def _fail_run(s: Session, run: ScanRun, job: Job, error: str) -> None:

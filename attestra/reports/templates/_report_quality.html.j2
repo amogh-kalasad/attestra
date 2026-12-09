@@ -1,0 +1,44 @@
+{#- Sprint 4 (docx 5.4): report quality and sign-off readiness. Expects `report_quality`
+    (attestra.reports.quality_summary.report_quality_context) and the `sec` namespace.
+    Counts and codes only; never secrets, URLs with values or response bodies. -#}
+{% if report_quality %}
+{% set rq = report_quality %}
+{% set sec.n = sec.n + 1 %}<h2 id="report-quality">{{ sec.n }}. Report quality and sign-off readiness</h2>
+<p class="meta">Engagement #{{ rq.engagement_id }}. Scope, assessment dates, report version, methodology, tools and versions, coverage and run validity are given in their own sections above. This section shows how the findings were counted and checked, and what the sign-off gate found when this report was generated.</p>
+<table>
+  <tr><th style="width:260px">Scanner observations (before deduplication)</th><td>{{ rq.counts.scanner_observations if rq.counts.scanner_observations is not none else "not available" }}</td></tr>
+  <tr><th>Finding records (after fingerprint deduplication)</th><td>{{ rq.counts.finding_records }}</td></tr>
+  <tr><th>Entries in this report (after cross-tool merge, excluding false positives)</th><td>{{ rq.counts.report_entries }}</td></tr>
+</table>
+<table>
+  <tr><th>Validation</th><th>Entries</th></tr>
+  <tr><td>Confirmed</td><td>{{ rq.validation.confirmed }}</td></tr>
+  <tr><td>Unvalidated scanner alerts (not confirmed)</td><td>{{ rq.validation.unvalidated }}</td></tr>
+  <tr><td>Informational / not reproducible / accepted</td><td>{{ rq.validation.non_vulnerability }}</td></tr>
+  {% if rq.validation.other %}<tr><td>Other validation states</td><td>{{ rq.validation.other }}</td></tr>{% endif %}
+</table>
+<table>
+  <tr><th>Proof-of-concept status</th><th>Entries</th></tr>
+  {% for key, n in rq.poc.items() %}<tr><td>{{ rq.poc_labels[key] }}</td><td>{{ n }}</td></tr>{% endfor %}
+</table>
+<table>
+  <tr><th>Latest retest outcome</th><th>Entries</th></tr>
+  {% for key, n in rq.retest_outcomes.items() %}{% if n %}<tr><td>{{ rq.retest_labels[key] }}</td><td>{{ n }}</td></tr>{% endif %}{% endfor %}
+  {% if not (rq.retest_outcomes.values()|sum) %}<tr><td colspan="2" class="meta">No retests recorded.</td></tr>{% endif %}
+</table>
+{% if rq.failed_runs %}
+<table>
+  <tr><th>Failed scanner module</th><th>Target</th><th>Status</th></tr>
+  {% for r in rq.failed_runs %}<tr><td>{{ r.tool }}</td><td class="mono">asset #{{ r.asset_id }}</td><td>{{ r.status }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+{% if rq.gate %}
+<p><b>Sign-off gate ({{ rq.gate.mode }} mode) at generation time.</b>
+{% if not rq.gate.issues %}No gate conditions were raised.{% else %}{{ rq.gate.blocking|length }} blocking, {{ rq.gate.warnings|length }} warning.{% endif %}</p>
+{% if rq.gate.issues %}
+<ul>{% for i in rq.gate.issues %}<li>{{ "Blocks sign-off" if i.severity == "critical" else "Warning" }}: {{ i.message }}</li>{% endfor %}</ul>
+{% endif %}
+{% endif %}
+<p><b>Known limitations.</b></p>
+<ul>{% for l in rq.limitations %}<li>{{ l }}</li>{% endfor %}</ul>
+{% endif %}

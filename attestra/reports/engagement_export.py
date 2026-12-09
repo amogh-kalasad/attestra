@@ -214,6 +214,13 @@ def export_engagement_json(s: Session, engagement_id: int, *, actor: str) -> dic
         "evidence": [_evidence_export_dict(ev) for ev in evidence_rows],
         "reports": [_report_export_dict(r) for r in reports],
     }
+    # Sprint 4 (docx 5.1): re-hash stored evidence at export time (hashes + status only, no bodies).
+    try:
+        from attestra.evidence.integrity import evidence_integrity_manifest
+
+        payload["evidence_integrity"] = evidence_integrity_manifest(evidence_rows, getattr(eng, "tenant_id", None))
+    except Exception:  # noqa: BLE001 - verification must not break the export
+        payload["evidence_integrity"] = {"algorithm": "sha256", "error": "verification unavailable"}
 
     audit.record(
         s,

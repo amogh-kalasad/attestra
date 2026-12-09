@@ -118,6 +118,7 @@ CONCEPT_RULES: dict[str, dict[str, list[tuple[str, str]]]] = {
     "header:permissions-policy-missing": {
         "zap": [(r"^10063$", r"permissions policy header not set")],
         "nuclei": [(rf"^{_H}:permissions-policy$", r"")],
+        "webcheck": [(r"^webcheck/permissions-policy$", r"")],  # gap 6.3 webcheck check
     },
     # Adobe Flash/PDF crossdomain.xml gate — not CORS and not CSP.
     "header:x-permitted-cross-domain-missing": {
@@ -158,6 +159,16 @@ CONCEPT_RULES: dict[str, dict[str, list[tuple[str, str]]]] = {
     "cookie:samesite": {
         "zap": [(r"^10054$", r"cookie without samesite attribute")],
         "webcheck": [(r"^webcheck/cookie:.+:samesite$", r"")],
+    },
+    # Cookie HttpOnly / Secure flags (ZAP 10010 / 10011; webcheck cookie:<name>:<flag>). webcheck
+    # reports one row per cookie, so two cookies on one host stay ambiguous and are never linked.
+    "cookie:httponly-missing": {
+        "zap": [(r"^10010$", r"cookie no httponly flag")],
+        "webcheck": [(r"^webcheck/cookie:.+:httponly$", r"")],
+    },
+    "cookie:secure-missing": {
+        "zap": [(r"^10011$", r"cookie without secure flag")],
+        "webcheck": [(r"^webcheck/cookie:.+:secure$", r"")],
     },
     # --- TLS / certificate (testssl / nuclei) ---
     "tls:sslv3-offered": {

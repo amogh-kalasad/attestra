@@ -9,9 +9,17 @@ Returns the same check-dict shape used by webcheck findings:
 * object with ``resolve(name, rdtype) -> list[str]``
 * callable ``(name, rdtype) -> list[str]``
 
-Missing keys / empty lists / raised lookup errors mean "no records".
+Missing keys / empty lists mean "no records" (NXDOMAIN / NoAnswer).
+Raised lookup errors (timeout, SERVFAIL, no reachable nameserver, or any
+exception from an injected resolver) are *not* "no records": the affected check
+row is reported as ``skipped`` with an "inconclusive: DNS lookup error" evidence
+line and its finding is withheld, so a resolver outage never becomes a false
+"record missing" finding (gap-remediation 6.2).
 When ``resolver`` is omitted and dnspython is not installed, returns a single
 skipped note dict (does not crash). Lead adds dnspython in a later phase.
+
+Optional records (AAAA, TLSA/DANE, SPF on a no-MX host) are hardening advice
+reported at ``info``; they are never presented as an exploitable vulnerability.
 
 Email checks (DMARC, DKIM, MTA-STS, TLS-RPT) and DNSSEC use the apex domain
 when that apex is in scope. MTA-STS policy HTTP fetch runs only when
@@ -44,6 +52,114 @@ DKIM_SELECTORS: tuple[str, ...] = (
 
 ResolveFn = Callable[[str, str], list[str]]
 FetchFn = Callable[[str], str | None]
+
+
+
+class DnsLookupError(Exception):
+    """A DNS lookup failed (timeout / SERVFAIL / no nameserver) - result is unknown, not empty."""
+
+
+# Check ids whose rows depend on the apex MX answer ("not applicable (no MX)" passes).
+_EMAIL_CHECK_IDS = ("dns-dmarc", "dns-dkim", "dns-mta-sts", "dns-tls-rpt")
+
+
+class _TrackedResolve:
+    """Wrap a resolve function; record lookup errors and answer [] so checks keep running."""
+
+    def __init__(self, inner: ResolveFn) -> None:
+        self._inner = inner
+        self.errors: list[tuple[str, str, str]] = []
+
+    def __call__(self, name: str, rdtype: str) -> list[str]:
+        try:
+            return self._inner(name, rdtype)
+        except DnsLookupError as exc:
+            reason = (str(exc) or "lookup error")[:120]
+            self.errors.append((name.strip(".").lower(), rdtype.upper(), reason))
+            return []
+
+
+def _lookup_check_ids(name: str, rdtype: str, host: str, apex: str) -> tuple[str, ...]:
+    """Which check rows a failed (name, rdtype) lookup makes inconclusive."""
+    t = rdtype.upper()
+    n = name.strip(".").lower()
+    if t == "CAA":
+        return ("dns-caa",)
+    if t == "AAAA":
+        return ("dns-aaaa",)
+    if t == "TLSA":
+        return ("dns-tlsa",)
+    if t in {"DS", "RRSIG", "DNSKEY"}:
+        return ("dns-dnssec",)
+    if t == "MX":
+        ids: tuple[str, ...] = ()
+        if n == host:
+            ids += ("dns-spf",)
+        if n == apex:
+            ids += _EMAIL_CHECK_IDS
+        return ids
+    if t == "TXT":
+        if n.startswith("_dmarc."):
+            return ("dns-dmarc",)
+        if "._domainkey." in n:
+            return ("dns-dkim",)
+        if n.startswith("_mta-sts."):
+            return ("dns-mta-sts",)
+        if n.startswith("_smtp._tls."):
+            return ("dns-tls-rpt",)
+        if n == host:
+            return ("dns-spf",)
+    return ()
+
+
+def _apply_lookup_errors(host: str, tracked: _TrackedResolve, result: DnsCheckResult) -> None:
+    """Turn checks that depended on a failed lookup into skipped/inconclusive rows.
+
+    A FAILED row (record "missing") is downgraded because the absence was never
+    confirmed. Email rows are downgraded whatever their status when the apex MX
+    lookup failed, because their "not applicable (no MX)" pass rests on that answer.
+    The matching findings are removed; one note lists the failed lookups.
+    """
+    if not tracked.errors:
+        return
+    from attestra.checks import FAILED, SKIPPED
+
+    apex = _apex_domain(host)
+    reasons: dict[str, list[str]] = {}
+    any_status: set[str] = set()
+    for name, rdtype, reason in tracked.errors:
+        for cid in _lookup_check_ids(name, rdtype, host, apex):
+            reasons.setdefault(cid, []).append(f"{rdtype} {name}: {reason}")
+            if rdtype == "MX" and name == apex and cid in _EMAIL_CHECK_IDS:
+                any_status.add(cid)
+    downgraded: set[str] = set()
+    for row in result.checks:
+        cid = str(row.get("id") or "")
+        if cid not in reasons:
+            continue
+        status = row.get("status")
+        if status == SKIPPED:
+            continue
+        if status == FAILED or cid in any_status:
+            row["status"] = SKIPPED
+            row["evidence"] = ("inconclusive: DNS lookup error (" + "; ".join(reasons[cid]))[:197] + ")"
+            downgraded.add(cid)
+    if downgraded:
+        result.findings[:] = [
+            f
+            for f in result.findings
+            if not any(
+                str(f.get("id") or "") == cid or str(f.get("id") or "").startswith(cid + "-")
+                for cid in downgraded
+            )
+        ]
+    failed = sorted({f"{rdtype} {name}" for name, rdtype, _ in tracked.errors})
+    shown = ", ".join(failed[:10]) + (" ..." if len(failed) > 10 else "")
+    result.notes.append(
+        "inconclusive: DNS lookup error for "
+        f"{shown}; affected checks are reported as skipped, not passed or failed"
+    )
+
 
 _DMARC_TAG_RE = re.compile(r"(?i)(?:^|;)\s*([a-z]+)\s*=\s*([^;]*)")
 _DKIM_TAG_RE = re.compile(r"(?i)(?:^|;)\s*([a-z]+)\s*=\s*([^;]*)")
@@ -90,8 +206,10 @@ def dns_posture(
         resolve = _bind_resolver(resolver)
 
     result = DnsCheckResult()
-    _run_basic_checks(host, resolve, result)
-    _run_email_and_dnssec(host, resolve, result, scope=scope, fetch_url=fetch_url)
+    tracked = _TrackedResolve(resolve)
+    _run_basic_checks(host, tracked, result)
+    _run_email_and_dnssec(host, tracked, result, scope=scope, fetch_url=fetch_url)
+    _apply_lookup_errors(host, tracked, result)
     return result
 
 
@@ -767,8 +885,10 @@ def _bind_resolver(resolver: Any) -> ResolveFn:
         def from_obj(name: str, rdtype: str) -> list[str]:
             try:
                 return [str(x) for x in (resolver.resolve(name, rdtype) or [])]
-            except Exception:
-                return []
+            except DnsLookupError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - unknown answer, not "no records"
+                raise DnsLookupError(type(exc).__name__) from exc
 
         return from_obj
 
@@ -777,8 +897,10 @@ def _bind_resolver(resolver: Any) -> ResolveFn:
         def from_callable(name: str, rdtype: str) -> list[str]:
             try:
                 return [str(x) for x in (resolver(name, rdtype) or [])]
-            except Exception:
-                return []
+            except DnsLookupError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - unknown answer, not "no records"
+                raise DnsLookupError(type(exc).__name__) from exc
 
         return from_callable
 
@@ -808,10 +930,14 @@ def _default_resolve() -> ResolveFn | None:
             if rdtype_u == "RRSIG":
                 return _resolve_rrsig_evidence(res, name)
             answers = res.resolve(name, rdtype_u, lifetime=_LOOKUP_TIMEOUT_S)
-        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.resolver.NoNameservers):
-            return []
-        except Exception:
-            return []
+        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+            return []  # authoritative "no such name / no records of this type"
+        except DnsLookupError:
+            raise
+        except dns.resolver.NoNameservers as exc:
+            raise DnsLookupError("SERVFAIL or no nameserver answered") from exc
+        except Exception as exc:  # noqa: BLE001 - timeout and anything else: unknown
+            raise DnsLookupError(type(exc).__name__) from exc
         out: list[str] = []
         for rdata in answers:
             if rdtype_u == "TXT":
@@ -832,12 +958,17 @@ def _resolve_rrsig_evidence(res: Any, name: str) -> list[str]:
     """Return a non-empty list when the zone answer carries RRSIG (DO bit)."""
     import dns.resolver  # type: ignore[import-untyped]
 
+    errors: list[str] = []
+    answered = False
     for qtype in ("DNSKEY", "SOA", "A"):
         try:
             answers = res.resolve(name, qtype, lifetime=_LOOKUP_TIMEOUT_S)
-        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.resolver.NoNameservers):
+            answered = True
+        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+            answered = True
             continue
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - timeout / SERVFAIL: unknown
+            errors.append(type(exc).__name__)
             continue
         response = getattr(answers, "response", None)
         if response is None:
@@ -874,6 +1005,8 @@ def _resolve_rrsig_evidence(res: Any, name: str) -> list[str]:
                     return [f"rrsig:{qtype}"]
         except Exception:
             continue
+    if errors and not answered:
+        raise DnsLookupError("RRSIG evidence lookups failed: " + ",".join(errors))
     return []
 
 

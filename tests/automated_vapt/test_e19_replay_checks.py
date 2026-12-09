@@ -94,6 +94,13 @@ def patch_capture(monkeypatch):
     return install
 
 
+@pytest.fixture(autouse=True)
+def _legacy_neighbour_ids(monkeypatch):
+    """Legacy T20 neighbour-id probing is opt-in since docx §2.2 (no id guessing by default);
+    these tests cover that opt-in path. Cross-identity T19/T20 has its own tests."""
+    monkeypatch.setenv("ATTESTRA_T20_NEIGHBOUR_IDS", "1")
+
+
 def _ep(path, *, methods=("GET",), dynamic=False, path_param=False, query_keys=()):
     return jsd.ApiEndpoint(
         path=path,

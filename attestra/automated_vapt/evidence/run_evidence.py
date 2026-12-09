@@ -76,7 +76,17 @@ def persist_case_evidence(
             continue
         fname = f"{stem}_screenshot_{idx}.png"
         try:
+            # Sprint 4: drop PNG text chunks (may carry URLs/values) before storing; hash it.
+            from attestra.automated_vapt.evidence.run_manifest import record_file
+            from attestra.proof.screenshot_redact import strip_png_text_chunks
+
+            try:
+                data = strip_png_text_chunks(bytes(data))
+            except Exception:  # noqa: BLE001
+                data = bytes(data)
             _write(folder, fname, bytes(data))
+            record_file(folder, fname, bytes(data), execution_id=execution_id, test_id=test_id,
+                        capture_method="browser_screenshot")
             saved.append(fname)
         except OSError:
             log.exception("could not save screenshot for run %s case %s", execution_id, test_id)
@@ -92,6 +102,10 @@ def persist_case_evidence(
             png = render_http_pair_png(pair.redacted())
             fname = f"{stem}_http_{idx}.png"
             _write(folder, fname, png)
+            from attestra.automated_vapt.evidence.run_manifest import record_file
+
+            record_file(folder, fname, png, execution_id=execution_id, test_id=test_id,
+                        capture_method="redacted_http_pair_render")
             saved.append(fname)
         except Exception:  # noqa: BLE001 - evidence must never fail the run
             log.exception("could not render HTTP visual for run %s case %s", execution_id, test_id)

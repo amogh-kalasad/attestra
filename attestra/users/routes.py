@@ -6,9 +6,10 @@ from contextlib import contextmanager
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from attestra.api_security import RateLimiter
+from attestra.auth.dto_guard import GuardedModel  # docx §2.4: DTO field whitelist
 from attestra.users import mailer
 from attestra.users import service as us
 from attestra.web import data_access
@@ -128,7 +129,7 @@ def _issue_safe(request: Request, name: str, *args, **kwargs) -> dict:
 api_router = APIRouter(prefix="/api", tags=["users"])
 
 
-class InviteIn(BaseModel):
+class InviteIn(GuardedModel):
     email: str = Field(max_length=254)
     role: str
     tenant_id: int | None = None
@@ -136,18 +137,18 @@ class InviteIn(BaseModel):
     ttl_hours: int | None = None
 
 
-class RoleIn(BaseModel):
+class RoleIn(GuardedModel):
     role: str
 
 
-class AcceptIn(BaseModel):
+class AcceptIn(GuardedModel):
     token: str = Field(max_length=200)
     username: str = Field(max_length=100)
     password: str = Field(max_length=500)
     display_name: str = Field(default="", max_length=200)
 
 
-class ResetIn(BaseModel):
+class ResetIn(GuardedModel):
     token: str = Field(max_length=200)
     password: str = Field(max_length=500)
 
@@ -362,7 +363,7 @@ def ui_reset_submit(request: Request, token: str, password: str = Form(...), con
 # ---------------------------------------------------------------- Customer self-service registration
 
 
-class RegisterIn(BaseModel):
+class RegisterIn(GuardedModel):
     username: str = Field(max_length=100)
     password: str = Field(max_length=500)
     email: str = Field(max_length=254)

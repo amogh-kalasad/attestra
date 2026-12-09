@@ -66,3 +66,66 @@ Both expose `GET /__attestra_mock__` with `mode` and `local_only`. See `docs/ELI
 ```bash
 pytest tests/automated_vapt/test_e2_mock_apps.py -q
 ```
+
+## Cross-identity authorization (T19 / T20, gap remediation Phase 1)
+
+**T19** now has two parts: the existing unauthenticated replay (broken authentication) and a
+**function-level authorization** comparison between two authenticated roles
+(`attestra/automated_vapt/core/cross_identity_authz.py`). **T20** compares **object-level**
+access between two identities.
+
+Setup:
+
+- Add two login profiles to the engagement and pick one as primary and the other as
+  **secondary** (second role). Use two separate test accounts, never real customer accounts.
+- Set **Role name** on both profiles (for example `admin` and `viewer`). T19 uses it to tell
+  which identity is less privileged. If the role names are missing, both roles reaching a
+  sensitive function is reported as INCONCLUSIVE (manual review), not as a finding.
+- Routes come from the configured `_authz_routes` list, the imported OpenAPI / Swagger /
+  Postman / HAR inventory (replay-safe GETs), T01 crawl captures and capture-safe JS endpoints.
+  Paths with state-changing words (logout, delete, revoke, reset, ...) are never replayed.
+
+Outcomes (per route / object and per case):
+
+| Outcome | Meaning |
+| --- | --- |
+| NOT_TESTED | Secondary profile missing / not ready / same account / same role, no routes, or no identity-owned objects. Never PASSED. |
+| FINDING | The lower role (T19) or the other identity (T20) got substantive data shaped like the owner's while the unauthenticated request was denied. |
+| PASSED | Role or ownership enforced (403/401/404 for the other identity), a public resource, or a shared non-sensitive function. |
+| BLOCKED | A WAF, challenge or rate limit answered. A WAF block never counts as proof of backend authorization. |
+| INCONCLUSIVE | Expired session, server error, or no comparable data. |
+
+T20 only uses object ids found in each identity's own collection responses and swaps them
+between the two identities. It never guesses ids. The old neighbour-id guessing
+(`ATTESTRA_T20_NEIGHBOUR_IDS=1`) is now opt-in and meant for controlled lab fixtures only.
+Explicit controlled fixtures can be listed in `_authz_fixture_objects`
+(`{"url": ..., "owner": "primary"|"secondary"}`). Checks are GET only. State-changing
+object tests stay with T22 and its mutation approval gates.
+
+Evidence pairs are redacted with both profiles' secret values, and response bodies are cut to 4 KB.
+
+Flags: `ATTESTRA_CROSS_IDENTITY_AUTHZ` (default `1`, kill switch for both cross-identity
+checks) and `ATTESTRA_T20_NEIGHBOUR_IDS` (default `0`).
+
+### Server-side authorization and DTO whitelisting (Attestra's own API)
+
+- Every `require(<permission>)` denial writes a value-free `authz.denied` audit event
+  (actor, role, permission, method, path; no body, query or token). It is throttled per
+  actor, permission and path (`ATTESTRA_AUTHZ_DENIAL_THROTTLE_S`, default 60). Set
+  `ATTESTRA_AUTHZ_DENIAL_AUDIT=0` to keep only the log line.
+- Engagement, asset, invite, role, invite-accept, password-reset and registration request
+  models inherit `attestra.auth.dto_guard.GuardedModel`. Undeclared protected fields (ids,
+  tenant or owner, role or privilege flags, account status, plan, subscription or billing,
+  registration ids, system metadata) are dropped before the service layer and logged by name
+  only. `ATTESTRA_DTO_STRICT=1` rejects them with HTTP 422 instead.
+
+### WAF and perimeter (docx section 2.5)
+
+The repository has no WAF rule set. The Helm chart has only a commented-out
+`alb.ingress.kubernetes.io/wafv2-acl-arn`, and the EC2 deployment's nginx and AWS layers live
+outside the repo. Application authorization stays the main control. Scanner modules classify
+WAF, challenge and rate-limit answers as BLOCKED and never as proof that authorization is
+enforced. **EXTERNAL INFRASTRUCTURE ACTION REQUIRED:** if a WAF is added, use managed
+injection and bad-input rules in count mode first. Allowlist the scanner egress IPs only for
+the authorized engagement windows, and do not add rules that hide 401 or 403 answers from
+authorized testing.

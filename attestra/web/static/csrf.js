@@ -1,7 +1,3 @@
-/* VAPT F-2: send the anti-CSRF token with every state-changing same-origin request.
-   Token comes from <meta name="csrf-token"> (rendered server-side, bound to the session).
-   - fetch() / XMLHttpRequest with POST/PUT/PATCH/DELETE get an X-CSRF-Token header.
-   - forms posting to this site get a hidden csrf_token input if the server did not render one. */
 (function () {
   "use strict";
   var meta = document.querySelector('meta[name="csrf-token"]');
@@ -24,7 +20,7 @@
           if (!h.has("X-CSRF-Token")) h.set("X-CSRF-Token", token());
           init.headers = h;
         }
-      } catch (e) { /* never block the request */ }
+      } catch (e) {}
       return origFetch.call(this, input, init);
     };
   }
@@ -36,7 +32,7 @@
       return open.apply(this, arguments);
     };
     XMLHttpRequest.prototype.send = function () {
-      if (this._csrfUnsafe && token()) { try { this.setRequestHeader("X-CSRF-Token", token()); } catch (e) { /* ignore */ } }
+      if (this._csrfUnsafe && token()) { try { this.setRequestHeader("X-CSRF-Token", token()); } catch (e) {} }
       return send.apply(this, arguments);
     };
   }

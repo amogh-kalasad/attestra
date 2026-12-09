@@ -30,6 +30,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from attestra import config
+from attestra.auth import session_policy as _policy  # gap-S2 3.2
 
 COOKIE_NAME = "attestra_session"  # access token cookie (stable name for existing clients/tests)
 ACCESS_COOKIE_NAME = COOKIE_NAME
@@ -42,6 +43,10 @@ SESSION_MAX_AGE_S = REFRESH_MAX_AGE_S
 # After a refresh rotates, parallel browser requests (live poll + click) still send the
 # previous cookie. Treat reuse inside this window as a benign race, not theft.
 REFRESH_REUSE_GRACE_S = int(os.environ.get("ATTESTRA_REFRESH_REUSE_GRACE_S", "60"))
+# gap-S2 3.2: server-side idle timeout (since the last refresh rotation) and absolute lifetime
+# (since the original sign-in, carried across rotations). See attestra.auth.session_policy.
+SESSION_IDLE_TIMEOUT_S = _policy.idle_timeout_s()
+SESSION_ABSOLUTE_TTL_S = _policy.absolute_ttl_s(REFRESH_MAX_AGE_S)
 
 REVOKED_COLLECTION = "revoked_sessions"
 REFRESH_COLLECTION = "refresh_sessions"
@@ -91,7 +96,7 @@ def _unsign(token: str, *, max_age_s: int) -> dict | None:
         if not hmac.compare_digest(sig, expected):
             return None
         data = json.loads(payload.decode("utf-8"))
-        if time.time() - float(data.get("ts", 0)) > max_age_s:
+        if time.time() - float(data.get("ts", 0)) >= max_age_s:
             return None
         return data
     except Exception:
@@ -119,6 +124,41 @@ def _is_revoked(sid: str) -> bool:
         return _revoked_col().find_one({"_id": sid}, {"_id": 1}) is not None
     except Exception:  # Mongo not initialised (CLI/unit use): signature + expiry still apply
         return False
+
+
+def _is_revoked_claims(data: dict) -> bool:
+    """gap-S2 3.2: access ``sid``, its refresh family (``fam:<fid>``) or a per-user
+    revoke-before marker (``user:<uid>``, set on role change / disable / password reset).
+
+    One ``$in`` lookup per access-cookie request. Mongo unavailable (CLI/unit use): the
+    signature and expiry checks still apply, as before.
+    """
+    keys: list[str] = []
+    if data.get("sid"):
+        keys.append(str(data["sid"]))
+    if data.get("fid"):
+        keys.append(f"fam:{data['fid']}")
+    try:
+        if data.get("uid") is not None:
+            keys.append(f"user:{int(data['uid'])}")
+    except (TypeError, ValueError):
+        pass
+    if not keys:
+        return False
+    try:
+        rows = list(_revoked_col().find({"_id": {"$in": keys}}, {"_id": 1, "not_before": 1}))
+    except Exception:
+        return False
+    for row in rows:
+        if str(row.get("_id") or "").startswith("user:"):
+            try:
+                if float(data.get("ts") or 0) < float(row.get("not_before") or 0):
+                    return True
+            except (TypeError, ValueError):
+                return True
+            continue
+        return True
+    return False
 
 
 def _revoke_access_sid(sid: str, *, issued_at: float | None = None) -> None:
@@ -155,6 +195,8 @@ def _store_refresh(
     user_id: int,
     username: str,
     expires_at: datetime,
+    auth_time: datetime | None = None,
+    ua_hash: str = "",
 ) -> None:
     _ensure_refresh_indexes()
     now = datetime.now(UTC)
@@ -165,7 +207,9 @@ def _store_refresh(
             "user_id": int(user_id),
             "username": username,
             "status": "active",
-            "created_at": now,
+            "created_at": now,  # last activity for the idle timeout (rotation time)
+            "auth_time": auth_time or now,  # original sign-in, for the absolute lifetime
+            "ua_hash": ua_hash or "",  # short UA-family hash (risk signal), never the raw UA
             "expires_at": expires_at,
             "revoked_at": None,
             "replaced_by": None,
@@ -184,24 +228,71 @@ def _revoke_family(family_id: str) -> None:
         )
     except Exception:
         log.warning("refresh_family_revoke_failed", exc_info=True)
+    # gap-S2 3.2: every access token minted for this family dies now, not at its TTL
+    # (logout / theft response must not leave an older access cookie replayable).
+    _revoke_access_sid(f"fam:{family_id}")
 
 
-def issue_session_pair(user_id: int, username: str, *, family_id: str | None = None) -> SessionTokens:
+def _enforce_concurrent_cap(user_id: int, *, keep: str) -> None:
+    """gap-S2 3.2: optional cap on concurrent portal sessions (``ATTESTRA_SESSION_MAX_CONCURRENT``)."""
+    cap = _policy.max_concurrent()
+    if cap <= 0:
+        return
+    try:
+        rows = list(_refresh_col().find({"user_id": int(user_id), "status": "active"}))
+    except Exception:
+        log.warning("session_concurrent_cap_lookup_failed", exc_info=True)
+        return
+    newest: dict[str, datetime] = {}
+    floor = datetime.min.replace(tzinfo=UTC)
+    for row in rows:
+        fid = str(row.get("family_id") or "")
+        ts = _policy.as_utc(row.get("auth_time") or row.get("created_at")) or floor
+        if fid and (fid not in newest or ts > newest[fid]):
+            newest[fid] = ts
+    others = sorted((f for f in newest if f != keep), key=lambda f: newest[f], reverse=True)
+    for fid in others[max(0, cap - 1):]:
+        _revoke_family(fid)
+        log.info("session_concurrent_cap_revoked family=%s", fid)
+
+
+def issue_session_pair(
+    user_id: int,
+    username: str,
+    *,
+    family_id: str | None = None,
+    auth_time: float | None = None,
+    user_agent: str | None = None,
+    ua_hash: str | None = None,
+) -> SessionTokens:
     """Mint a new access + refresh pair (login or successful rotate).
 
     Persists the refresh token hash in Atlas/Mongo via ``ATTESTRA_MONGODB_URI``. Raises
     :class:`SessionStoreError` when that write fails so portal login cannot leave an
     access-only half-session that dies after ``ACCESS_MAX_AGE_S`` with no renew path.
+
+    gap-S2 3.2: ``auth_time`` (original sign-in) is carried across rotations; the refresh
+    row and cookie never outlive ``SESSION_ABSOLUTE_TTL_S`` from it, and the access token
+    carries it as ``at`` so :func:`read_session` enforces the same absolute limit.
     """
+    new_family = family_id is None
     fid = family_id or secrets.token_urlsafe(16)
+    now_ts = time.time()
+    at = float(auth_time) if auth_time else now_ts
     access_sid = secrets.token_urlsafe(16)
     access_payload = json.dumps(
-        {"uid": int(user_id), "u": username, "ts": time.time(), "sid": access_sid, "fid": fid, "typ": "a"},
+        {"uid": int(user_id), "u": username, "ts": now_ts, "sid": access_sid, "fid": fid, "typ": "a", "at": at},
         separators=(",", ":"),
     ).encode()
     access_token = _sign(access_payload)
     refresh_token = secrets.token_urlsafe(32)
-    expires_at = datetime.now(UTC) + timedelta(seconds=REFRESH_MAX_AGE_S)
+    now = datetime.now(UTC)
+    expires_at = now + timedelta(seconds=REFRESH_MAX_AGE_S)
+    if SESSION_ABSOLUTE_TTL_S > 0:
+        absolute_end = datetime.fromtimestamp(at, UTC) + timedelta(seconds=SESSION_ABSOLUTE_TTL_S)
+        if absolute_end < expires_at:
+            expires_at = absolute_end
+    refresh_max_age = max(1, int((expires_at - now).total_seconds()))
     try:
         _store_refresh(
             token=refresh_token,
@@ -209,10 +300,14 @@ def issue_session_pair(user_id: int, username: str, *, family_id: str | None = N
             user_id=int(user_id),
             username=username,
             expires_at=expires_at,
+            auth_time=datetime.fromtimestamp(at, UTC),
+            ua_hash=ua_hash if ua_hash is not None else _policy.ua_fingerprint(user_agent),
         )
     except Exception as exc:
         log.exception("refresh_store_failed")
         raise SessionStoreError("session persistence unavailable") from exc
+    if new_family:
+        _enforce_concurrent_cap(int(user_id), keep=fid)
     return SessionTokens(
         access_token=access_token,
         refresh_token=refresh_token,
@@ -220,9 +315,8 @@ def issue_session_pair(user_id: int, username: str, *, family_id: str | None = N
         username=username,
         family_id=fid,
         access_max_age_s=ACCESS_MAX_AGE_S,
-        refresh_max_age_s=REFRESH_MAX_AGE_S,
+        refresh_max_age_s=refresh_max_age,
     )
-
 
 def issue_session(user_id: int, username: str) -> str:
     """Access-token only helper for tests/compat. Portal login must use :func:`issue_session_pair`."""
@@ -243,9 +337,37 @@ def read_session(token: str | None) -> dict | None:
         return None
     if data.get("typ") not in (None, "a"):  # None: legacy tokens minted before typ field
         return None
-    if data.get("sid") and _is_revoked(str(data["sid"])):
+    try:
+        if data.get("at") and _policy.absolute_expired(
+            float(data["at"]), now=datetime.now(UTC), absolute_s=SESSION_ABSOLUTE_TTL_S
+        ):
+            return None  # gap-S2 3.2: absolute lifetime counted from the original sign-in
+    except (TypeError, ValueError):
+        return None
+    if _is_revoked_claims(data):  # sid, refresh family, or per-user revoke-before marker
         return None
     return data
+
+
+def _lifecycle_refusal(doc: dict[str, Any], *, now: datetime, user_agent: str | None) -> str | None:
+    """gap-S2 3.2: idle / absolute / UA-binding verdict for a refresh row (None = allowed)."""
+    if _policy.absolute_expired(
+        doc.get("auth_time") or doc.get("created_at"), now=now, absolute_s=SESSION_ABSOLUTE_TTL_S
+    ):
+        return "absolute_expired"
+    if _policy.idle_expired(doc.get("created_at"), now=now, idle_s=SESSION_IDLE_TIMEOUT_S, floor_s=ACCESS_MAX_AGE_S):
+        return "idle_expired"
+    if user_agent is not None:
+        verdict = _policy.ua_decision(str(doc.get("ua_hash") or ""), _policy.ua_fingerprint(user_agent))
+        if verdict == "mismatch_refused":
+            return "ua_mismatch"
+        if verdict == "mismatch_logged":
+            log.warning("session_ua_mismatch family=%s mode=log", doc.get("family_id"))
+    return None
+
+
+def _auth_ts(doc: dict[str, Any], now: datetime) -> float:
+    return (_policy.as_utc(doc.get("auth_time") or doc.get("created_at")) or now).timestamp()
 
 
 def _within_reuse_grace(stale: dict[str, Any], *, now: datetime) -> bool:
@@ -266,7 +388,7 @@ def _within_reuse_grace(stale: dict[str, Any], *, now: datetime) -> bool:
     return 0 <= age <= float(REFRESH_REUSE_GRACE_S)
 
 
-def rotate_refresh(refresh_token: str | None) -> SessionTokens | None:
+def rotate_refresh(refresh_token: str | None, *, user_agent: str | None = None) -> SessionTokens | None:
     """Consume a refresh token and return a new pair.
 
     Reuse of a rotated token after the grace window revokes the whole family (theft
@@ -300,11 +422,19 @@ def rotate_refresh(refresh_token: str | None) -> SessionTokens | None:
         family_id = str(stale.get("family_id") or "")
         if _within_reuse_grace(stale, now=now):
             # Parallel request still holding the pre-rotate cookie: do not kill the family.
+            refusal = _lifecycle_refusal(stale, now=now, user_agent=user_agent)
+            if refusal:
+                _revoke_family(family_id)
+                log.info("session_refused reason=%s family=%s", refusal, family_id)
+                return None
             try:
                 pair = issue_session_pair(
                     int(stale["user_id"]),
                     str(stale.get("username") or ""),
                     family_id=family_id,
+                    auth_time=_auth_ts(stale, now),
+                    ua_hash=str(stale.get("ua_hash") or "") or None,
+                    user_agent=user_agent,
                 )
                 log.info("refresh_reuse_grace family=%s", family_id)
                 return pair
@@ -318,8 +448,20 @@ def rotate_refresh(refresh_token: str | None) -> SessionTokens | None:
         _revoke_family(family_id)
         log.warning("refresh_reuse_detected family=%s status=%s", family_id, stale.get("status"))
         return None
+    refusal = _lifecycle_refusal(doc, now=now, user_agent=user_agent)
+    if refusal:  # gap-S2 3.2: idle / absolute expiry or enforced UA mismatch → re-authenticate
+        _revoke_family(str(doc.get("family_id") or ""))
+        log.info("session_refused reason=%s family=%s", refusal, doc.get("family_id"))
+        return None
     try:
-        pair = issue_session_pair(int(doc["user_id"]), str(doc.get("username") or ""), family_id=str(doc["family_id"]))
+        pair = issue_session_pair(
+            int(doc["user_id"]),
+            str(doc.get("username") or ""),
+            family_id=str(doc["family_id"]),
+            auth_time=_auth_ts(doc, now),
+            ua_hash=str(doc.get("ua_hash") or "") or None,
+            user_agent=user_agent,
+        )
     except SessionStoreError:
         # Atlas write failed after claim: put the old refresh back so the user can retry.
         try:
@@ -361,6 +503,49 @@ def revoke_refresh_token(refresh_token: str | None) -> bool:
     return True
 
 
+def revoke_user_sessions(user_id: int, *, reason: str = "") -> int:
+    """gap-S2 3.2: end every portal session of a user (role change, disable, password reset).
+
+    Revokes all refresh families (shared Mongo state, so every worker sees it), marks each
+    family revoked for access tokens, and records a ``user:<uid>`` revoke-before marker so
+    any access cookie minted before now is refused. Returns the number of families revoked.
+    """
+    now = datetime.now(UTC)
+    families: set[str] = set()
+    query = {"user_id": int(user_id), "status": {"$ne": "revoked"}}
+    try:
+        col = _refresh_col()
+        for row in col.find(query):
+            if row.get("family_id"):
+                families.add(str(row["family_id"]))
+        col.update_many(query, {"$set": {"status": "revoked", "revoked_at": now}})
+    except Exception:
+        log.warning("user_session_revoke_failed user=%s", user_id, exc_info=True)
+    for fid in sorted(families):
+        _revoke_access_sid(f"fam:{fid}")
+    try:
+        rcol = _revoked_col()
+        rcol.create_index("expires_at", expireAfterSeconds=0)
+        rcol.update_one(
+            {"_id": f"user:{int(user_id)}"},
+            {"$set": {"not_before": time.time(), "expires_at": now + timedelta(seconds=max(ACCESS_MAX_AGE_S, REFRESH_MAX_AGE_S))}},
+            upsert=True,
+        )
+    except Exception:
+        log.warning("user_revoke_marker_failed user=%s", user_id, exc_info=True)
+    log.info("user_sessions_revoked user=%s families=%d reason=%s", user_id, len(families), reason or "-")
+    return len(families)
+
+
+def revoke_presented_session(request: Request) -> None:
+    """gap-S2 3.2 session fixation: a sign-in never continues a session presented before it."""
+    try:
+        revoke_session(request.cookies.get(ACCESS_COOKIE_NAME))
+        revoke_refresh_token(request.cookies.get(REFRESH_COOKIE_NAME))
+    except Exception:
+        log.warning("presented_session_revoke_failed", exc_info=True)
+
+
 def cookie_secure() -> bool:
     """SEC-002: mark cookies Secure when served over HTTPS (staging/production or an https public URL)."""
     flag = os.environ.get("ATTESTRA_COOKIE_SECURE", "").strip().lower()
@@ -374,6 +559,10 @@ def cookie_secure() -> bool:
 
 
 def _cookie_kwargs(*, max_age: int) -> dict[str, Any]:
+    # gap-S2 3.2 cookie policy: HttpOnly; Secure on HTTPS; SameSite=Lax, not Strict (top-level
+    # cross-site navigations such as payment-provider returns and emailed links must arrive
+    # signed in; state-changing POSTs are additionally CSRF-token protected); Path=/; no
+    # Domain attribute (host-only cookie).
     return {
         "httponly": True,
         "samesite": "lax",
@@ -458,7 +647,7 @@ def resolve_browser_session(request: Request) -> dict | None:
     if data and data.get("uid"):
         setattr(request.state, _REQUEST_RESOLVED_SESSION, data)
         return data
-    pair = rotate_refresh(request.cookies.get(REFRESH_COOKIE_NAME))
+    pair = rotate_refresh(request.cookies.get(REFRESH_COOKIE_NAME), user_agent=request.headers.get("user-agent"))
     if pair is None:
         setattr(request.state, _REQUEST_RESOLVED_SESSION, None)
         return None

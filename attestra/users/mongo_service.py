@@ -14,6 +14,7 @@ from typing import Any
 
 from attestra.auth.keys import Principal, generate_api_key, hash_api_key, hash_password, verify_password
 from attestra.auth.roles import ROLES
+from attestra.input_validation import clean_text as _clean_text  # gap-S2 3.1
 from attestra.persistence.mongo import collections as C
 from attestra.persistence.mongo.repositories.core import MembershipRepository
 from attestra.persistence.mongo.repositories.identity import (
@@ -38,6 +39,18 @@ from attestra.users.service import (
     hash_token,
     validate_password,
 )
+
+
+def _revoke_sessions(user_id, reason: str) -> None:
+    """gap-S2 3.2: a privilege or credential change ends the user's existing portal sessions."""
+    try:
+        from attestra.auth.session import revoke_user_sessions
+
+        revoke_user_sessions(int(user_id), reason=reason)
+    except Exception:  # noqa: BLE001 — never block the admin action; failure is logged
+        import logging
+
+        logging.getLogger("attestra.users").warning("session revoke after %s failed", reason, exc_info=True)
 
 
 def _audit(db, actor, action, entity, entity_id, **details) -> None:
@@ -243,7 +256,8 @@ def accept_invite(db, raw: str, *, username: str, password: str, display_name: s
 
     try:
         user = users.create(username, password_hash=hash_password(password), role=inv["role"],
-                            display_name=(display_name or "").strip()[:200] or username,
+                            display_name=_clean_text(display_name, field="display name", max_len=200,
+                                                     exc=UserAdminError) or username,  # gap-S2 3.1
                             tenant_id=inv.get("tenant_id"), active=True,
                             email=(inv.get("email") or "").strip().lower())
     except DuplicateKeyError:
@@ -267,6 +281,7 @@ def complete_reset(db, raw: str, *, password: str) -> dict:
     if not InviteRepository(db, tenant_ids=SYSTEM_SCOPE).consume(inv["id"]):
         raise UserAdminError("link has already been used")
     user = users.update_fields(user["id"], password_hash=hash_password(password))
+    _revoke_sessions(user["id"], "password_reset")  # gap-S2 3.2
     _audit(db, user["username"], "user.password_reset", "user", user["id"], invite_id=inv["id"])
     return user
 
@@ -282,6 +297,7 @@ def set_password(db, username: str, password: str, *, actor: str) -> dict:
     validate_password(password, user["username"])
     user = users.update_fields(user["id"], password_hash=hash_password(password))
     InviteRepository(db, tenant_ids=SYSTEM_SCOPE).revoke_open_for_user(user["id"], purpose="reset")
+    _revoke_sessions(user["id"], "password_set")  # gap-S2 3.2
     _audit(db, actor, "user.password_set", "user", user["id"], via="cli")
     return user
 
@@ -301,6 +317,7 @@ def set_role(db, principal, user_id: int, role: str) -> dict:
         raise UserAdminError("cannot demote the last admin")
     old = user["role"]
     user = users.update_fields(user["id"], role=role)
+    _revoke_sessions(user["id"], "role_change")  # gap-S2 3.2: privilege change → re-authenticate
     _audit(db, principal.actor, "user.role_change", "user", user["id"], old=old, new=role)
     return user
 
@@ -318,6 +335,7 @@ def set_active(db, principal, user_id: int, active: bool) -> dict:
     user = users.update_fields(user["id"], active=bool(active))
     if not active:
         InviteRepository(db, tenant_ids=SYSTEM_SCOPE).revoke_open_for_user(user["id"])
+        _revoke_sessions(user["id"], "user_disabled")  # gap-S2 3.2
     _audit(db, principal.actor, "user.enable" if active else "user.disable", "user", user["id"])
     return user
 

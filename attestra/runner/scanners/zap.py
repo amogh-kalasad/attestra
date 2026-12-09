@@ -283,7 +283,10 @@ class ZapAdapter(ScannerAdapter):
             watcher = sg.ScanWatcher(guard, cancel=cancel)
             watcher.start()
         try:
-            sr = super().scan(
+            # Phase 3 (4.1): bounded retry of recoverable ZAP failures (exit code 3, headless
+            # browser crash, daemon death). Each attempt keeps its own log; see _scan_with_retries.
+            sr = _scan_with_retries(
+                self,
                 pin,
                 out_dir=out_dir,
                 cancel=cancel,
@@ -303,8 +306,154 @@ class ZapAdapter(ScannerAdapter):
             if reason:
                 sr.quarantine = True
                 sr.quarantine_reason = reason
-        _record_crawl_summary(self, pin, out_dir, opts.get("crawl"), profile, sr)
+        _record_crawl_summary(self, pin, out_dir, sr.extra.pop("_effective_crawl", opts.get("crawl")), profile, sr)
+        _finish_execution(out_dir, sr)
         return sr
+
+
+# ------------------------------------------------------------------ reliability (Phase 3, 4.1)
+
+# Files that belong to one attempt; renamed to "attempt<N>-<name>" before a retry so the
+# failed attempt's log and partial crawl evidence are preserved, never overwritten.
+_ATTEMPT_FILES = (
+    OUTPUT_LOG_NAME,
+    zap_crawl.RESULT_NAME,
+    zap_crawl.URLS_NAME,
+    zap_crawl.AUTH_STATUS_NAME,
+    zap_crawl.BROWSER_STATUS_NAME,
+)
+
+
+def _log_tail(out_dir: Path, limit: int = 20000) -> str:
+    """Tail of the kept (already redacted) ZAP output log, for failure classification."""
+    try:
+        data = (out_dir / OUTPUT_LOG_NAME).read_bytes()[-limit:]
+        return data.decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _preserve_attempt(out_dir: Path, attempt: int) -> list[str]:
+    kept: list[str] = []
+    for name in _ATTEMPT_FILES:
+        src = out_dir / name
+        if not src.is_file():
+            continue
+        dst = out_dir / f"attempt{attempt}-{name}"
+        try:
+            if dst.exists():
+                dst.unlink()
+            src.rename(dst)
+            kept.append(dst.name)
+        except OSError:
+            pass
+    return kept
+
+
+def _without_ajax(adapter, pin, crawl, profile: str):
+    """Same crawl plan with the AJAX spider (headless browser) switched off."""
+    spider, _ajax, _note = _crawl_minutes(adapter, crawl, profile)
+    plan = _crawl_plan(pin, crawl, spider, 0)
+    if crawl is not None:
+        for attr in ("discovered_urls", "url_source", "scope"):
+            if hasattr(crawl, attr):
+                setattr(plan, attr, getattr(crawl, attr))
+    return plan
+
+
+def _scan_with_retries(adapter, pin, *, out_dir: Path, cancel=None, profile: str = "baseline", **opts) -> ScannerResult:
+    """Run ZAP; retry recoverable failures at most ``ATTESTRA_ZAP_MAX_RETRIES`` times (default 1, cap 2).
+
+    Browser-related failures (headless Firefox crash, /dev/shm, OOM, or an unexplained exit
+    code 3 while the AJAX spider was on) are retried WITHOUT the AJAX spider, so the passive
+    scan can still produce a report; the run is then PARTIAL with a coverage limitation, never
+    COMPLETED. Timeouts, cancellation, permission errors and "no URLs found" are not retried.
+    """
+    from attestra.runner import scan_execution as se
+
+    crawl = opts.pop("crawl", None)
+    planned_crawl = crawl
+    attempts: list[dict] = []
+    limitations: list[str] = []
+    kept: list[str] = []
+    attempt = 1
+    while True:
+        ajax_on = 0
+        try:
+            ajax_on = int(_crawl_minutes(adapter, crawl, profile)[1])
+        except Exception:  # noqa: BLE001
+            ajax_on = 0
+        sr = ScannerAdapter.scan(adapter, pin, out_dir=out_dir, cancel=cancel, profile=profile, crawl=crawl, **opts)
+        extra = sr.extra if isinstance(sr.extra, dict) else {}
+        browser = zap_crawl.read_browser_status(out_dir)
+        info: dict = {"attempt": attempt, "exit_code": extra.get("returncode"), "ajax_spider": bool(ajax_on)}
+        if not sr.error:
+            if browser.get("ajax_failed"):
+                info["ajax_outcome"] = "failed"
+            attempts.append(info)
+            break
+        is_cancelled = bool(extra.get("cancelled")) or bool(cancel is not None and cancel.is_set())
+        failure = se.classify_failure(
+            extra.get("returncode"),
+            f"{sr.error}\n{_log_tail(out_dir)}",
+            timed_out=bool(extra.get("timed_out")),
+            cancelled=is_cancelled,
+            ajax_enabled=bool(ajax_on),
+        )
+        info.update(failure_kind=failure.kind, error=failure.reason)
+        attempts.append(info)
+        if not se.should_retry(failure, attempt, cancelled=is_cancelled) or not isinstance(pin, PinnedTarget):
+            break
+        kept += _preserve_attempt(out_dir, attempt)
+        if failure.browser_related and ajax_on:
+            crawl = _without_ajax(adapter, pin, crawl, profile)
+            limitations.append(
+                f"attempt {attempt} failed ({failure.reason}); retried without the AJAX spider, so "
+                "JavaScript-rendered / SPA routes were not crawled by a browser"
+            )
+        else:
+            limitations.append(f"attempt {attempt} failed ({failure.reason}); retried")
+        attempt += 1
+    if browser.get("ajax_failed") and not sr.error:
+        failed = [r for r in browser.get("ajax_runs") or [] if r.get("outcome") in ("failed", "not_started")]
+        what = ", ".join(sorted({str(r.get("error") or r.get("outcome"))[:120] for r in failed})) or "unknown error"
+        limitations.append(
+            f"AJAX spider (headless browser) failed on {len(failed)} of {len(browser.get('ajax_runs') or [])} "
+            f"run(s) ({what}); JavaScript-rendered / SPA routes may be missing"
+        )
+    if int(browser.get("seeds_skipped") or 0) > 0:
+        limitations.append(f"spider time ran out: {browser['seeds_skipped']} start URL(s) were not spidered")
+    sr.extra = dict(sr.extra or {})
+    sr.extra["execution"] = {
+        "attempts": attempts,
+        "retry_count": len(attempts) - 1,
+        "failure_kind": attempts[-1].get("failure_kind", "") if sr.error else "",
+        "coverage_limitations": limitations,
+        "urls_excluded": browser.get("urls_excluded"),
+        "browser": {k: browser.get(k) for k in ("ajax_runs", "ajax_failed", "seeds_skipped", "safe_ajax_wrapper")},
+        "preserved_attempt_files": kept,
+    }
+    if crawl is not planned_crawl:
+        sr.extra["_effective_crawl"] = crawl
+    return sr
+
+
+def _finish_execution(out_dir: Path, sr) -> None:
+    """URL counts from the crawl summary into the execution block (never raises)."""
+    try:
+        ex = sr.extra.get("execution")
+        crawl = sr.extra.get("crawl") or {}
+        if not isinstance(ex, dict):
+            return
+        found = crawl.get("urls_discovered")
+        if found is None:
+            found = zap_crawl.read_result(out_dir).get("urls_discovered")
+        ex["urls_discovered"] = found
+        if isinstance(found, int):
+            # Passive rules see every recorded in-scope message; denied URLs are not attacked.
+            ex["urls_tested"] = max(0, found - int(ex.get("urls_excluded") or 0))
+    except Exception:  # noqa: BLE001 - display data only
+        pass
 
 
 # ------------------------------------------------------------------ crawl helpers

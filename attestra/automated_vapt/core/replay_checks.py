@@ -460,7 +460,7 @@ def _build_scope(ctx: Any, urls: list[str]):
 # ------------------------------------------------------------------ T19 auth bypass
 
 
-def run_auth_bypass(
+def _run_auth_bypass_core(
     ctx: Any,
     *,
     cap: int = DEFAULT_AUTH_CAP,
@@ -625,7 +625,7 @@ def _fill_idor_url(root: str, ep: jsd.ApiEndpoint, oid: str) -> str | None:
     return _abs(root, path.split("?", 1)[0]) + "?" + urlencode(q)
 
 
-def run_idor(
+def _run_idor_neighbour(
     ctx: Any,
     *,
     cap: int = DEFAULT_IDOR_CAP,
@@ -1110,3 +1110,133 @@ def run_input_validation(
         "finding_cwe": 20,
         "finding_recommendation": validation.get("recommendation", ""),
     }
+
+
+# ------------------------------------------------------------------ cross-identity authz (docx Phase 1 §2.1/§2.2)
+# T19 = unauthenticated replay (above) + function-level authorization between two roles;
+# T20 = object-level authorization between two identities on identity-owned objects.
+# Legacy T20 neighbour-id guessing (``_run_idor_neighbour``) is opt-in only
+# (ATTESTRA_T20_NEIGHBOUR_IDS=1, controlled lab fixtures): it guesses ids that may belong
+# to unrelated customers. ATTESTRA_CROSS_IDENTITY_AUTHZ=0 disables the cross-identity checks.
+
+
+def _env_flag(name: str, default: str) -> bool:
+    import os
+
+    return (os.environ.get(name, default) or "").strip().lower() not in ("0", "false", "no", "off", "")
+
+
+def cross_identity_enabled() -> bool:
+    return _env_flag("ATTESTRA_CROSS_IDENTITY_AUTHZ", "1")
+
+
+def neighbour_ids_enabled() -> bool:
+    return _env_flag("ATTESTRA_T20_NEIGHBOUR_IDS", "0")
+
+
+_SUBCHECK_KEYS = (
+    "check", "status", "skip_reason", "detail", "roles", "objects", "outcome_counts", "endpoints",
+    "finding_count", "validation",
+)
+
+
+def _merge_subcheck(out: dict[str, Any], sub: dict[str, Any] | None, key: str) -> dict[str, Any]:
+    """Attach a cross-identity sub-check; a sub-check FINDING makes the case a FINDING.
+
+    A NOT_TESTED / INCONCLUSIVE / BLOCKED / FAILED sub-check never turns into PASSED: it is
+    recorded under ``key`` and listed in ``coverage_limitations`` and the case detail.
+    """
+    if not sub:
+        return out
+    out[key] = {k: sub.get(k) for k in _SUBCHECK_KEYS if k in sub}
+    out.setdefault("evidence_pairs", [])
+    out["evidence_pairs"] = list(out.get("evidence_pairs") or []) + list(sub.get("evidence_pairs") or [])
+    st = str(sub.get("status") or "")
+    if st == "FINDING":
+        prior = out.get("status") == "FINDING"
+        out["status"] = "FINDING"
+        out["finding_count"] = int(out.get("finding_count") or 0) + int(sub.get("finding_count") or 0)
+        out["finding_evidence_pairs"] = list(out.get("finding_evidence_pairs") or []) + list(
+            sub.get("finding_evidence_pairs") or []
+        )
+        if not prior:
+            for k in ("validation", "finding_title", "finding_location", "finding_cwe", "finding_recommendation"):
+                out[k] = sub.get(k)
+            out.pop("skip_reason", None)
+        else:
+            v = dict(out.get("validation") or {})
+            v["reasons"] = list(v.get("reasons") or []) + list((sub.get("validation") or {}).get("reasons") or [])
+            out["validation"] = v
+    elif st != "PASSED":
+        reason = sub.get("skip_reason") or st.lower()
+        note = f"{key} {st}: {reason}"
+        out["coverage_limitations"] = list(out.get("coverage_limitations") or []) + [
+            f"{note} — {sub.get('detail') or ''}".strip(" —")
+        ]
+    out["detail"] = f"{out.get('detail') or ''}; {key}: {st}" + (
+        f" ({sub.get('skip_reason')})" if sub.get("skip_reason") else ""
+    )
+    return out
+
+
+def run_auth_bypass(
+    ctx: Any,
+    *,
+    cap: int = DEFAULT_AUTH_CAP,
+    sleep_s: float = DEFAULT_SLEEP_S,
+    clock_sleep: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """T19: broken authentication replay + broken function-level authorization (two roles)."""
+    out = _run_auth_bypass_core(ctx, cap=cap, sleep_s=sleep_s, clock_sleep=clock_sleep)
+    if not cross_identity_enabled():
+        return out
+    try:
+        from attestra.automated_vapt.core import cross_identity_authz as xa
+
+        sub = xa.run_function_level(ctx, sleep_s=sleep_s, clock_sleep=clock_sleep)
+    except Exception as exc:  # noqa: BLE001 - never fail the whole case
+        sub = {"status": "FAILED", "detail": f"function-level authz error: {type(exc).__name__}"}
+    return _merge_subcheck(out, sub, "function_level_authz")
+
+
+def run_idor(
+    ctx: Any,
+    *,
+    cap: int = DEFAULT_IDOR_CAP,
+    sleep_s: float = DEFAULT_SLEEP_S,
+    clock_sleep: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """T20: object-level authorization between two identities (no id guessing by default)."""
+    sub: dict[str, Any] | None = None
+    if cross_identity_enabled():
+        try:
+            from attestra.automated_vapt.core import cross_identity_authz as xa
+
+            sub = xa.run_object_level(ctx, sleep_s=sleep_s, clock_sleep=clock_sleep)
+        except Exception as exc:  # noqa: BLE001
+            sub = {"test_id": "T20", "status": "FAILED", "category": "authorization",
+                   "detail": f"object-level authz error: {type(exc).__name__}"}
+    if neighbour_ids_enabled():
+        out = _run_idor_neighbour(ctx, cap=cap, sleep_s=sleep_s, clock_sleep=clock_sleep)
+        return _merge_subcheck(out, sub, "object_level_authz")
+    auth = ctx.extra.get("_session_auth")
+    secondary = ctx.extra.get("_secondary_session_auth")
+    auth_info = auth.public() if auth is not None else {"profile_id": None, "status": "none", "note": ""}
+    sec_info = secondary.public() if secondary is not None else {"profile_id": None, "status": "none",
+                                                                  "note": "not configured"}
+    if sub is None:
+        sub = {"test_id": "T20", "status": "NOT_TESTED", "skip_reason": "disabled_by_flag", "category": "authorization",
+               "detail": "cross-identity authz disabled (ATTESTRA_CROSS_IDENTITY_AUTHZ=0) and neighbour-id probing off"}
+    out = dict(sub)
+    out.setdefault("test_id", "T20")
+    out.setdefault("category", "authorization")
+    out.setdefault("endpoints", [])
+    out.setdefault("validation", {})
+    out["auth"] = auth_info
+    out["secondary_auth"] = sec_info
+    objects = out.get("objects") or {}
+    out.setdefault("harvested_keys", [])
+    out.setdefault("harvested_count", int(objects.get("harvested_primary") or 0))
+    if out.get("skip_reason") == SKIP_NO_AUTH_SESSION:
+        out["status"] = "SKIPPED"  # same vocabulary as the other replay checks without a login
+    return out

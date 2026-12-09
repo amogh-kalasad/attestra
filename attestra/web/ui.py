@@ -374,8 +374,11 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
         LOGIN_USER_LIMITER.record(user_key)
         return _login_redirect(target, "Invalid username or password.")
     LOGIN_USER_LIMITER.reset(user_key)
+    from attestra.auth.session import revoke_presented_session
+
+    revoke_presented_session(request)  # gap-S2 3.2: session fixation — never continue a pre-login session
     try:
-        tokens = issue_session_pair(principal.user_id, principal.username)
+        tokens = issue_session_pair(principal.user_id, principal.username, user_agent=request.headers.get("user-agent"))
     except SessionStoreError:
         return _login_redirect(target, "Sign-in temporarily unavailable. Try again in a moment.")
     resp = RedirectResponse(target, status_code=303)
@@ -405,7 +408,7 @@ def refresh_session(request: Request):
     """Explicit refresh endpoint: rotate refresh cookie and set a new access cookie."""
     from attestra.auth.session import REFRESH_COOKIE_NAME, clear_session_cookies, rotate_refresh, set_session_cookies
 
-    pair = rotate_refresh(request.cookies.get(REFRESH_COOKIE_NAME))
+    pair = rotate_refresh(request.cookies.get(REFRESH_COOKIE_NAME), user_agent=request.headers.get("user-agent"))
     if pair is None:
         resp = RedirectResponse("/login?error=Session%20expired.%20Sign%20in%20again.", status_code=303)
         clear_session_cookies(resp)

@@ -1010,7 +1010,6 @@
           /* Drain complete - one last paint already applied; stop timer. */
           if (timer) { window.clearInterval(timer); timer = null; }
         } else if (!active && !sawActive) {
-          /* Nothing active on first poll - stop soon unless user queues later via navigation. */
           if (timer) { window.clearInterval(timer); timer = null; }
         }
       }).catch(function () {

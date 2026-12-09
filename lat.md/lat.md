@@ -24,6 +24,7 @@ Map of topic files in this vault. Use `lat section` or `lat search` to open one.
 - [[attack-surface-and-platform]] — passive discovery, takeover labels, snapshots, tenant strict mode, worker metrics, maintenance, adapter SDK
 - [[subscriptions]] — organization subscriptions, plan catalogue, feature entitlements, Stripe billing, webhooks, reconciliation
 - [[aasi]] — AASI Phase 1–7 catalogues/adapters/core/graph/reporting; Phase 8–9 env/deploy docs; Phase 13 readiness (READY FOR STAGING)
+- [[perimeter-and-supply-chain]] — TLS posture, DNS lookup-error handling, security.txt, header strength, frontend dependency discovery
 - World-class VA + PT Phase 1 audit: [[architecture#World-class security testing audit (Phase 1)]] (`docs/WORLDCLASS_VAPT_PHASE1_AUDIT.md`)
 - World-class risk scoring (Phase 5): [[architecture#World-class risk scoring (Phase 5)]] (`docs/WORLDCLASS_VAPT_PHASE5_RISK_SCORING.md`)
 - World-class finding normalization (Phase 6): [[architecture#World-class finding normalization (Phase 6)]]

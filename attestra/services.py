@@ -410,6 +410,15 @@ def get_or_create_tenant(
     contact_name: str = "",
     contact_email: str = "",
 ) -> Tenant:
+    from attestra.input_validation import NAME_MAX, SHORT_MAX, clean_email, clean_list, clean_text  # gap-S2 3.1
+
+    name = clean_text(name, field="client name", max_len=NAME_MAX, exc=ServiceError)
+    industry = clean_text(industry, field="industry", max_len=SHORT_MAX, exc=ServiceError)
+    country = clean_text(country, field="country", max_len=SHORT_MAX, exc=ServiceError)
+    regulatory_status = clean_text(regulatory_status, field="regulatory status", max_len=SHORT_MAX, exc=ServiceError)
+    technical_scope = clean_list(technical_scope, field="technical scope", exc=ServiceError)
+    contact_name = clean_text(contact_name, field="contact name", max_len=NAME_MAX, exc=ServiceError)
+    contact_email = clean_email(contact_email, field="contact email", exc=ServiceError)
     name = name.strip()
     if not name:
         raise ServiceError("client name is required")
@@ -480,6 +489,9 @@ def create_engagement(
     contact_email: str = "",
     principal=None,
 ) -> Engagement:
+    from attestra.input_validation import NAME_MAX, clean_text  # gap-S2 3.1
+
+    name = clean_text(name, field="engagement name", max_len=NAME_MAX, required=True, exc=ServiceError)
     if not name.strip():
         raise ServiceError("engagement name is required")
     type = normalize_engagement_type(type)
@@ -554,6 +566,11 @@ def update_engagement(
     """
     _entitle_engagement(engagement_id, "engagement.update", actor, "engagement.update")
     e = get_engagement(s, engagement_id)
+    from attestra.input_validation import NAME_MAX, clean_text  # gap-S2 3.1
+
+    name = clean_text(name, field="engagement name", max_len=NAME_MAX, required=True, exc=ServiceError)
+    if client_name is not None:
+        client_name = clean_text(client_name, field="client name", max_len=NAME_MAX, exc=ServiceError)
     if not name.strip():
         raise ServiceError("engagement name is required")
     from attestra.compliance import load_library
@@ -767,6 +784,12 @@ def add_asset(
     _entitle_engagement(engagement_id, "asset.create", actor, "asset.add")
     eng = get_engagement(s, engagement_id)
     kind = {"url": "web_app"}.get(kind, kind)  # pre-0.1.1 name
+    from attestra.input_validation import IDENTIFIER_MAX, NAME_MAX, NOTE_MAX, clean_text  # gap-S2 3.1
+
+    identifier = clean_text(identifier, field="target identifier", max_len=IDENTIFIER_MAX, exc=ServiceError)
+    name = clean_text(name, field="target name", max_len=NAME_MAX, exc=ServiceError)
+    owner = clean_text(owner, field="owner", max_len=NAME_MAX, exc=ServiceError)
+    notes = clean_text(notes, field="notes", max_len=NOTE_MAX, multiline=True, exc=ServiceError)
     identifier = identifier.strip()
     if kind not in ASSET_KINDS:
         raise ServiceError(f"kind must be one of {list(ASSET_KINDS)}")
@@ -1658,8 +1681,9 @@ def import_results(
                     f.description = nf.description
                 if nf.recommendation:
                     f.recommendation = nf.recommendation
-            elif f.cvss_score is None and _rank(nf.severity) > _rank(f.severity):
-                # Without a CVSS score, keep the higher scanner severity.
+            elif f.cvss_score is None and _rank(nf.severity) > _rank(f.severity) and not _human_severity(f):
+                # Without a CVSS score, keep the higher scanner severity (unless a reviewer
+                # adjusted it with a recorded rationale; the scanner value stays on the observation).
                 f.severity = nf.severity
             # Never clear a real cvss_score when the incoming observation lacks one.
             if f.cvss_score is None and nf.cvss_score is not None:
@@ -1681,8 +1705,9 @@ def import_results(
             # Re-run validation classifiers when new evidence_refs arrive on merge.
             _apply_import_validation(f, nf, only_if_stronger=True)
             _apply_remediation_recommendation(f)
-            if f.status == "fixed":
-                # Reappeared after being marked fixed: reopen (H-01 keeps a regression link).
+            if f.status in ("fixed", "retest_passed"):
+                # Reappeared after being marked fixed (or after a clean retest): reopen as a
+                # regression (H-01 keeps a regression link; Sprint 4 adds retest_passed).
                 from attestra import retest as _retest
 
                 link = _retest.regression_link(
@@ -1782,6 +1807,13 @@ def import_results(
     from attestra import crossmerge
 
     crossmerge.recompute_safely(s, engagement_id, actor=actor)
+    # Sprint 4 (docx 5.3): flag (never close) findings this import did not report again.
+    from attestra.remediation.lifecycle import flag_not_rediscovered_safely
+
+    flag_not_rediscovered_safely(
+        s, run, engagement_id=engagement_id, tool=tool, parsed=len(parsed), actor=actor,
+        asset_ids={a.id for _, a in matched if a is not None} | ({default_asset_id} if default_asset_id else set()),
+    )
     # Automatic WSTG/ASVS checklist status from this import (savepoint; never blocks the import).
     from attestra.auth_web import checklist_auto
 
@@ -1865,8 +1897,18 @@ _VALIDATION_STRENGTH = {
 }
 
 
+def _human_severity(f: Finding) -> bool:
+    from attestra.finding_validation.review import has_human_severity
+
+    return has_human_severity(f)
+
+
 def _apply_import_validation(f: Finding, nf, *, only_if_stronger: bool = False) -> None:
     """Classify imported observation into Finding.validation_status (not workflow status)."""
+    from attestra.finding_validation.review import is_human_reviewed
+
+    if is_human_reviewed(f):
+        return  # gap 4.4: a later import never overwrites a person's validation review
     from attestra.finding_validation.classify import (
         apply_classification_to_finding,
         classify_observation,
@@ -2126,6 +2168,9 @@ def transition(
     note: str = "",
     _from_accept_risk: bool = False,
 ) -> Finding:
+    from attestra.input_validation import NOTE_MAX, clean_text  # gap-S2 3.1
+
+    note = clean_text(note, field="note", max_len=NOTE_MAX, multiline=True, exc=ServiceError)
     if not _from_accept_risk:
         _entitle_row(s, Finding, finding_id, "finding.update", actor, "finding.transition")
     f = s.get(Finding, finding_id)
@@ -2392,6 +2437,9 @@ def confirm_control(
     allow_open_findings_override: bool = False,
 ) -> ControlAssessment:
     """Confirm a control status. P0-1/P0-2: auditor/admin only; block 'met' with open findings."""
+    from attestra.input_validation import NOTE_MAX, clean_text  # gap-S2 3.1
+
+    rationale = clean_text(rationale, field="rationale", max_len=NOTE_MAX, multiline=True, exc=ServiceError)
     _entitle_engagement(engagement_id, "advanced.compliance", assessor, "compliance.confirm")
     from attestra.auth.roles import has_permission
 

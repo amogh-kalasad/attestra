@@ -499,12 +499,12 @@ Enable the orchestrator with `ATTESTRA_AUTOMATED_VAPT_ENABLED=1` (see [local tes
 | INJ, XSS, XSSDOM, XSSSTORE | Safe canaries; stored XSS is extra-gated (see flags) |
 | FILE | Path-traversal content-proof probe |
 | T08–T18 | Validation, evidence, Burp import, scope, subscription checks |
-| T19–T22 | API auth bypass, IDOR (harvested IDs), input replay, BOLA write mutation |
+| T19–T22 | API auth bypass + two-role function-level authz, two-identity object-level authz (IDOR/BOLA), input replay, BOLA write mutation |
 | BIZ, ROLEDIFF | Business-logic catalogue case; read-only two-role compare |
 | SSRF, UPLOAD | Scoped SSRF canary; safe upload probe (both extra-gated) |
 | SCOPE_SMOKE | Scope/authorization smoke |
 
-If T20/T22 cannot run, they are **SKIPPED** with an explicit reason (`no_auth_session`, `no_object_ids`, `no_write_templates`, `mutation_disabled`, `app_env_blocked`, and similar) — never a silent pass. T22 never sends DELETE; mutation sends only when `ATTESTRA_AUTOMATED_VAPT_MUTATION=1` **and** `APP_ENV` is `local`, `test` or `development`.
+T19/T20 cross-identity checks need a ready **secondary** login profile (second role); without one they are **NOT_TESTED** (`no_second_role`), never passed — see [docs/AUTH_WEB_TESTING.md](docs/AUTH_WEB_TESTING.md#cross-identity-authorization-t19--t20-gap-remediation-phase-1). If T20/T22 cannot run, they are **SKIPPED** with an explicit reason (`no_auth_session`, `no_object_ids`, `no_write_templates`, `mutation_disabled`, `app_env_blocked`, and similar) — never a silent pass. T22 never sends DELETE; mutation sends only when `ATTESTRA_AUTOMATED_VAPT_MUTATION=1` **and** `APP_ENV` is `local`, `test` or `development`.
 
 Checklist rows (WSTG/ASVS) can be updated from completed scans and automated runs:
 

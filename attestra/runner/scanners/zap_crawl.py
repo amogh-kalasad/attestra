@@ -32,6 +32,9 @@ CONFIG_NAME = "attestra-crawl.json"
 RESULT_NAME = "zap-crawl.json"
 URLS_NAME = "zap-urls.txt"
 AUTH_STATUS_NAME = "zap-auth-status.json"
+# Hook-written AJAX/headless-browser outcome (Phase 3 gap 4.1): per-run outcome, whether the
+# AJAX spider failed inside ZAP, start URLs skipped, and in-scope URLs matching the deny list.
+BROWSER_STATUS_NAME = "zap-browser-status.json"
 AUTH_RELOAD_POLL_S = 15  # hook thread: how often to look for rotated session headers
 AJAX_SEED_LIMIT = 2  # AJAX-crawl at most this many extra start URLs (each one is slow)
 SHM_SIZE = "--shm-size=1g"  # headless Firefox crashes with Docker's default 64 MB /dev/shm
@@ -61,14 +64,44 @@ def crawl_config(plan, *, host_header: str, scheme: str, deny_urls=()) -> dict:
         "ajax_minutes": int(plan.ajax_minutes),
         "ajax_seed_limit": AJAX_SEED_LIMIT,
         "deny_regexes": _deny_regexes(deny_urls),
+        "ajax_options": ajax_options(),
     }
+
+
+def ajax_options() -> dict:
+    """Headless-browser (AJAX spider) stability options from the environment.
+
+    ``ATTESTRA_ZAP_AJAX_BROWSERS`` (default 1: one Firefox keeps memory and /dev/shm use low and
+    avoids the multi-browser crashes behind ZAP exit code 3), ``ATTESTRA_ZAP_AJAX_BROWSER_ID``
+    (unset = ZAP default, firefox-headless), ``ATTESTRA_ZAP_AJAX_EVENT_WAIT_MS`` and
+    ``ATTESTRA_ZAP_AJAX_RELOAD_WAIT_MS`` (unset = ZAP defaults; raise for slow SPAs).
+    """
+    import os
+
+    def _num(name: str, default: int | None, lo: int, hi: int) -> int | None:
+        raw = os.environ.get(name, "").strip()
+        if raw.isdigit():
+            return max(lo, min(int(raw), hi))
+        return default
+
+    out: dict = {"browsers": _num("ATTESTRA_ZAP_AJAX_BROWSERS", 1, 1, 8)}
+    ev = _num("ATTESTRA_ZAP_AJAX_EVENT_WAIT_MS", None, 100, 60000)
+    rl = _num("ATTESTRA_ZAP_AJAX_RELOAD_WAIT_MS", None, 100, 60000)
+    if ev is not None:
+        out["event_wait_ms"] = ev
+    if rl is not None:
+        out["reload_wait_ms"] = rl
+    bid = os.environ.get("ATTESTRA_ZAP_AJAX_BROWSER_ID", "").strip().lower()
+    if bid in ("firefox-headless", "chrome-headless", "htmlunit"):
+        out["browser_id"] = bid
+    return out
 
 
 def write_crawl_files(out_dir: Path, cfg: dict) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / HOOK_NAME).write_text(HOOK_SOURCE, encoding="utf-8")
     (out_dir / CONFIG_NAME).write_text(json.dumps(cfg, indent=2), encoding="utf-8")
-    for stale in (RESULT_NAME, URLS_NAME, AUTH_STATUS_NAME):
+    for stale in (RESULT_NAME, URLS_NAME, AUTH_STATUS_NAME, BROWSER_STATUS_NAME):
         try:
             (out_dir / stale).unlink()
         except FileNotFoundError:
@@ -101,6 +134,15 @@ def read_auth_status(out_dir: Path) -> dict:
         return {}
 
 
+def read_browser_status(out_dir: Path) -> dict:
+    """``zap-browser-status.json`` written by the hook ({} when absent or unreadable)."""
+    try:
+        doc = json.loads((out_dir / BROWSER_STATUS_NAME).read_text(encoding="utf-8"))
+        return doc if isinstance(doc, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def parse_total_urls(stdout: bytes | str) -> int | None:
     """``Total of N URLs`` line printed by zap-baseline / zap-full-scan."""
     import re
@@ -129,7 +171,9 @@ try:
 except Exception:  # noqa: BLE001
     CFG = {}
 
-_state = {"zap": None, "spider_t0": None, "cleaned": False}
+_state = {"zap": None, "spider_t0": None, "cleaned": False, "ctx_excluded": False}
+_browser = {"ajax_runs": [], "ajax_failed": False, "seeds_skipped": 0, "urls_excluded": 0,
+            "safe_ajax_wrapper": False}
 _auth = {"mtime": None, "rules": [], "reloads": 0, "installed": 0, "lock": threading.Lock(), "thread": None}
 
 
@@ -159,6 +203,97 @@ def _other_host_regex():
         return None
     esc = "".join("\\" + c if not c.isalnum() else c for c in host)
     return "^https?://(?!" + esc + "(?:[:/?#]|$)).*"
+
+
+def _write_browser_status():
+    try:
+        with open(_WRK + "zap-browser-status.json", "w") as f:
+            json.dump(dict(_browser, ts=int(time.time())), f)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _record_ajax(url, outcome, exc=None):
+    """One AJAX spider run: completed | timed_out | failed | not_started (no secrets logged)."""
+    entry = {"url": url, "outcome": outcome}
+    if exc is not None:
+        entry["error"] = (type(exc).__name__ + ": " + str(exc))[:300]
+    if outcome in ("failed", "not_started"):
+        _browser["ajax_failed"] = True
+    _browser["ajax_runs"].append(entry)
+    _write_browser_status()
+
+
+def _install_safe_ajax():
+    """Keep a headless-browser crash from failing the whole ZAP run (exit code 3, no report).
+
+    zap-baseline / zap-full-scan call ``zap_ajax_spider`` from their own module; any exception
+    there (browser did not start, ScanNotStarted, API error while polling) aborts the scan
+    before the report is written. The wrapper records the failure and lets the passive scan
+    and the report go ahead with traditional-spider coverage; the host marks the run PARTIAL.
+    """
+    import sys
+
+    main = sys.modules.get("__main__")
+    orig = getattr(main, "zap_ajax_spider", None)
+    if main is None or not callable(orig) or getattr(orig, "_attestra_safe", False):
+        return
+
+    def safe_ajax_spider(zap, target, max_time):
+        try:
+            ret = orig(zap, target, max_time)
+            _record_ajax(target, "completed")
+            return ret
+        except Exception as exc:  # noqa: BLE001 - browser failure must not abort the scan
+            logging.warning("attestra: AJAX spider failed (%s); continuing with traditional-spider coverage only",
+                            type(exc).__name__)
+            _record_ajax(target, "failed", exc)
+            try:
+                zap.ajaxSpider.stop()
+            except Exception:  # noqa: BLE001
+                pass
+            return None
+
+    safe_ajax_spider._attestra_safe = True
+    try:
+        setattr(main, "zap_ajax_spider", safe_ajax_spider)
+        _browser["safe_ajax_wrapper"] = True
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _tune_ajax(zap):
+    """Apply ajax_options (browser count / waits / browser id); never raises."""
+    opts = CFG.get("ajax_options") or {}
+    for setter, key in (
+        ("set_option_number_of_browsers", "browsers"),
+        ("set_option_browser_id", "browser_id"),
+        ("set_option_event_wait", "event_wait_ms"),
+        ("set_option_reload_wait", "reload_wait_ms"),
+    ):
+        val = opts.get(key)
+        if val in (None, ""):
+            continue
+        try:
+            getattr(zap.ajaxSpider, setter)(str(val))
+        except Exception as exc:  # noqa: BLE001
+            logging.warning("attestra: AJAX option %s not applied (%s)", key, type(exc).__name__)
+
+
+def _apply_context_excludes(zap):
+    """Deny-list regexes -> the loaded auth context (AJAX spider + active scan honour it)."""
+    if _state["ctx_excluded"]:
+        return
+    _state["ctx_excluded"] = True
+    zc = _common()
+    name = getattr(zc, "context_name", None) if zc is not None else None
+    if not name:
+        return
+    for r in CFG.get("deny_regexes") or []:
+        try:
+            zap.context.exclude_from_context(name, r)
+        except Exception as exc:  # noqa: BLE001
+            logging.warning("attestra: context exclude failed: %s", type(exc).__name__)
 
 
 def _write_auth_status(extra=None):
@@ -280,11 +415,19 @@ def zap_started(zap, target):
             zap.spider.exclude_from_scan(r)
         except Exception as exc:  # noqa: BLE001
             logging.warning("attestra: spider exclude failed: %s", exc)
+        try:
+            zap.ascan.exclude_from_scan(r)  # full scan: never actively attack denied URLs
+        except Exception as exc:  # noqa: BLE001
+            logging.warning("attestra: active-scan exclude failed: %s", type(exc).__name__)
+    if CFG.get("ajax_minutes"):
+        _install_safe_ajax()
+    _write_browser_status()
 
 
 def zap_spider(zap, target):
     _state["zap"] = zap
     _state["spider_t0"] = time.time()
+    _apply_context_excludes(zap)  # the -n context is imported before the spider starts
 
 
 def _spider_one(zap, url, deadline):
@@ -330,9 +473,11 @@ def zap_spider_wrap(_ret=None):
         return None
     t0 = _state["spider_t0"] or time.time()
     deadline = t0 + int(CFG.get("spider_minutes") or 1) * 60 + 30
-    for url in seeds:
+    for i, url in enumerate(seeds):
         if deadline - time.time() < 20:
             logging.warning("attestra: spider time used up; %s and later start URLs skipped", url)
+            _browser["seeds_skipped"] = len(seeds) - i
+            _write_browser_status()
             break
         logging.info("attestra: spidering start URL %s", url)
         _spider_one(zap, url, deadline)
@@ -351,6 +496,7 @@ def _ajax_minutes_each():
 
 def zap_ajax_spider(zap, target, max_time):
     _state["zap"] = zap
+    _tune_ajax(zap)
     if CFG.get("ajax_minutes"):
         return zap, target, _ajax_minutes_each()
     return None
@@ -366,19 +512,32 @@ def _ajax_one(zap, url, minutes):
             res = zap.ajaxSpider.scan(url, contextname=getattr(zc, "context_name", None) if zc else None)
     except Exception as exc:  # noqa: BLE001
         logging.warning("attestra: AJAX spider of %s failed: %s", url, exc)
+        _record_ajax(url, "failed", exc)
         return
     if res != "OK":
+        _record_ajax(url, "not_started")
         return
     deadline = time.time() + minutes * 60 + 60
     time.sleep(5)
-    while zap.ajaxSpider.status == "running":
+    outcome = "completed"
+    while True:
+        try:
+            running = zap.ajaxSpider.status == "running"
+        except Exception as exc:  # noqa: BLE001 - ZAP/browser died: keep what was crawled
+            logging.warning("attestra: AJAX spider status failed for %s (%s)", url, type(exc).__name__)
+            _record_ajax(url, "failed", exc)
+            return
+        if not running:
+            break
         if time.time() > deadline:
+            outcome = "timed_out"
             try:
                 zap.ajaxSpider.stop()
             except Exception:  # noqa: BLE001
                 pass
             break
         time.sleep(5)
+    _record_ajax(url, outcome)
 
 
 def zap_ajax_spider_wrap(_ret=None):
@@ -388,7 +547,10 @@ def zap_ajax_spider_wrap(_ret=None):
     seeds = [u for u in CFG.get("start_urls") or [] if _in_scope(u)]
     for url in seeds[: int(CFG.get("ajax_seed_limit") or 0)]:
         logging.info("attestra: AJAX spidering start URL %s", url)
-        _ajax_one(zap, url, _ajax_minutes_each())
+        try:
+            _ajax_one(zap, url, _ajax_minutes_each())
+        except Exception as exc:  # noqa: BLE001 - a hook exception would abort ZAP (exit 3)
+            _record_ajax(url, "failed", exc)
     return None
 
 
@@ -414,6 +576,14 @@ def _cleanup_and_record(zap):
         urls = [u for u in zap.core.urls() if _in_scope(u)]
     except Exception as exc:  # noqa: BLE001
         logging.warning("attestra: URL list failed: %s", exc)
+    try:
+        import re as _re
+
+        rxs = [_re.compile(r) for r in CFG.get("deny_regexes") or []]
+        _browser["urls_excluded"] = len({u for u in urls if any(rx.match(u) for rx in rxs)})
+    except Exception:  # noqa: BLE001
+        pass
+    _write_browser_status()
     try:
         with open(_WRK + "zap-urls.txt", "w") as f:
             f.write("\n".join(sorted(set(urls))[:5000]))

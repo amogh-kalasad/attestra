@@ -33,6 +33,7 @@
     <li><a href="#disclaimer">Assumptions, limitations and confidentiality</a></li>
     <li><a href="#retesting">Retesting information</a></li>
     <li><a href="#conclusion">Conclusion</a></li>
+    {% if report_quality is defined and report_quality %}<li><a href="#report-quality">Report quality and sign-off readiness</a></li>{% endif %}
     <li><a href="#sign-off">Sign-off / QA and approval</a></li>
     <li><a href="#appendix">Appendix</a></li>
   </ol>
@@ -301,6 +302,23 @@ CVSS vector and version appear on individual findings when available.</p>
 {% if automated_coverage_limitations and automated_coverage_limitations.section %}
 {% set sec.n = sec.n + 1 %}<h2 id="automated-coverage-limitations">{{ sec.n }}. Automated coverage and limitations</h2>
 <p class="meta">What the automated catalogue deferred, skipped, or blocked — including mid-scan authentication loss. These rows are never treated as passed.</p>
+{% if automated_coverage_limitations.scanner_modules %}
+<p><b>Scanner modules that did not fully complete.</b> Coverage is incomplete: zero or few findings from these modules does not mean the target is free of those issues.</p>
+<table>
+  <tr><th>Scan</th><th>Module</th><th>Status</th><th>Exit code</th><th>Retries</th><th>URLs found</th><th>Reason / limitation</th></tr>
+  {% for m in automated_coverage_limitations.scanner_modules %}
+  <tr>
+    <td class="mono">#{{ m.scan_run_id }}</td>
+    <td class="mono">{{ m.module }}</td>
+    <td>{{ m.status_label }}</td>
+    <td class="mono">{{ m.exit_code if m.exit_code is not none else "—" }}</td>
+    <td>{{ m.retry_count }}</td>
+    <td>{{ m.urls_discovered if m.urls_discovered is not none else "—" }}</td>
+    <td class="meta">{{ m.reason }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
 {% if automated_coverage_limitations.auth_notes %}
 <p><b>Authentication notes.</b></p>
 <ul>
@@ -793,6 +811,7 @@ CVSS vector and version appear on individual findings when available.</p>
 ({% for s in severities %}{{ by_sev.get(s, 0) }} {{ s|severity_label }}{% if not loop.last %}, {% endif %}{% endfor %} open vulnerabilities at generation time; {{ plural(false_positives, "false positive") }} excluded{% if informational_open %}; {{ informational_open }} informational or not-reproducible observation{{ "s" if informational_open != 1 else "" }} excluded from open-vuln counts{% endif %}).
 Remediate Critical and High issues first, then retest. Control statuses in any compliance pack remain proposals until a named assessor confirms them. Informational validation observations are not confirmed vulnerabilities.</p>
 
+{% if report_quality is defined %}{% include "_report_quality.html.j2" %}{% endif %}
 {% set sec.n = sec.n + 1 %}<h2 id="sign-off">{{ sec.n }}. Sign-off / QA and approval</h2>
 <p class="meta">This sealed generation is a <b>DRAFT</b>: QA reviewer and Approved / signed rows use explicit pending placeholders. Prior document-control rows show recorded QA and signer names when a previous version completed the workflow. Live status, hash check and signature validity appear in the Attestra sign-off record when you open the report in the product; the sealed file below stays unchanged.</p>
 {% if ca and ca.authorization_statement %}<p class="meta">{{ ca.authorization_statement }}</p>{% endif %}

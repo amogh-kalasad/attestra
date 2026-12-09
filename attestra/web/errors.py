@@ -14,7 +14,7 @@ from __future__ import annotations
 from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, Request
-from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import RedirectResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -139,7 +139,12 @@ def install(app: FastAPI) -> None:
             url = back_url(request)
             anchor = anchor_for(request.url.path)
             return RedirectResponse(f"{url}?error={quote(friendly_validation_message(exc))}{anchor}", status_code=303)
-        return await request_validation_exception_handler(request, exc)
+        # gap-S2 3.1: same 422 shape (loc/msg/type) without reflecting submitted values back.
+        from fastapi.responses import JSONResponse
+
+        from attestra.input_validation import safe_validation_errors
+
+        return JSONResponse(status_code=422, content={"detail": safe_validation_errors(exc.errors())})
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, exc: StarletteHTTPException):

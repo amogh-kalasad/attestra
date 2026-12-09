@@ -23,6 +23,7 @@ from attestra.api_security import (
     RequestIdMiddleware,
     SecurityHeadersMiddleware,
 )
+from attestra.auth.dto_guard import GuardedModel  # docx §2.4: DTO field whitelist
 from attestra.auth.keys import Principal
 from attestra.auth.roles import has_permission
 from attestra.auth.session import SessionCookieMiddleware, resolve_browser_session
@@ -103,11 +104,16 @@ def get_principal(request: Request) -> Principal:
 
 
 def require(permission: str):
-    def dep(principal: Principal = Depends(get_principal)) -> Principal:
+    def dep(request: Request, principal: Principal = Depends(get_principal)) -> Principal:
         if not has_permission(principal.role, permission):
+            # docx §2.3: security-relevant authorization failures go to the audit log (value-free).
+            from attestra.auth.authz_audit import record_denial
+
+            record_denial(principal, permission=permission, method=request.method, path=request.url.path)
             raise HTTPException(403, f"permission denied: {permission}")
         return principal
 
+    dep.attestra_permission = permission  # introspection for the authz regression matrix
     return dep
 
 
@@ -150,7 +156,7 @@ def _export_engagement(s, eid: int, principal: Principal):
 # ---------------------------------------------------------------- schemas
 
 
-class EngagementIn(BaseModel):
+class EngagementIn(GuardedModel):
     tenant: str
     name: str
     type: str = Field(description="va | pt | vapt (retest and continuous are historical only)")
@@ -175,7 +181,7 @@ class RecommendIn(BaseModel):
     excluded_frameworks: list[str] = []
 
 
-class AssetIn(BaseModel):
+class AssetIn(GuardedModel):
     kind: str = Field(description=" | ".join(ASSET_KINDS))
     identifier: str = Field(description="URL, host/IP/CIDR, repo path, image, account ID or app ID")
     name: str = ""
@@ -2272,6 +2278,9 @@ from attestra.proof.routes import router as proof_router  # noqa: E402
 from attestra.webhooks.routes import router as webhooks_router  # noqa: E402
 
 app.include_router(proof_router)
+from attestra.finding_validation.routes import router as finding_validation_router  # noqa: E402
+
+app.include_router(finding_validation_router)  # gap 4.4: human validation review + lifecycle
 app.include_router(webhooks_router)
 
 from attestra.users.routes import api_router as users_api_router  # noqa: E402
@@ -2424,6 +2433,11 @@ app.include_router(sebi_ui_router)
 from attestra.verify.routes import public_router as verify_public_router  # noqa: E402
 
 app.include_router(verify_public_router)
+
+# Gap 6.2: RFC 9116 security.txt (404 until ATTESTRA_SECURITY_CONTACT is set)
+from attestra.web.security_txt import public_router as security_txt_router  # noqa: E402
+
+app.include_router(security_txt_router)
 
 from attestra.web.errors import install as install_ui_errors  # noqa: E402
 

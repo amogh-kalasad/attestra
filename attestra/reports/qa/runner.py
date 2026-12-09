@@ -49,6 +49,11 @@ def run_report_qa(s: Session, report_id: int) -> QaResult:
     )
     for check in ALL_CHECKS:
         check(ctx)
+    # Sprint 4 (docx 5.4): configurable sign-off gate (ATTESTRA_SIGNOFF_GATE=warn|block|off).
+    from attestra.reports.qa.signoff_gate import GATE_CHECKS
+
+    for check in GATE_CHECKS:
+        check(ctx)
 
     issues = list(ctx.issues)
     critical = [i for i in issues if i.severity == "critical"]

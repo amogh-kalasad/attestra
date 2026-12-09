@@ -1103,6 +1103,7 @@ def _automated_coverage_limitations_context(s: Session, eng: Engagement) -> dict
 
     cases: list[dict] = []
     auth_notes: list[str] = []
+    scanner_modules: list[dict] = []  # Phase 3 (4.2): scanner runs that did not fully complete
     try:
         from sqlalchemy import select
 
@@ -1156,18 +1157,25 @@ def _automated_coverage_limitations_context(s: Session, eng: Engagement) -> dict
             note = _redact_auth_note(getattr(sr, "auth_note", None) or "")
             if note and ("auth-loss:" in note or "auth-recovered:" in note or "mid-scan" in note.lower()):
                 auth_notes.append(f"scan #{sr.id} ({getattr(sr, 'tool', '')}): {note}")
+        try:
+            from attestra.runner.scan_execution import report_rows as _execution_rows
+
+            scanner_modules = _execution_rows(scans)
+        except Exception:  # noqa: BLE001
+            scanner_modules = []
     except Exception:  # noqa: BLE001 — optional section must never break reports
         pass
 
     # Prefer skipped/blocked rows first so limitations are visible.
     rank = {"BLOCKED": 0, "SKIPPED": 1, "FAILED": 2, "DEFERRED": 3, "FINDING": 4, "PASSED": 5}
     cases.sort(key=lambda c: (rank.get(str(c.get("status") or "").upper(), 9), str(c.get("test_id") or "")))
-    section = bool(deferred or cases or auth_notes)
+    section = bool(deferred or cases or auth_notes or scanner_modules)
     return {
         "automated_coverage_limitations": {
             "deferred": deferred,
             "cases": cases[:80],
             "auth_notes": auth_notes[:20],
+            "scanner_modules": scanner_modules[:30],
             "section": section,
         }
         if section
@@ -1432,7 +1440,16 @@ def _context(s: Session, engagement_id: int, framework: str = "", *, include_com
         **_run_validity_context(s, eng, reportable_count=len(reportable)),
         **_safe_to_host_context(eng, open_critical_high),
         **_sebi_timeline_report_context(s, eng),
+        # Sprint 4 (docx 5.4): dedup counts, validation / PoC split, retest outcomes, sign-off gate.
+        **_report_quality_context(s, eng, all_findings, reportable, retests_by_finding, vuln_open),
     }
+
+
+def _report_quality_context(s, eng, all_findings, reportable, retests_by_finding, vuln_open) -> dict:
+    from attestra.reports.quality_summary import report_quality_context
+
+    return report_quality_context(s, eng, all_findings=all_findings, reportable=reportable,
+                                  retests_by_finding=retests_by_finding, open_vulns=vuln_open)
 
 
 def _attach_remediation_packs(findings: list, remediation_by_id: dict) -> None:

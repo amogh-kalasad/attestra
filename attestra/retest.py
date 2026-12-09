@@ -37,10 +37,20 @@ OUTCOMES: tuple[str, ...] = (
     "auth_expired",
     "environment_changed",
     "inconclusive",
+    # Sprint 4 (docx 5.3): non-closing outcomes stored as legacy ``still_open``.
+    "partially_fixed",
+    "regression",
 )
 LEGACY_RESULTS: tuple[str, ...] = ("fixed", "still_open", "inconclusive")
 LEGACY_TO_OUTCOME = {"fixed": "confirmed_fixed", "still_open": "still_present", "inconclusive": "inconclusive"}
-OUTCOME_TO_LEGACY = {o: "inconclusive" for o in OUTCOMES} | {"confirmed_fixed": "fixed", "still_present": "still_open"}
+OUTCOME_TO_LEGACY = {o: "inconclusive" for o in OUTCOMES} | {
+    "confirmed_fixed": "fixed",
+    "still_present": "still_open",
+    "partially_fixed": "still_open",
+    "regression": "still_open",
+}
+# Outcomes that positively observed the issue (kept on degraded runs; reopen a fixed finding).
+STILL_PRESENT_OUTCOMES = frozenset({"still_present", "partially_fixed", "regression"})
 # Run validity (PHASE2 §3.2) that prevents a clean retest from closing a finding.
 RUN_VALIDITY_TO_OUTCOME = {
     "PARTIALLY_BLOCKED": "blocked",
@@ -237,6 +247,13 @@ def finalize_retest(
     result = OUTCOME_TO_LEGACY[outcome]
     for reason in reasons:
         note = (note + f" [{reason}]").strip()
+    # Sprint 4: value-free snapshot of severity / CVSS / validation / evidence ids at retest time.
+    try:
+        from attestra.remediation.lifecycle import finding_snapshot
+
+        snapshot = finding_snapshot(f, evidence_ids=[getattr(e, "id", None) for e in (getattr(f, "evidence", None) or [])])
+    except Exception:  # noqa: BLE001 - snapshot is additive, never blocks a retest
+        snapshot = None
     if outcome != requested or outcome not in ("confirmed_fixed", "still_present", "inconclusive"):
         note = (note + f" [outcome: {outcome}]").strip()
 
@@ -253,8 +270,10 @@ def finalize_retest(
         "asset_reached": row.asset_reached,
         "scan_run_id": row.scan_run_id,
     }
+    if snapshot is not None:
+        detail["finding_snapshot"] = snapshot
     if hasattr(type(row), "outcome_detail_json") or hasattr(row, "outcome_detail_json"):
-        row.outcome_detail_json = json.dumps(detail, sort_keys=True)
+        row.outcome_detail_json = json.dumps(detail, sort_keys=True, default=str)
 
     regression = None
     if can_close(outcome):
@@ -264,12 +283,17 @@ def finalize_retest(
         elif f.status == "validated":
             services.transition(s, f.id, to="fixed", actor=actor, note=row.note or "fixed on retest")
             services.transition(s, f.id, to="retest_passed", actor=actor, note=row.note or "retest clean")
-    elif outcome == "still_present" and f.status == "fixed":
+    elif outcome in STILL_PRESENT_OUTCOMES and f.status == "fixed":
         regression = regression_link(f, previous_run_id=None, current_run_id=row.scan_run_id, retest_id=row.id)
         f.status = "validated"
         audit.record(s, actor, "finding.reopened", "finding", f.id, reason="retest still_open",
                      outcome=outcome, regression=regression)
 
+    if snapshot is not None and hasattr(row, "outcome_detail_json"):
+        detail["status_after"] = f.status
+        if regression is not None:
+            detail["regression_link"] = regression
+        row.outcome_detail_json = json.dumps(detail, sort_keys=True, default=str)
     audit.record(
         s, actor, "retest.finalize", "retest", row.id,
         result=result, outcome=outcome, asset_reached=row.asset_reached, finding_id=f.id,

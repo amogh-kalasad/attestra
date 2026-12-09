@@ -216,6 +216,18 @@ def _chain_failed(finding: str) -> bool:
     return any(w in text for w in ("fail", "broken", "incomplete", "untrusted", "self.signed", "self-signed"))
 
 
+_HOSTNAME_MISMATCH_RE = re.compile(r"does\s+not\s+match|mismatch|doesn't\s+match", re.IGNORECASE)
+
+
+def _hostname_mismatch(finding: str) -> bool:
+    """testssl ``cert_trust``: "certificate does not match supplied URI" (vs "Ok via SAN")."""
+    return bool(_HOSTNAME_MISMATCH_RE.search(finding or ""))
+
+
+def _fs_not_offered(finding: str) -> bool:
+    return "not offered" in (finding or "").lower()
+
+
 def _clear_title(check: str, finding: str) -> str | None:
     """Human title for well-known TLS checks; None keeps the generic form."""
     if check in _WEAK_PROTOCOLS and _offered(finding):
@@ -248,6 +260,8 @@ def parse(raw: bytes, *, today: date | None = None) -> list[NormalizedFinding]:
     cert_after: dict[str, str] = {}
     cert_status: dict[str, str] = {}
     day = today or today_utc()
+    # Gap 6.1: TLS 1.2 / 1.3 offered state per location (judged together after the loop).
+    modern: dict[str, dict[str, bool]] = {}
     for e, host, port in entries:
         sev = str(e.get("severity", "")).upper()
         check = str(e.get("id", ""))
@@ -367,6 +381,54 @@ def parse(raw: bytes, *, today: date | None = None) -> list[NormalizedFinding]:
             )
             continue
 
+        # Gap 6.1: TLS 1.2/1.3 support is judged per location after the loop (one finding).
+        if check in ("TLS1_2", "TLS1_3"):
+            modern.setdefault(location, {})[check] = _offered(finding)
+            continue
+
+        # Gap 6.1: forward secrecy and hostname validation get clear titles and severities.
+        # cwe / param / variant match the generic path so fingerprints stay stable.
+        if check == "FS" and _fs_not_offered(finding):
+            out.append(
+                NormalizedFinding(
+                    tool="testssl",
+                    rule_id=check,
+                    title="TLS: forward secrecy (ECDHE/DHE key exchange) not offered",
+                    severity="medium",
+                    location=location,
+                    description=finding,
+                    recommendation=(
+                        "Offer ECDHE (and TLS 1.3) key exchange and prefer it over static RSA. "
+                        "Configured on the TLS terminator (web server, reverse proxy or load balancer)."
+                    ),
+                    cwe=parse_cwe(e.get("cwe")) or 326,
+                    cves=cves,
+                    param=check,
+                    variant=check,
+                )
+            )
+            continue
+        if _base == "cert_trust" and _hostname_mismatch(finding):
+            out.append(
+                NormalizedFinding(
+                    tool="testssl",
+                    rule_id=check,
+                    title="TLS: certificate does not match the hostname",
+                    severity="high",
+                    location=location,
+                    description=finding,
+                    recommendation=(
+                        "Install a certificate whose SAN covers this hostname. Browsers reject the "
+                        "connection, and clients that skip validation are open to interception."
+                    ),
+                    cwe=parse_cwe(e.get("cwe")) or 326,
+                    cves=cves,
+                    param=check,
+                    variant=check,
+                )
+            )
+            continue
+
         if check in _SKIP_IDS or sev in _SKIP:
             continue
         severity = "low" if sev == "WARN" else norm_severity(sev)
@@ -389,6 +451,24 @@ def parse(raw: bytes, *, today: date | None = None) -> list[NormalizedFinding]:
                 variant=variant,
             )
         )
+
+    # Gap 6.1: only both rows present and both "not offered" proves no modern protocol.
+    for location, state in sorted(modern.items()):
+        if state.get("TLS1_2") is False and state.get("TLS1_3") is False:
+            out.append(
+                NormalizedFinding(
+                    tool="testssl",
+                    rule_id="TLS1_2",
+                    title="TLS: neither TLS 1.2 nor TLS 1.3 offered",
+                    severity="high",
+                    location=location,
+                    description="TLS1_2: not offered; TLS1_3: not offered",
+                    recommendation="Enable TLS 1.2 and TLS 1.3 on the TLS terminator; disable SSLv3 and TLS 1.0/1.1.",
+                    cwe=326,
+                    param="TLS1_2",
+                    variant="TLS1_2",
+                )
+            )
 
     # One expiry finding per host from notAfter (preferred) or expirationStatus text.
     hosts = sorted(set(cert_after) | set(cert_status))
@@ -572,9 +652,32 @@ def summarize(raw: bytes) -> dict[str, Any]:
     else:
         ocsp = "—"
 
+    # Gap 6.1 classification fields ("—" = testssl did not report it).
+    def _state(pid: str) -> str:
+        if pid not in by_id:
+            return "—"
+        return "offered" if _offered(by_id[pid][1]) else "not offered"
+
+    _fs_sev, fs_finding = by_id.get("FS", ("", ""))
+    if not fs_finding:
+        forward_secrecy = "—"
+    else:
+        forward_secrecy = "not offered" if _fs_not_offered(fs_finding) else "offered"
+    _trust_sev, trust_finding = by_id.get("cert_trust", ("", ""))
+    if not trust_finding:
+        hostname_match = "—"
+    else:
+        hostname_match = "mismatch" if _hostname_mismatch(trust_finding) else "OK"
+    deprecated = [p for p in ("SSLv2", "SSLv3", "TLS1", "TLS1_1") if p in by_id and _offered(by_id[p][1])]
+
     return {
         "scanned": True,
         "host": f"{host}:{port}" if port else host,
+        "tls12": _state("TLS1_2"),
+        "tls13": _state("TLS1_3"),
+        "deprecated_protocols_offered": deprecated,
+        "forward_secrecy": forward_secrecy,
+        "hostname_match": hostname_match,
         "protocols": protocols or ["—"],
         "best_cipher": f"{best[1]} ({best[0]} bit)" if best else "—",
         "weakest_cipher": f"{weakest[1]} ({weakest[0]} bit)" if weakest else "—",

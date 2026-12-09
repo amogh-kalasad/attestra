@@ -170,8 +170,18 @@ def capture_finding_screenshot(
             # No capture mechanism configured — leave finding intact; do not fabricate.
             return None
         attempted = True
+        # Sprint 4 (docx 5.1): never navigate a browser outside the engagement's authorized
+        # scope / exclusions / SSRF policy; out-of-scope is recorded honestly, not captured.
+        from attestra.proof.capture_policy import decide_capture
+
+        decision = decide_capture(session, finding, url)
+        if not decision.allowed:
+            return _na(decision.reason) if decision.not_applicable else _fail(decision.reason)
         try:
-            png = fn(url)
+            if getattr(fn, "accepts_scope", False):
+                png = fn(url, scope=decision.crawl_scope)
+            else:
+                png = fn(url)
         except Exception as exc:  # noqa: BLE001 — never fail callers / imports
             log.exception("screenshot capture_fn failed for finding %s", getattr(finding, "id", "?"))
             return _fail(f"capture_fn raised {type(exc).__name__}")

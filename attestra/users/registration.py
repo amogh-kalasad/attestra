@@ -92,8 +92,10 @@ def register_customer(
     username = _norm_username(username)
     email = _norm_email(email)
     org_name = _norm_org(organization_name)
-    display = (display_name or "").strip()[:200] or username
-    contact = (contact_name or "").strip()[:200] or display
+    from attestra.input_validation import NAME_MAX, clean_text  # gap-S2 3.1
+
+    display = clean_text(display_name, field="display name", max_len=NAME_MAX, exc=UserAdminError) or username
+    contact = clean_text(contact_name, field="contact name", max_len=NAME_MAX, exc=UserAdminError) or display
     validate_password(password, username)
 
     from attestra.persistence.mongo.tenant import SYSTEM_SCOPE

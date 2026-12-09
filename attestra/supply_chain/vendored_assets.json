@@ -1,0 +1,41 @@
+{
+  "_comment": "Gap 6.4: pinned inventory of third-party assets vendored under attestra/web/static/vendor. sha256 is over the file with CRLF normalised to LF (binary files as-is). tests/test_gap_s5_perimeter.py fails if a vendored file changes, appears or disappears without this manifest being updated.",
+  "components": [
+    {
+      "package": "swagger-ui-dist",
+      "ecosystem": "npm",
+      "version": "5.36.0",
+      "purl": "pkg:npm/swagger-ui-dist@5.36.0",
+      "license": "Apache-2.0",
+      "source": "https://registry.npmjs.org/swagger-ui-dist/-/swagger-ui-dist-5.36.0.tgz",
+      "used_by": "/docs (attestra/web/api_docs.py)",
+      "files": {
+        "swagger-ui-bundle-5.36.0.js": "b164c5a22535e40dae08c00271674a67e437ec195098c55fcedf8ffac7ac3c88",
+        "swagger-ui-5.36.0.css": "7eb9f5a125e4bc9b3f0b71869b66d1a3d7c501f972f53d44ef91c2ae6c5bda5e",
+        "LICENSE-swagger-ui-dist.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      }
+    },
+    {
+      "package": "attestra-swagger-init",
+      "ecosystem": "first-party",
+      "version": "",
+      "license": "proprietary",
+      "source": "first-party bootstrap for Swagger UI",
+      "used_by": "/docs",
+      "files": {
+        "swagger-init.js": "bcd0717cdc83d970ed8bd2ec249073e6e5025555077c00261a9f0ece49fbc55b"
+      }
+    },
+    {
+      "package": "favicon.png",
+      "ecosystem": "asset",
+      "version": "",
+      "license": "not recorded",
+      "source": "origin not recorded in the repo; confirm before release",
+      "used_by": "/docs",
+      "files": {
+        "favicon.png": "d16f72cf5a2773eba499cc7f3db1923c6f5f73de990f739e3a05806aafec15b7"
+      }
+    }
+  ]
+}
