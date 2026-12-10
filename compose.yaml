@@ -191,7 +191,7 @@ services:
     networks:
       - attestra
 
-  # One-shot: refuse placeholder digests and pull ZAP/Nuclei/testssl/Naabu for the worker.
+  # One-shot: refuse placeholder digests and pull ZAP/Nuclei/testssl/Naabu/Trivy for the worker.
   # Inline script (not a bind-mounted .sh) so Windows CRLF checkouts cannot break `up`.
   scanner-pull:
     image: docker:27.5.1-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c
@@ -200,6 +200,7 @@ services:
       ATTESTRA_IMAGE_NUCLEI: ${ATTESTRA_IMAGE_NUCLEI:-docker.io/projectdiscovery/nuclei@sha256:582d5546902e67052097cb2d07296c642d50a1afc5e44623cb038845df9a32eb}
       ATTESTRA_IMAGE_TESTSSL: ${ATTESTRA_IMAGE_TESTSSL:-docker.io/drwetter/testssl.sh@sha256:4a96111aaacfbc2200f4d12f7c32695c2a70392406c505bcb0cdf2a1f1ae0216}
       ATTESTRA_IMAGE_NAABU: ${ATTESTRA_IMAGE_NAABU:-docker.io/projectdiscovery/naabu@sha256:67c120a669954b768354197fc04328e08027898dc821bc8f276b3e26cd21f6aa}
+      ATTESTRA_IMAGE_TRIVY: ${ATTESTRA_IMAGE_TRIVY:-aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     entrypoint: ["/bin/sh", "-ec"]
@@ -221,6 +222,7 @@ services:
         pull_one NUCLEI "$$ATTESTRA_IMAGE_NUCLEI"
         pull_one TESTSSL "$$ATTESTRA_IMAGE_TESTSSL"
         pull_one NAABU "$$ATTESTRA_IMAGE_NAABU"
+        pull_one TRIVY "$$ATTESTRA_IMAGE_TRIVY"
         echo "All scanner images ready."
     restart: "no"
     networks:
@@ -292,6 +294,7 @@ services:
       ATTESTRA_IMAGE_NUCLEI: ${ATTESTRA_IMAGE_NUCLEI:-docker.io/projectdiscovery/nuclei@sha256:582d5546902e67052097cb2d07296c642d50a1afc5e44623cb038845df9a32eb}
       ATTESTRA_IMAGE_TESTSSL: ${ATTESTRA_IMAGE_TESTSSL:-docker.io/drwetter/testssl.sh@sha256:4a96111aaacfbc2200f4d12f7c32695c2a70392406c505bcb0cdf2a1f1ae0216}
       ATTESTRA_IMAGE_NAABU: ${ATTESTRA_IMAGE_NAABU:-docker.io/projectdiscovery/naabu@sha256:67c120a669954b768354197fc04328e08027898dc821bc8f276b3e26cd21f6aa}
+      ATTESTRA_IMAGE_TRIVY: ${ATTESTRA_IMAGE_TRIVY:-aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36}
       # Nuclei: 2h timeout and WAF-safer rate; override via `.env`.
       ATTESTRA_SCANNER_TIMEOUT_NUCLEI: ${ATTESTRA_SCANNER_TIMEOUT_NUCLEI:-7200}
       ATTESTRA_NUCLEI_RATE_LIMIT: ${ATTESTRA_NUCLEI_RATE_LIMIT:-30}
@@ -425,6 +428,7 @@ services:
       ATTESTRA_IMAGE_NUCLEI: ${ATTESTRA_IMAGE_NUCLEI:-docker.io/projectdiscovery/nuclei@sha256:582d5546902e67052097cb2d07296c642d50a1afc5e44623cb038845df9a32eb}
       ATTESTRA_IMAGE_TESTSSL: ${ATTESTRA_IMAGE_TESTSSL:-docker.io/drwetter/testssl.sh@sha256:4a96111aaacfbc2200f4d12f7c32695c2a70392406c505bcb0cdf2a1f1ae0216}
       ATTESTRA_IMAGE_NAABU: ${ATTESTRA_IMAGE_NAABU:-docker.io/projectdiscovery/naabu@sha256:67c120a669954b768354197fc04328e08027898dc821bc8f276b3e26cd21f6aa}
+      ATTESTRA_IMAGE_TRIVY: ${ATTESTRA_IMAGE_TRIVY:-aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36}
       # Nuclei: 2h timeout and WAF-safer rate; override via `.env`.
       ATTESTRA_SCANNER_TIMEOUT_NUCLEI: ${ATTESTRA_SCANNER_TIMEOUT_NUCLEI:-7200}
       ATTESTRA_NUCLEI_RATE_LIMIT: ${ATTESTRA_NUCLEI_RATE_LIMIT:-30}
