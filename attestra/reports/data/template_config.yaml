@@ -128,6 +128,13 @@ kinds:
       - top10_categories
       - llm_top10
       - disclaimer
+  high_level:
+    label: Findings Summary Report
+    assessment_types: [va, pt, vapt, continuous, retest]
+    sections:
+      - cover
+      - summary
+      - findings_list
 
 methodology_phases:
   - Planning and authorization

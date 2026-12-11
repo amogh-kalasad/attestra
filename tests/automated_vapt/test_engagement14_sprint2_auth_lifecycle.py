@@ -6,8 +6,6 @@ import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import pytest
-
 from attestra.automated_vapt.core import cross_identity_authz as xa
 from attestra.automated_vapt.core import orchestrator as orch
 from attestra.automated_vapt.core.session_auth import (

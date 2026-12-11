@@ -13,7 +13,6 @@ from attestra.automated_vapt.core import waf_status as waf
 from attestra.automated_vapt.core.response_classifier import Classification, ResponseClass
 from attestra.automated_vapt.core.session_auth import SessionAuth
 
-
 BASE = "https://app.example.test/"
 
 

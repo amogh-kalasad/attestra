@@ -79,10 +79,15 @@ def strip_report_branding(html: bytes) -> bytes:
     return out
 
 
-def plain_banner_html(*, sealed_url: str, branded_url: str) -> str:
+def plain_banner_html(*, sealed_url: str, branded_url: str, pdf_url: str = "", docx_url: str = "") -> str:
     """Minimal view banner for plain mode (no Attestra marketing chrome)."""
     from html import escape
 
+    downloads = "".join(
+        f' · <a href="{escape(url)}">{label}</a>'
+        for url, label in ((pdf_url, "Download PDF (no branding)"), (docx_url, "Download Word (no branding)"))
+        if url
+    )
     return (
         '<div id="attestra-plain-view-banner" role="status" '
         'style="font:13px/1.45 -apple-system,\'Segoe UI\',sans-serif;color:#16181d;'
@@ -93,5 +98,6 @@ def plain_banner_html(*, sealed_url: str, branded_url: str) -> str:
         f'<div style="margin-top:8px">'
         f'<a href="{escape(branded_url)}">Open with branding</a>'
         f' · <a href="{escape(sealed_url)}">Download sealed original</a>'
+        f"{downloads}"
         f"</div></div>"
     )

@@ -1505,6 +1505,8 @@ def download_report(
             banner = plain_banner_html(
                 sealed_url=f"/reports/{rid}/sealed",
                 branded_url=f"/reports/{rid}",
+                pdf_url=f"/reports/{rid}/export/pdf?branding=plain",
+                docx_url=f"/reports/{rid}/export/docx?branding=plain",
             )
             audit.record(
                 s,
@@ -1529,13 +1531,25 @@ def download_report(
 
 
 @app.get("/reports/{rid}/export/{fmt}")
-def download_report_export(rid: int, fmt: str, principal: Principal = Depends(require("report.read"))):
-    """Build (or rebuild) the PDF / Word copy of a sealed report and download it."""
+def download_report_export(
+    rid: int,
+    fmt: str,
+    branding: str | None = None,
+    principal: Principal = Depends(require("report.read")),
+):
+    """Build (or rebuild) the PDF / Word copy of a sealed report and download it.
+
+    ``branding=plain`` (or ``off`` / ``none``) returns the unbranded copy built from the
+    plain HTML view (no logos or issuer/platform marks). It is generated on the fly and
+    never replaces the stored branded export or its hash.
+    """
     from attestra.reports.export import export_report_formats
 
     if fmt not in _REPORT_EXPORT_TYPES:
         raise HTTPException(404, "unknown export format")
     media, key = _REPORT_EXPORT_TYPES[fmt]
+    if (branding or "").strip().lower() in ("plain", "off", "none", "unbranded", "0", "false"):
+        return _download_plain_export(rid, fmt, media, principal)
     try:
         with data_access.session() as s:
             r, html_path = _report_file(s, rid, principal)
@@ -1554,6 +1568,44 @@ def download_report_export(rid: int, fmt: str, principal: Principal = Depends(re
             raise _ent_http(e) from e
         raise HTTPException(409, str(e)) from e
     return FileResponse(out[key], media_type=media, filename=name, headers={"Cache-Control": "no-store"})
+
+
+def _download_plain_export(rid: int, fmt: str, media: str, principal: Principal):
+    """Unbranded PDF / DOCX attachment (derivative of the sealed HTML; nothing stored)."""
+    from fastapi.responses import Response
+
+    from attestra.reports import signoff as _signoff
+    from attestra.reports.export import render_plain_export
+    from attestra.storage.report_bytes import resolve_report_bytes
+
+    try:
+        with data_access.session() as s:
+            r, path = _report_file(s, rid, principal)
+            try:
+                sealed = resolve_report_bytes(r, field="path")
+            except FileNotFoundError:
+                sealed = path.read_bytes()
+            if r.status == "signed":  # same as the plain HTML download: no DRAFT mark once signed
+                sealed = _signoff._DRAFT_MARK_RE.sub(b"", sealed)
+            data = render_plain_export(r, sealed, fmt, base_url=str(path.parent))
+            audit.record(s, principal.actor, "report.exported", "report", r.id, format=fmt, branding="plain")
+            name = (
+                f"eng{r.engagement_id}-{r.kind}"
+                f"{'-' + r.framework if r.framework else ''}-v{r.version}-plain.{fmt}"
+            )
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    except services.ServiceError as e:
+        from attestra.subscriptions.entitlements import entitlement_http_exception as _ent_http
+
+        if _ent_http(e) is not None:
+            raise _ent_http(e) from e
+        raise HTTPException(409, str(e)) from e
+    return Response(
+        content=data,
+        media_type=media,
+        headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 @app.get("/reports/{rid}/sealed")
@@ -2260,6 +2312,7 @@ from attestra.web.ui import router as ui_router  # noqa: E402
 
 app.include_router(ui_router)
 from attestra.web.api_docs import router as api_docs_router  # noqa: E402  (VAPT F-3/F-7)
+
 app.include_router(api_docs_router)
 
 from attestra.integrations.routes import router as tickets_router  # noqa: E402

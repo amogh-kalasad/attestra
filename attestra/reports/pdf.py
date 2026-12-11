@@ -143,41 +143,84 @@ def _prewrap_to_br(html: str) -> str:
 
 
 _TAG_OR_TEXT = re.compile(r"(<[^>]*>)|([^<]+)")
-_LONG = re.compile(r"[^\s<>&]{40,}")
+
+
+# Longest unbroken run (characters) allowed per context before _breakable inserts wrap points.
+# xhtml2pdf only wraps at real spaces (U+200B renders as a box), so every inserted break is a
+# visible space: insert them only where the text cannot fit, never in ordinary prose.
+_BREAK_PROSE = 80  # body paragraphs / list items: roughly one A4 line of text
+_BREAK_CELL_BY_COLS = {1: 64, 2: 64, 3: 44}  # wide key/value tables keep URLs whole
+_BREAK_CELL_NARROW = 28  # 4+ column tables (locations, hashes in narrow columns)
+_WORD = re.compile(r"[^\s<>&]+")
+_FIRST_ROW = re.compile(r"(?is)<tr\b.*?</tr>")
+
+
+def _chunk_long_word(w: str, limit: int) -> str:
+    """Split one unbroken string into space-separated pieces of at most ``limit`` characters."""
+    if re.fullmatch(r"[0-9a-fA-F]+", w):  # hashes: groups of 16
+        return " ".join(w[i : i + 16] for i in range(0, len(w), 16))
+    # URLs, paths, CVSS vectors: break after separators.
+    parts = re.findall(r"[^/?&=:,;]*[/?&=:,;]?", w)
+    lines, cur = [], ""
+    for part in filter(None, parts):
+        while len(part) > limit:
+            if cur:
+                lines.append(cur)
+                cur = ""
+            lines.append(part[:limit])
+            part = part[limit:]
+        if len(cur) + len(part) > limit and cur:
+            lines.append(cur)
+            cur = ""
+        cur += part
+    if cur:
+        lines.append(cur)
+    return " ".join(lines)
+
+
+_HEX_DIGEST = re.compile(r"[0-9a-fA-F]{40,}")
+
+
+def _wrap_word(w: str, limit: int) -> str:
+    """Hex digests are always shown in 16-character groups; other words split only past ``limit``."""
+    if _HEX_DIGEST.fullmatch(w) or len(w) > limit:
+        return _chunk_long_word(w, limit)
+    return w
 
 
 def _breakable(html: str) -> str:
-    """Let long unbroken strings (hashes, URLs, vectors) wrap instead of being clipped in table cells."""
+    """Let long unbroken strings (hashes, URLs, vectors) wrap instead of being clipped in table cells.
 
-    def chunk(m: re.Match) -> str:
-        w = m.group(0)
-        if re.fullmatch(r"[0-9a-fA-F]+", w):  # hashes: groups of 16
-            return " ".join(w[i : i + 16] for i in range(0, len(w), 16))
-        # URLs, paths, CVSS vectors: break after separators, keeping lines up to ~28 characters.
-        parts = re.findall(r"[^/?&=:,;]*[/?&=:,;]?", w)
-        lines, cur = [], ""
-        for part in filter(None, parts):
-            while len(part) > 28:
-                if cur:
-                    lines.append(cur)
-                    cur = ""
-                lines.append(part[:28])
-                part = part[28:]
-            if len(cur) + len(part) > 28 and cur:
-                lines.append(cur)
-                cur = ""
-            cur += part
-        if cur:
-            lines.append(cur)
-        return " ".join(lines)
-
-    def fix(m: re.Match) -> str:
-        if m.group(1):
-            return m.group(1)
-        return _LONG.sub(chunk, m.group(2))
-
+    The allowed run length depends on where the text sits (prose, wide or narrow table), so a
+    URL that fits on its line is printed intact instead of with a stray space.
+    """
     head, sep, body = html.partition("<body")
-    return head + sep + _TAG_OR_TEXT.sub(fix, body) if sep else html
+    if not sep:
+        return html
+    out: list[str] = []
+    tables: list[int] = []  # column count of each open table (innermost last)
+    cell_depth = 0
+    for m in _TAG_OR_TEXT.finditer(body):
+        tag, text = m.group(1), m.group(2)
+        if tag:
+            low = tag[:7].lower()
+            if low.startswith("<table"):
+                row = _FIRST_ROW.search(body, m.end())
+                tables.append(len(re.findall(r"(?i)<t[dh]\b", row.group(0))) if row else 1)
+            elif low.startswith("</table") and tables:
+                tables.pop()
+            elif low.startswith(("<td", "<th")) and (len(tag) == 3 or not tag[3].isalnum()):
+                cell_depth += 1
+            elif low.startswith(("</td", "</th")) and not tag[4].isalnum() and cell_depth:
+                cell_depth -= 1
+            out.append(tag)
+            continue
+        if cell_depth and tables:
+            limit = _BREAK_CELL_BY_COLS.get(tables[-1], _BREAK_CELL_NARROW)
+        else:
+            limit = _BREAK_PROSE
+        out.append(_WORD.sub(lambda w: _wrap_word(w.group(0), limit), text))
+    return head + sep + "".join(out)
 
 
 _KPIS = re.compile(r'(?is)<div class="kpis">\s*((?:<div class="kpi">.*?</div>\s*)+)</div>')
@@ -201,7 +244,7 @@ def _kpis_to_table(html: str) -> str:
 
 
 _TABLE = re.compile(
-    r'(?is)<table(?![^>]*(?:class="(?:kpis|cover-band|cover-meta|cover-foot|cover-spacer|pdf-footer-table|finding-meta|'
+    r'(?is)<table(?![^>]*(?:class="(?:kpis|chart-keep|cover-band|cover-meta|cover-foot|cover-spacer|pdf-footer-table|finding-meta|'
     r'finding-facts|finding-refs|overview-sev-summary)"))([^>]*)>(.*?)</table>'
 )
 _ROW = re.compile(r"(?is)<tr[^>]*>(.*?)</tr>")
@@ -222,6 +265,46 @@ def _hashish_cell(cell: str, text: str) -> bool:
     return False
 
 
+# Table geometry from presentation_tokens.pdf_css: A4 width minus 1.4cm margins, 8.5pt cell
+# text, 6pt padding each side. Used to give every column room for its longest single word,
+# because xhtml2pdf never breaks inside a word and an overlong word overprints the next cell.
+_TABLE_WIDTH_PT = 515.0
+_CELL_PAD_PT = 14.0
+_CHAR_PT, _MONO_CHAR_PT = 5.0, 5.4
+_MAX_WORD_FLOOR_PCT = 34.0
+
+
+def _fit_longest_words(pct: list[float], longest: list[int], mono: list[bool], hashes: list[bool]) -> list[float]:
+    """Raise columns below their longest-word width; take the room from the other columns."""
+    n = len(pct)
+    need = [0.0] * n
+    for i in range(n):
+        if hashes[i] or not longest[i]:
+            continue  # hash digests are already split into 16-character groups
+        width = longest[i] * (_MONO_CHAR_PT if mono[i] else _CHAR_PT) + _CELL_PAD_PT
+        need[i] = min(_MAX_WORD_FLOOR_PCT, 100.0 * width / _TABLE_WIDTH_PT)
+    if sum(need) >= 100.0:  # cannot satisfy every floor: share the page by need
+        total = sum(need)
+        return [100.0 * x / total for x in need]
+    fixed: dict[int, float] = {}
+    out = list(pct)
+    for _ in range(n):
+        free = [i for i in range(n) if i not in fixed]
+        room = 100.0 - sum(fixed.values())
+        base = sum(pct[i] for i in free) or 1.0
+        scaled = {i: pct[i] * room / base for i in free}
+        short = [i for i in free if scaled[i] < need[i]]
+        if not short:
+            for i, v in scaled.items():
+                out[i] = v
+            for i, v in fixed.items():
+                out[i] = v
+            return out
+        for i in short:
+            fixed[i] = need[i]
+    return out
+
+
 def _size_columns(html: str) -> str:
     """xhtml2pdf splits columns evenly; size them by content so long text gets room and hashes don't dominate."""
 
@@ -236,6 +319,8 @@ def _size_columns(html: str) -> str:
         weight = [0.0] * n
         hash_col = [False] * n
         titleish = [False] * n
+        col_longest = [0] * n  # longest unbreakable word per column (characters)
+        col_mono = [False] * n
         # Header labels such as SHA-256 mark hash columns even when truncated in body cells.
         for i, (_, _, cell) in enumerate(rows[0]):
             hdr = re.sub(r"<[^>]+>|&[#\w]+;", " ", cell).strip()
@@ -248,6 +333,9 @@ def _size_columns(html: str) -> str:
                 text = re.sub(r"<[^>]+>|&[#\w]+;", " ", cell)
                 stripped = text.strip()
                 longest = max((len(w) for w in text.split()), default=0)
+                col_longest[i] = max(col_longest[i], longest)
+                if re.search(r'(?i)class="[^"]*\bmono\b|<code\b', cell):
+                    col_mono[i] = True
                 img_w = sum(int(x) for x in re.findall(r'<img[^>]*width="(\d+)"', cell))
                 if hash_col[i] or _hashish_cell(cell, text):
                     hash_col[i] = True
@@ -280,6 +368,7 @@ def _size_columns(html: str) -> str:
         elif excess:
             s = sum(pct) or 1.0
             pct = [100.0 * p / s for p in pct]
+        pct = _fit_longest_words(pct, col_longest, col_mono, hash_col)
         pct = [round(p, 1) for p in pct]
         drift = round(100.0 - sum(pct), 1)
         if drift and prefer:
@@ -330,7 +419,9 @@ def _badges(html: str) -> str:
             f'text-anchor="middle">{escape(label)}</text></svg>'
         )
         uri = "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
-        return f'<img class="badge" src="{uri}" width="{width}" height="14" alt="{escape(label)}"/>'
+        # xhtml2pdf drops the collapsible space after an inline image ("Critical· Status");
+        # a trailing no-break space keeps the gap before following text.
+        return f'<img class="badge" src="{uri}" width="{width}" height="14" alt="{escape(label)}"/>&#160;'
 
     return _BADGE.sub(badge, html)
 
@@ -641,11 +732,12 @@ def _chart_block_html(counts: dict[str, int]) -> str:
     if not svg:
         return ""
     uri = "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+    # One-cell table: xhtml2pdf never splits a table row, so caption and chart share a page.
     return (
-        f'<div class="chart-block">'
+        f'<div class="chart-block"><table class="chart-keep" cellpadding="0" cellspacing="0"><tr><td>'
         f'<p class="fig-caption chart-caption">Open findings by severity</p>'
         f'<img src="{uri}" width="392" height="{6 + 16 * len(counts) + 6}" '
-        f'alt="Open findings by severity"/></div>'
+        f'alt="Open findings by severity"/></td></tr></table></div>'
     )
 
 
@@ -728,7 +820,7 @@ def _inject_severity_bars(html: str) -> str:
 
 
 _DATA_TABLE = re.compile(
-    r'(?is)<table(?![^>]*(?:class="(?:kpis|finding-meta|finding-facts|finding-refs|cover-band|cover-meta|cover-foot|cover-spacer|pdf-footer-table|overview-sev-summary)"))([^>]*)>(.*?)</table>'
+    r'(?is)<table(?![^>]*(?:class="(?:kpis|chart-keep|finding-meta|finding-facts|finding-refs|cover-band|cover-meta|cover-foot|cover-spacer|pdf-footer-table|overview-sev-summary)"))([^>]*)>(.*?)</table>'
 )
 
 
@@ -770,6 +862,11 @@ def _zebra_tables(html: str) -> str:
                 data_i += 1
             cursor = row.end()
         parts.append(body[cursor:])
+        has_header = "<th" in rows[0].group(1).lower()
+        if has_header and "repeat=" not in attrs.lower():
+            # Repeat the header row on continuation pages; reportlab will not split a table
+            # with only its header left on a page, so the header is never orphaned.
+            attrs = f'{attrs} repeat="1"'
         return f"<table{attrs}>{''.join(parts)}</table>"
 
     return _DATA_TABLE.sub(zebra, html)

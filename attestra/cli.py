@@ -716,8 +716,7 @@ def serve_proxy_options() -> dict:
 
 def cmd_worker(args) -> None:
     """Claim and run scan jobs until interrupted (or run a Temporal worker, Phase 6.2)."""
-    from attestra import config
-    from attestra import observability
+    from attestra import config, observability
     from attestra.orchestration import orchestrator
 
     # Scanner stdout/stderr tees (zap-output style) use attestra.scanner INFO; without
@@ -1040,6 +1039,7 @@ def main(argv: list[str] | None = None) -> None:
             "closure_letter",
             "attestation_letter",
             "owasp_top10",
+            "high_level",
         ],
     )
     sp.add_argument("--framework")

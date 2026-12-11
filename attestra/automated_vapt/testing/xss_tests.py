@@ -248,9 +248,9 @@ def run_stored(client, base_url: str, **kwargs) -> dict[str, Any]:
 
     from attestra.automated_vapt.core import intrusive_policy
     from attestra.automated_vapt.core.response_classifier import is_blocking, skip_reason_for
+    from attestra.automated_vapt.testing import sink_discovery as sinks
     from attestra.automated_vapt.testing._http import clear_cookies, login
     from attestra.automated_vapt.testing._session import is_lab_client
-    from attestra.automated_vapt.testing import sink_discovery as sinks
 
     decision = intrusive_policy.decision_from_ctx(kwargs.get("ctx"), "XSSSTORE")
     if not decision.allow and not (kwargs.get("force") and is_lab_client(client)):

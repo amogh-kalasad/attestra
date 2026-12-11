@@ -286,6 +286,7 @@ KINDS = (
     "attestation_letter",
     "retest",
     "owasp_top10",
+    "high_level",
 )
 _env = Environment(
     loader=FileSystemLoader(Path(__file__).parent / "templates"),
@@ -1614,6 +1615,57 @@ def generate_report(
     return report
 
 
+_HIGH_LEVEL_SEVERITIES = ("critical", "high", "medium", "low")
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+")
+# Scanner boilerplate before the advice, e.g. ZAP's "Phase: Architecture and Design."
+_FIX_LEAD_LABEL_RE = re.compile(r"^(?:phase|strategy)\s*:\s*[^.:]{0,60}(?:[.:]\s*|$)", re.I)
+
+
+def _short_fix(text: str | None, limit: int = 160) -> str:
+    """First real sentence of a recommendation, capped for a one-line table cell."""
+    raw = " ".join((text or "").split())
+    while True:
+        stripped = _FIX_LEAD_LABEL_RE.sub("", raw, count=1)
+        if stripped == raw:
+            break
+        raw = stripped
+    if not raw:
+        return ""
+    first = _SENTENCE_END_RE.split(raw, maxsplit=1)[0]
+    if len(first) > limit:
+        first = first[: limit - 1].rstrip(" ,;:") + "…"
+    return first
+
+
+def _is_high_level_vuln(f) -> bool:
+    """A real finding for the high-level list: not informational by severity or validation class."""
+    return (getattr(f, "severity", "") or "").lower() in _HIGH_LEVEL_SEVERITIES and _counts_as_open_vuln(f)
+
+
+def _high_level_context(reportable: list) -> dict:
+    """Summary counts and the short findings list for the ``high_level`` report.
+
+    Uses the same consolidated findings as the technical report, so F-numbers match and a
+    reader can look up full detail and evidence there. Informational items are only counted.
+    """
+    # @lat: [[reports#Kinds#High-level report]]
+    order = {sev: i for i, sev in enumerate(_HIGH_LEVEL_SEVERITIES)}
+    position = {id(f): i for i, f in enumerate(reportable)}
+    vulns = [f for f in reportable if _is_high_level_vuln(f)]
+    vulns.sort(key=lambda f: (order[f.severity.lower()], position[id(f)]))
+    open_vulns = [f for f in vulns if f.status in OPEN_STATUSES]
+    return {
+        "hl_findings": vulns,
+        "hl_total": len(vulns),
+        "hl_open": len(open_vulns),
+        "hl_by_sev": Counter(f.severity.lower() for f in vulns),
+        "hl_open_by_sev": Counter(f.severity.lower() for f in open_vulns),
+        "hl_severities": _HIGH_LEVEL_SEVERITIES,
+        "hl_informational": len(reportable) - len(vulns),
+        "hl_short_fix": lambda f: _short_fix(getattr(f, "recommendation", "")),
+    }
+
+
 def _next_version(s: Session, engagement_id: int, kind: str, framework: str) -> int:
     """Next report version for (engagement, kind, framework)."""
     from attestra.persistence.mongo import report_reads
@@ -1670,6 +1722,8 @@ def render_html(
         ctx["llm_top10_groups"] = (
             group_findings_by_llm_top10(ctx["findings"]) if ctx["show_llm_top10"] else []
         )
+    if kind == "high_level":
+        ctx.update(_high_level_context(ctx["findings"]))
     # Generated files are always draft until the separate sign-off workflow completes.
     ctx.update(kind=kind, version=version, generated_by=actor,
                generated_at=generated_at if generated_at is not None else utcnow(), is_draft=True)

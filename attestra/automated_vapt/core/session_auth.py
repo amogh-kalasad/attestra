@@ -285,8 +285,8 @@ def build_lifecycle_disposable(
     if not profile_id:
         return None, "no lifecycle auth profile"
     try:
-        from attestra.auth_web import scan_auth as sa
         from attestra import credentials
+        from attestra.auth_web import scan_auth as sa
 
         profile = sa.load_profile_for_run(
             s, SimpleNamespace(auth_profile_id=int(profile_id), engagement_id=engagement_id)

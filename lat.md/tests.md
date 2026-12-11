@@ -763,6 +763,38 @@ Reject loop; same user cannot QA their own draft; three distinct actors for subm
 
 Closure/attestation letters (no finding IDs), DOCX/PDF sha storage, SARIF structure, OSCAL min schema, framework pack zip (including sealed-path rebuild), executive trend SVG, signature verify.
 
+### High-level report
+
+`tests/test_high_level_report.py` checks the `high_level` kind from [[reports#Kinds#High-level report]] and its effects.
+
+- The kind is registered and has a template label.
+- Informational findings are counted but never listed.
+- Rows sort by severity, then report order.
+- The report has no evidence, methodology, compliance or chart markup.
+- Each `F-n` ID and title matches the technical report.
+- The plain (unbranded) view drops the logo and the Attestra footer but keeps the list.
+
+### PDF layout rules
+
+`tests/test_pdf_layout.py` guards the xhtml2pdf layout fixes in [[reports#Exports#PDF presentation]].
+
+- URLs stay whole in prose and wide tables, and wrap only in narrow multi-column tables. `</thead>` is not mistaken for a closing cell.
+- Each column is at least as wide as its longest word.
+- Data tables repeat their header row.
+- Severity badges keep a space before the following text.
+- The OWASP PDF has exactly one Disclaimer.
+- Letters show their display name in the header line.
+
+### Plain PDF and Word downloads
+
+`tests/test_report_plain_exports.py` checks [[reports#Exports#Plain PDF and DOCX]] for the technical and high-level kinds.
+
+- The plain view banner links the unbranded PDF and Word files.
+- Both formats download as `-plain` attachments with no wordmark, powered-by line or Word author.
+- The high-level report has no product mention at all.
+- Plain downloads never change the stored branded export hashes.
+- Unknown formats return 404.
+
 ### Report HTML PDF Docs downloads
 
 Report HTML view shows Download PDF and Download Docs in the sign-off banner only; engagement page has neither.

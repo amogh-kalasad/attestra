@@ -240,6 +240,39 @@ def _export_tenant_id(report) -> int | None:
     return None
 
 
+PLAIN_EXPORT_FORMATS = ("pdf", "docx")
+
+
+def render_plain_export(report: Report, sealed_html: bytes, fmt: str, *, base_url: str = "") -> bytes:
+    """PDF / DOCX bytes of the unbranded (plain) view of a sealed report.
+
+    Built from [[attestra/reports/plain.py#strip_report_branding]], the same derivative the
+    plain HTML download uses: no logos, issuer or platform marks. Nothing is written to disk
+    and the stored branded exports and their hashes are left alone; verify still uses the
+    sealed original.
+    """
+    # @lat: [[reports#Exports#Plain PDF and DOCX]]
+    if fmt not in PLAIN_EXPORT_FORMATS:
+        raise ServiceError(f"plain export format must be one of {PLAIN_EXPORT_FORMATS}")
+    from attestra.reports.plain import strip_report_branding
+
+    html = strip_report_branding(sealed_html).decode("utf-8", errors="replace")
+    kind, draft = report.kind or "", (report.status or "draft") != "signed"
+    if fmt == "pdf":
+        from attestra.reports.pdf import prepare_html, render_pdf
+
+        data, _engine = render_pdf(html, kind=kind, draft=draft, base_url=base_url)
+        if not data:
+            data = _minimal_pdf(_html_to_text(prepare_html(html, kind=kind, draft=draft, for_engine="minimal")))
+        return data
+    try:  # styled export without the ATTESTRA wordmark / product name
+        from attestra.reports.docx_export import render_docx as render_styled
+
+        return render_styled(html, kind=kind, draft=draft, base_url=base_url or None, branded=False)
+    except Exception:  # the OOXML fallback writer prints platform text; use the plain-text document
+        return _minimal_docx(_html_to_text(html))
+
+
 def export_report_formats(report: Report, html_path: Path | None = None) -> dict:
     """Produce DOCX + PDF and return paths/hashes.
 

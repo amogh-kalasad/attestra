@@ -22,8 +22,8 @@ from attestra.automated_vapt.testing.tenant_isolation_tests import (
     expected_tenant_markers,
 )
 from attestra.reports.qa.checks import (
-    QaContext,
     _AUTHZ_PROBE_TEST_IDS,
+    QaContext,
     check_authz_manual_testing_gap,
 )
 from tests.automated_vapt.fixtures import create_secure_app, create_vulnerable_app

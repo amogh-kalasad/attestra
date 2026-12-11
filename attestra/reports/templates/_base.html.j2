@@ -164,7 +164,7 @@
   </table>
 </section>
 {% else %}
-<div class="meta"><span class="brand">{{ ca.legal_name if ca and ca.legal_name else "ATTESTRA" }}</span> · {{ tenant }} · Engagement #{{ eng.id }} · {{ kind|capitalize }} report v{{ version }}</div>
+<div class="meta"><span class="brand">{{ ca.legal_name if ca and ca.legal_name else "ATTESTRA" }}</span> · {{ tenant }} · Engagement #{{ eng.id }} · {{ kind_meta.label if kind_meta and kind_meta.label else (kind|replace("_", " ")|capitalize ~ " report") }} v{{ version }}</div>
 {% endif %}
 {% block body %}{% endblock %}
 <footer>

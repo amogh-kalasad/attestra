@@ -6,7 +6,13 @@ Produces versioned HTML reports (plus letters), freezes them by SHA-256, runs a 
 
 Supported report kinds for [[attestra/reports/render.py#generate_report]].
 
-[[attestra/reports/render.py#KINDS]]: `technical`, `executive`, `compliance`, `iso_soa`, `ageing`, `closure_letter`, `attestation_letter`, `retest`, `owasp_top10`. Framework required for compliance; defaulted for iso_soa. The `retest` kind renders remediation verification from [[attestra/models.py#Retest]] rows without overwriting historical evidence. The `owasp_top10` kind groups findings by OWASP Top 10 2021 (optional LLM Top 10 2025 block).
+[[attestra/reports/render.py#KINDS]]: `technical`, `executive`, `compliance`, `iso_soa`, `ageing`, `closure_letter`, `attestation_letter`, `retest`, `owasp_top10`, `high_level`. Framework required for compliance; defaulted for iso_soa. The `retest` kind renders remediation verification from [[attestra/models.py#Retest]] rows without overwriting historical evidence. The `owasp_top10` kind groups findings by OWASP Top 10 2021 (optional LLM Top 10 2025 block).
+
+### High-level report
+
+The `high_level` kind, shown as **Findings Summary** (cover: "Findings Summary Report"), is a short summary for management: severity counts on top, then one row per finding. It carries no evidence, PoC, methodology or compliance tables.
+
+[[attestra/reports/render.py#_high_level_context]] reads the same consolidated findings as the technical report, so the `F-n` IDs match and readers look up full detail and evidence there. Rows are the findings that [[attestra/reports/render.py#_is_high_level_vuln]] accepts: Critical to Low severity and not informational by validation class. They are sorted by severity, then report order, and show ID, title, severity, location, status and a one-line fix from [[attestra/reports/render.py#_short_fix]]. Informational findings appear only as a count. Branded and plain copies use the existing per-report branding switch (`/reports/{id}?branding=plain`), so there is no separate unbranded kind.
 
 ## Template configuration
 
@@ -150,6 +156,18 @@ DOCX/PDF, framework packs, SARIF, OSCAL, and full-engagement JSON.
 - PDF Contents / legend / chrome: see [[reports#Exports#PDF presentation]].
 - Word TOC note tells readers to right-click / References › Update Table (or Update Field); [[attestra/reports/docx_export.py#_ensure_risk_legend]] injects a CVSS risk legend when the HTML lacks one (executive path), matching PDF behaviour. DOCX severity fills use [[attestra/reports/presentation_tokens.py#SEV_HEX_DOCX]] imported as `SEV_COLOURS`.
 
+### Plain PDF and DOCX
+
+Unbranded PDF and Word downloads for every report kind, matching the plain HTML view.
+
+`GET /reports/{rid}/export/pdf|docx?branding=plain` in [[attestra/api.py#download_report_export]] calls [[attestra/reports/export.py#render_plain_export]], which renders from [[attestra/reports/plain.py#strip_report_branding]] output.
+
+- **Removed:** logos, the wordmark and the powered-by footer.
+- **Word export:** [[attestra/reports/docx_export.py#render_docx]] with `branded=False` also omits the `ATTESTRA` cover wordmark, the "in Attestra" draft band text and the document author.
+- **Not stored:** the copy is built on the fly. It never replaces the stored branded export or its `pdf_sha256` / `docx_sha256`, and verification still uses the sealed original.
+- **Where users find it:** following the "downloads live on the report view" rule, the links are in the plain view banner ([[attestra/reports/plain.py#plain_banner_html]]), not on the engagement page.
+- **Body text unchanged:** report text that names the tool (for example "Passed by Attestra" in technical checklists) stays, the same as in the plain HTML.
+
 ### PDF presentation
 
 Finalized one-standard reusable VAPT PDF template for all engagements; shared enterprise palette and print chrome on sealed-HTML copies; assessment content unchanged.
@@ -161,6 +179,16 @@ Cover chrome (standard for all non-letter reports): Confidential-only navy `.cov
 Body chrome: ~9.25pt body / cells ~8.5pt / headers 8pt with navy-on-surface headers and ~5–6pt cell padding; technical `#findings-overview` uses compact `.overview-sev-summary` and denser `.overview-table`; status checks use `.status-checks-table` and site grades use a short `.site-grades-intro` (100 − penalties → letter, e.g. 50 → C) plus a row-splittable `.site-grades` table (`page-break-inside: auto`, thead repeat); finding cards use a left accent only (no full box border — full borders become xhtml2pdf KeepInFrame and LayoutError when taller than ~740pt), keep only `.finding-head` together, and show severity once via the chip/badge; `.summary-posture` and large tables allow page splits; [[attestra/reports/pdf.py#_relax_pdf_keep_together]] / [[attestra/reports/pdf.py#_xhtml2pdf]] retries without keep-with-next / page-break avoid / bordered finding or http-pair boxes and returns None on a second LayoutError so export can use the minimal PDF; PDF zebra via [[attestra/reports/pdf.py#_zebra_tables]] (`row-alt` / bgcolor [[attestra/reports/presentation_tokens.py#SURFACE]]); [[attestra/reports/pdf.py#_size_columns]] skips finding key-value / overview-sev tables, uses ~8–8.5% floors, boosts title/file/check columns, and soft-caps SHA/hash columns to ~16%. DRAFT mark remains under-content via [[attestra/reports/pdf.py#_watermark]] when draft=True; no running navy header strip; footer stays `Confidential · Page X of Y`. Technical reports add one closing line `#platform-attestation` ("This report was generated by the Attestra VAPT testing platform.") after Sign-off.
 
 [[attestra/reports/pdf.py#prepare_html]] returns a **copy** of the sealed HTML (never mutates the frozen file): after stripping the screen DRAFT mark it runs [[attestra/reports/pdf.py#_upgrade_cover]] so legacy covers without `.cover-band` are rewritten to the standard band / meta / spacer / foot chrome (engagement plain `<p>` preserved for [[attestra/reports/pdf.py#_running_header_label]]; already-new covers and parse failures leave the copy unchanged); non-xhtml2pdf engines then run [[attestra/reports/pdf.py#_ensure_cover_spacer]] before `.cover-foot`; for xhtml2pdf it strips body `.cover-spacer` / `.cover-foot` ([[attestra/reports/pdf.py#_strip_cover_body_footer]]), injects PDF_CSS (footer `@frame` only — no `#pdf-header`), puts Confidential page numbers in `#pdf-footer`, annotates .finding-{severity} via [[attestra/reports/pdf.py#_annotate_finding_severity]] for left-border accents, replaces the screen TOC with Contents / <pdf:toc /> after a single cover `<pdf:nextpage />` (no trailing forced break after the TOC, which left an orphan nearly-blank page when only the last TOC lines spilled), injects Severity Legend / Disclaimer when missing, runs KPI→table / optional severity bars / badges / zebra / column sizing, and applies the DRAFT watermark ([[attestra/reports/pdf.py#_watermark]] under page text for xhtml2pdf; weasyprint .pdf-draft / minimal body text when unsigned).
+
+xhtml2pdf layout guards. They exist because xhtml2pdf only wraps at real spaces, and U+200B renders as a box.
+
+- **Context-dependent wrapping.** [[attestra/reports/pdf.py#_breakable]] inserts wrap spaces only where a string cannot fit: ~80 characters in prose, ~64 in one- or two-column tables, ~44 in three-column tables, 28 in wider tables. URLs on normal lines stay copyable.
+- **Longest-word column floors.** [[attestra/reports/pdf.py#_size_columns]] applies [[attestra/reports/pdf.py#_fit_longest_words]], so each column is at least as wide as its longest word (capped at 34%). An overlong word would otherwise overprint the next cell, which is why compliance tables no longer set fixed pixel widths.
+- **Repeated header rows.** [[attestra/reports/pdf.py#_zebra_tables]] marks header-row tables `repeat="1"`, so headers repeat and are never orphaned at a page foot.
+- **Badge spacing.** [[attestra/reports/pdf.py#_badges]] appends a no-break space after each image badge.
+- **Charts stay with their caption.** Injected severity charts sit in a one-cell `.chart-keep` table.
+- **Single disclaimer.** The OWASP template's Disclaimer heading carries `id="disclaimer"`, so the PDF does not add a second one.
+- **Letter header.** The letter header line shows the kind's display label.
 
 `_base.html.j2` and technical finding cards use `.finding-head` / `.finding-header`, `.finding-meta`, `.finding-refs-label` / `.finding-refs`, `.finding-section`, `.finding-evidence`, `.evidence-figure`, `.chip-internet`, and `.status-passed` / `.status-failed` (legacy `.finding-facts` CSS kept for sealed HTML). Technical #summary and executive KPI strips keep the div.kpi / <b> shape expected by [[attestra/reports/pdf.py#_kpis_to_table]] inside `.summary-posture` with the caption + `.chart-block` (when present, [[attestra/history.py#trend_svg]] is preferred over injected bars). DOCX SEV_COLOURS align to the same tokens; [[attestra/reports/docx_export.py]] maps `.finding-head` / `.finding-header` chips via badge lines; table zebra remains where implemented. Presentation layer only — sealed HTML content and assessment data are unchanged.
 

@@ -32,8 +32,8 @@ def verify_writable() -> dict[str, Any]:
     Used by ``attestra init`` so the one-shot migrate service fails (non-zero) when the Atlas user
     is read-only or the cluster has no writable primary, even when no migration is pending.
     """
-    from datetime import UTC, datetime
     import socket
+    from datetime import UTC, datetime
 
     db = get_db()
     res = db[WRITE_PROBE_COLLECTION].update_one(

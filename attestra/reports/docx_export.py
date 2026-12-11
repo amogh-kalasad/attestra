@@ -362,13 +362,15 @@ WATERMARK_XML = (
 # --------------------------------------------------------------------------- builder
 
 class Builder:
-    def __init__(self, *, kind: str, draft: bool, base_url: str | None):
+    def __init__(self, *, kind: str, draft: bool, base_url: str | None, branded: bool = True):
         from docx import Document
         from docx.enum.style import WD_STYLE_TYPE
         from docx.shared import Cm, Pt, RGBColor
 
         self.Pt, self.Cm, self.RGB = Pt, Cm, RGBColor
         self.kind, self.draft = kind, draft
+        # branded=False: plain export, no ATTESTRA wordmark / product name in page furniture.
+        self.branded = branded
         self.base = Path(base_url) if base_url else None
         self.doc = Document()
         self.headings: list[tuple[int, str]] = []
@@ -1002,10 +1004,13 @@ class Builder:
             elif c.tag == "p" and not subtitle:
                 subtitle = t
         p = self.para()
-        self._run(p, "ATTESTRA", {"bold": True, "colour": NAVY, "size": 12})
         rest = brand_line.replace("ATTESTRA", "").strip(" ·")
-        if rest:
-            self._run(p, f"   \u00b7   {rest}", {"muted": True, "size": 11})
+        if self.branded:
+            self._run(p, "ATTESTRA", {"bold": True, "colour": NAVY, "size": 12})
+            if rest:
+                self._run(p, f"   \u00b7   {rest}", {"muted": True, "size": 11})
+        elif rest:
+            self._run(p, rest, {"muted": True, "size": 11})
         para_border_bottom(p, NAVY, 12)
         p.paragraph_format.space_after = self.Pt(24)
         t = self.doc.add_paragraph(title_case(title), style="Title")
@@ -1099,8 +1104,9 @@ class Builder:
             band.alignment = 1
             para_shade(band, "FDECEC")
             band.paragraph_format.space_before = self.Pt(3)
-            self._run(band, "DRAFT \u2014 not signed. Not for distribution until signed in Attestra.",
-                      {"bold": True, "colour": "A1161B", "size": 8})
+            band_text = "DRAFT \u2014 not signed. Not for distribution until signed"
+            band_text += " in Attestra." if self.branded else "."
+            self._run(band, band_text, {"bold": True, "colour": "A1161B", "size": 8})
             for hp in ([p] + ([sec.first_page_header.paragraphs[0]] if not letter else [])):
                 hp._p.append(etree.fromstring(WATERMARK_XML))
         ftr = sec.footer.paragraphs[0]
@@ -1166,7 +1172,9 @@ def _ensure_risk_legend(html: str, *, kind: str) -> str:
     return re.sub(r"(?is)(<body[^>]*>)", r"\1" + block.replace("\\", r"\\"), html, count=1)
 
 
-def render_docx(html: str, *, kind: str = "", draft: bool = True, base_url: str | None = None) -> bytes:
+def render_docx(
+    html: str, *, kind: str = "", draft: bool = True, base_url: str | None = None, branded: bool = True
+) -> bytes:
     """Rebuild the frozen HTML report as a styled Word document and return its bytes."""
     try:  # same display rules as the PDF: framework names, IST times (display only)
         from attestra.reports.pdf import _framework_names, _human_times
@@ -1187,7 +1195,7 @@ def render_docx(html: str, *, kind: str = "", draft: bool = True, base_url: str 
         parts = [x.strip() for x in norm(text_of(brand)).split("\u00b7")]
         tenant = parts[1] if len(parts) > 1 else ""
 
-    b = Builder(kind=kind, draft=draft, base_url=base_url)
+    b = Builder(kind=kind, draft=draft, base_url=base_url, branded=branded)
     body_h1 = [h for h in body.find_all("h1") if not (cover is not None and h in list(cover.find_all("h1")))]
     b.h_offset = 0 if body_h1 else 1
 
@@ -1207,7 +1215,8 @@ def render_docx(html: str, *, kind: str = "", draft: bool = True, base_url: str 
         b.toc(entries, depth)
     b.blocks(body)
     core = b.doc.core_properties
-    core.title, core.subject, core.author = title_case(title), kind or "report", "Attestra"
+    core.title, core.subject = title_case(title), kind or "report"
+    core.author = "Attestra" if branded else ""
     core.keywords = "DRAFT" if draft else "SIGNED"
     out = BytesIO()
     b.doc.save(out)

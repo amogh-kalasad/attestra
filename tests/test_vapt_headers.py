@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 from starlette.applications import Starlette
@@ -120,7 +120,7 @@ def test_sealed_report_view_has_script_free_policy():
 def test_scan_dict_returns_iso8601_not_epoch():
     from attestra.api import _scan_dict
 
-    t = datetime(2026, 12, 8, 9, 30, tzinfo=timezone.utc)
+    t = datetime(2026, 12, 8, 9, 30, tzinfo=UTC)
     r = SimpleNamespace(id=1, engagement_id=3, asset_id=2, tool="zap", profile="baseline", status="done", requested_by="a",
                         tool_version="x", image_digest="d", raw_sha256="h", refuse_reason=None, authenticated=False,
                         auth_note="", started_at=t, ended_at=t)

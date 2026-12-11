@@ -104,6 +104,7 @@ TEST_TYPES = {
 
 # Short display names for common snake_case keys in UI chips and reports.
 DISPLAY_LABELS = {
+    "high_level": "Findings Summary",
     "web_dast": "Web application scan",
     "api_dast": "API security scan",
     "manual_pt": "Manual penetration test",

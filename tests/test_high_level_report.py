@@ -1,0 +1,130 @@
+"""High-level report: summary + short findings list, no evidence, informational counted only."""
+
+from __future__ import annotations
+
+import re
+from html import unescape
+from pathlib import Path
+from types import SimpleNamespace
+
+ROW_RE = re.compile(r'<td class="mono">(F-\d+)</td>\s*<td>(.*?)</td>', re.S)
+
+
+def _body(html: str) -> str:
+    """Report markup after the inline stylesheet (CSS names evidence classes too)."""
+    return html.split("</style>", 1)[-1]
+
+
+def _finding(fid, severity, *, status="new", validation="", recommendation=""):
+    return SimpleNamespace(
+        id=fid, severity=severity, status=status, validation_status=validation,
+        recommendation=recommendation,
+    )
+
+
+# @lat: [[tests#Phase 4 report tests#High-level report]]
+def test_high_level_kind_registered():
+    from attestra.reports.render import KINDS
+    from attestra.reports.template_config import kind_config
+
+    assert "high_level" in KINDS
+    assert kind_config("high_level")["label"] == "Findings Summary Report"
+
+
+def test_high_level_context_counts_informational_only():
+    from attestra.finding_validation.statuses import INFORMATIONAL
+    from attestra.reports.render import _high_level_context
+
+    reportable = [
+        _finding(1, "low"),
+        _finding(2, "info"),
+        _finding(3, "critical", status="fixed"),
+        _finding(4, "high", validation=INFORMATIONAL),  # informational validation class
+        _finding(5, "high"),
+    ]
+    ctx = _high_level_context(reportable)
+
+    assert [f.id for f in ctx["hl_findings"]] == [3, 5, 1]  # severity order, then report order
+    assert ctx["hl_total"] == 3
+    assert ctx["hl_open"] == 2  # the critical one is fixed
+    assert ctx["hl_informational"] == 2
+    assert ctx["hl_by_sev"]["critical"] == 1 and ctx["hl_open_by_sev"]["critical"] == 0
+    assert ctx["hl_total"] + ctx["hl_informational"] == len(reportable)
+
+
+def test_short_fix_first_sentence_capped():
+    from attestra.reports.render import _short_fix
+
+    assert _short_fix("Upgrade the library. Then restart the service.") == "Upgrade the library."
+    assert _short_fix("") == ""
+    # Scanner phase/strategy labels are skipped so the cell shows the actual advice.
+    assert _short_fix(
+        "Phase: Architecture and Design. Use a vetted library or framework. More text."
+    ) == "Use a vetted library or framework."
+    assert _short_fix("Phase: Implementation") == ""
+    long = _short_fix("x" * 400)
+    assert len(long) <= 160 and long.endswith("…")
+
+
+def test_high_level_report_has_summary_and_no_evidence(loaded):
+    from attestra import db
+    from attestra.reports import generate_report
+
+    with db.session() as s:
+        r = generate_report(s, loaded, kind="high_level", actor="tester")
+        html = Path(r.path).read_text(encoding="utf-8")
+    body = _body(html)
+
+    assert "findings summary report" in body.lower()  # cover title
+    assert 'id="summary"' in body and 'id="findings"' in body
+    assert "count only" in body  # informational shown as a count
+    assert ROW_RE.search(body), "expected at least one finding row"
+    # Nothing from the evidence / methodology / compliance parts of the technical report.
+    for marker in ('class="http-pair"', "<figure", 'class="fig-caption"', "Compliance readiness",
+                   'id="methodology"', "<svg"):
+        assert marker not in body, marker
+
+
+def test_high_level_ids_match_technical_report(loaded):
+    from attestra import db
+    from attestra.reports import generate_report
+
+    with db.session() as s:
+        hl = generate_report(s, loaded, kind="high_level", actor="tester")
+        tech = generate_report(s, loaded, kind="technical", actor="tester")
+        hl_body = _body(Path(hl.path).read_text(encoding="utf-8"))
+        tech_body = unescape(Path(tech.path).read_text(encoding="utf-8"))
+
+    rows = ROW_RE.findall(hl_body)
+    assert rows
+    for fid, title in rows:
+        title = unescape(title).strip()
+        # Same F-number and title appear together in the technical report.
+        assert re.search(re.escape(fid) + r"\b.{0,400}?" + re.escape(title), tech_body, re.S), (fid, title)
+
+
+def test_high_level_exports_pdf_and_docx(loaded):
+    from attestra import db
+    from attestra.reports import generate_report
+    from attestra.reports.export import export_report_formats
+
+    with db.session() as s:
+        r = generate_report(s, loaded, kind="high_level", actor="tester")
+        out = export_report_formats(r)
+    assert Path(out["pdf_path"]).read_bytes()[:4] == b"%PDF"
+    assert Path(out["docx_path"]).read_bytes()[:2] == b"PK"
+
+
+def test_high_level_plain_view_strips_branding(loaded):
+    from attestra import db
+    from attestra.reports import generate_report
+    from attestra.reports.plain import strip_report_branding
+
+    with db.session() as s:
+        r = generate_report(s, loaded, kind="high_level", actor="tester")
+        sealed = Path(r.path).read_bytes()
+    plain = strip_report_branding(sealed).decode("utf-8")
+
+    assert 'class="cover-logo"' not in plain
+    assert not re.search(r"with\s+Attestra", plain)
+    assert ROW_RE.search(_body(plain)), "plain copy keeps the findings list"

@@ -20,7 +20,6 @@ def validate(*, mongo_uri: str | None = None, mongo_db: str | None = None) -> di
     """Verify the Mongo audit hash chain (no SQL source comparison)."""
     db = _ensure_target(mongo_uri, mongo_db)
     from attestra.persistence.mongo.repositories.ops import AuditRepository
-
     from attestra.persistence.mongo.tenant import SYSTEM_SCOPE
 
     ok, bad = AuditRepository(db, tenant_ids=SYSTEM_SCOPE).verify()

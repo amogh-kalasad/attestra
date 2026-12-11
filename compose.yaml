@@ -50,6 +50,12 @@ services:
       ATTESTRA_API_KEY_PEPPER: ${ATTESTRA_API_KEY_PEPPER:-attestra-dev-pepper-change-me}
       ATTESTRA_SESSION_SECRET: ${ATTESTRA_SESSION_SECRET:-attestra-dev-session-change-me}
       ATTESTRA_CREDENTIAL_FERNET_KEY: ${ATTESTRA_CREDENTIAL_FERNET_KEY:-}
+      # --- Production hardening (Stage 2): defaults below are the code defaults ---
+      # Report signing (Ed25519 PEM or base64 seed). Empty = file key under /data/keys (lab only).
+      ATTESTRA_REPORT_SIGNING_KEY: ${ATTESTRA_REPORT_SIGNING_KEY:-}
+      # Migration lease lock: one `attestra init` at a time across containers/replicas.
+      ATTESTRA_MIGRATION_LOCK_LEASE_S: ${ATTESTRA_MIGRATION_LOCK_LEASE_S:-600}
+      ATTESTRA_MIGRATION_LOCK_WAIT_S: ${ATTESTRA_MIGRATION_LOCK_WAIT_S:-900}
     volumes:
       # Lab: absolute Windows/macOS/Linux Desktop path to repo data/.
       # EC2 prod (.env.production.example): /opt/attestra/data — keep those envs separate.
@@ -170,6 +176,16 @@ services:
       ATTESTRA_SCANNER_ALLOWLIST_HEADER: ${ATTESTRA_SCANNER_ALLOWLIST_HEADER:-}
       ATTESTRA_SCANNER_ALLOWLIST_VALUE: ${ATTESTRA_SCANNER_ALLOWLIST_VALUE:-}
       ATTESTRA_SSRF_CANARY_URL: ${ATTESTRA_SSRF_CANARY_URL:-}
+      # --- Production hardening (Stage 2): defaults below are the code defaults ---
+      # Report signing: Ed25519 key (empty = lab file key) and retired public keys for old reports.
+      ATTESTRA_REPORT_SIGNING_KEY: ${ATTESTRA_REPORT_SIGNING_KEY:-}
+      ATTESTRA_REPORT_SIGNING_PREVIOUS_PUBLIC_KEYS: ${ATTESTRA_REPORT_SIGNING_PREVIOUS_PUBLIC_KEYS:-}
+      # Failed-login throttle (per client IP / per username) inside a sliding window (seconds).
+      ATTESTRA_LOGIN_FAILS_PER_IP: ${ATTESTRA_LOGIN_FAILS_PER_IP:-20}
+      ATTESTRA_LOGIN_FAILS_PER_USER: ${ATTESTRA_LOGIN_FAILS_PER_USER:-5}
+      ATTESTRA_LOGIN_FAIL_WINDOW_S: ${ATTESTRA_LOGIN_FAIL_WINDOW_S:-300}
+      # Reverse proxies trusted for X-Forwarded-For/Proto (comma list of IPs/CIDRs). Empty = none.
+      ATTESTRA_FORWARDED_ALLOW_IPS: ${ATTESTRA_FORWARDED_ALLOW_IPS:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -338,6 +354,16 @@ services:
       ATTESTRA_SCANNER_ALLOWLIST_HEADER: ${ATTESTRA_SCANNER_ALLOWLIST_HEADER:-}
       ATTESTRA_SCANNER_ALLOWLIST_VALUE: ${ATTESTRA_SCANNER_ALLOWLIST_VALUE:-}
       ATTESTRA_SSRF_CANARY_URL: ${ATTESTRA_SSRF_CANARY_URL:-}
+      # --- Production hardening (Stage 2): defaults below are the code defaults ---
+      # Report signing (workers sign job-produced reports). Empty key = lab file key.
+      ATTESTRA_REPORT_SIGNING_KEY: ${ATTESTRA_REPORT_SIGNING_KEY:-}
+      ATTESTRA_REPORT_SIGNING_PREVIOUS_PUBLIC_KEYS: ${ATTESTRA_REPORT_SIGNING_PREVIOUS_PUBLIC_KEYS:-}
+      # Scanner runtime: docker (host socket, this file) | kubernetes (EKS/Helm Jobs).
+      ATTESTRA_SCANNER_RUNTIME: ${ATTESTRA_SCANNER_RUNTIME:-docker}
+      # Per-scanner container limits, applied with --cap-drop ALL on every `docker run`.
+      ATTESTRA_DOCKER_SCANNER_MEMORY: ${ATTESTRA_DOCKER_SCANNER_MEMORY:-2g}
+      ATTESTRA_DOCKER_SCANNER_CPUS: ${ATTESTRA_DOCKER_SCANNER_CPUS:-2}
+      ATTESTRA_DOCKER_SCANNER_PIDS: ${ATTESTRA_DOCKER_SCANNER_PIDS:-1024}
     # DooD: worker is uid 10001. Socket is often root:root 660 (default GID 0) or
     # root:docker 660 on EC2/AL2023 — set ATTESTRA_DOCKER_SOCK_GID from
     # `stat -c '%g' /var/run/docker.sock` (e.g. 109). Compose rejects duplicate
@@ -472,6 +498,16 @@ services:
       ATTESTRA_SCANNER_ALLOWLIST_HEADER: ${ATTESTRA_SCANNER_ALLOWLIST_HEADER:-}
       ATTESTRA_SCANNER_ALLOWLIST_VALUE: ${ATTESTRA_SCANNER_ALLOWLIST_VALUE:-}
       ATTESTRA_SSRF_CANARY_URL: ${ATTESTRA_SSRF_CANARY_URL:-}
+      # --- Production hardening (Stage 2): defaults below are the code defaults ---
+      # Report signing (workers sign job-produced reports). Empty key = lab file key.
+      ATTESTRA_REPORT_SIGNING_KEY: ${ATTESTRA_REPORT_SIGNING_KEY:-}
+      ATTESTRA_REPORT_SIGNING_PREVIOUS_PUBLIC_KEYS: ${ATTESTRA_REPORT_SIGNING_PREVIOUS_PUBLIC_KEYS:-}
+      # Scanner runtime: docker (host socket, this file) | kubernetes (EKS/Helm Jobs).
+      ATTESTRA_SCANNER_RUNTIME: ${ATTESTRA_SCANNER_RUNTIME:-docker}
+      # Per-scanner container limits, applied with --cap-drop ALL on every `docker run`.
+      ATTESTRA_DOCKER_SCANNER_MEMORY: ${ATTESTRA_DOCKER_SCANNER_MEMORY:-2g}
+      ATTESTRA_DOCKER_SCANNER_CPUS: ${ATTESTRA_DOCKER_SCANNER_CPUS:-2}
+      ATTESTRA_DOCKER_SCANNER_PIDS: ${ATTESTRA_DOCKER_SCANNER_PIDS:-1024}
     group_add:
       - "${ATTESTRA_DOCKER_SOCK_GID:-0}"
     depends_on:

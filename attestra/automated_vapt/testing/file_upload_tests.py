@@ -25,6 +25,7 @@ from attestra.automated_vapt.core.response_classifier import (
     samples_to_json,
     skip_reason_for,
 )
+from attestra.automated_vapt.testing import sink_discovery as sinks
 from attestra.automated_vapt.testing._http import absolute, clear_cookies, login, request_pair
 from attestra.automated_vapt.testing._session import (
     SKIP_NO_AUTH_SESSION,
@@ -32,7 +33,6 @@ from attestra.automated_vapt.testing._session import (
     resolve_mode,
     skip_result,
 )
-from attestra.automated_vapt.testing import sink_discovery as sinks
 
 # @lat: [[architecture#Remaining gaps plan (auth depth)]]
 
@@ -96,7 +96,6 @@ def run(client, base_url: str, **kwargs) -> dict[str, Any]:
             continue
 
         status = int(getattr(r, "status_code", 0) or 0)
-        body_text = getattr(r, "text", "") or ""
         up_cls = classify_httpx(r, authed=auth is not None)
         samples.append(up_cls)
         sinks_tried.append(

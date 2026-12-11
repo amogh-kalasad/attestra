@@ -1,0 +1,45 @@
+{% extends "_base.html.j2" %}
+{# High-level report: summary + short findings list only. No evidence, PoC, methodology or
+   compliance tables; full detail and evidence live in the technical report (same F-numbers). #}
+{% block title %}Findings Summary Report{% endblock %}
+{% block body %}
+<h2 id="summary">Summary</h2>
+<p class="meta"><b>{{ eng.name|words_title }}</b> · {{ type_label }} · Window {{ eng.window_start or "n/a" }} to {{ eng.window_end or "n/a" }}</p>
+
+{% set crit_high_open = hl_open_by_sev.get("critical", 0) + hl_open_by_sev.get("high", 0) %}
+<p class="note">
+{% if hl_total == 0 %}
+  No security findings were identified in this assessment.
+{% elif crit_high_open == 0 %}
+  {{ plural(hl_total, "finding") }} identified; no Critical or High-severity issue remains open.
+{% else %}
+  {{ plural(hl_total, "finding") }} identified; {{ plural(crit_high_open, "Critical or High-severity issue") }} {{ "remains" if crit_high_open == 1 else "remain" }} open and should be fixed first.
+{% endif %}
+</p>
+
+<div class="kpis">
+  {% for s in hl_severities %}
+  <div class="kpi"><span class="sev sev-{{ s }}">{{ s|severity_label }}</span><b>{{ hl_by_sev.get(s, 0) }}</b>{{ hl_open_by_sev.get(s, 0) }} open</div>
+  {% endfor %}
+  <div class="kpi"><span class="sev sev-info">{{ "info"|severity_label }}</span><b>{{ hl_informational }}</b>count only</div>
+</div>
+<p class="meta">Total findings: {{ hl_total }} ({{ hl_open }} open). Informational observations ({{ hl_informational }}) are counted here and not listed below.</p>
+
+<h2 id="findings">Findings</h2>
+<table class="high-level-findings">
+  <tr><th>ID</th><th>Finding</th><th>Severity</th><th>Asset / location</th><th>Status</th><th>Recommended fix</th></tr>
+  {% for f in hl_findings %}
+  <tr>
+    <td class="mono">{{ flabel(f) }}</td>
+    <td>{{ f.title }}</td>
+    <td><span class="sev sev-{{ f.severity }}">{{ f.severity|severity_label }}</span></td>
+    <td class="mono">{{ (f.location or "")|truncate(90, True, '…')|param_label }}</td>
+    <td>{{ status_label(f.status) }}</td>
+    <td>{{ hl_short_fix(f) or "See the technical report." }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6">No findings to list.</td></tr>
+  {% endfor %}
+</table>
+<p class="meta">Full descriptions, evidence and step-by-step remediation for each finding are in the technical report under the same ID.</p>
+{% endblock %}
