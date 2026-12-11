@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1600" width="1600" height="1600" role="img" aria-label="Attestra shield mark">
+  <defs>
+    <linearGradient id="g-ground" x1="12%" y1="0%" x2="88%" y2="100%">
+      <stop offset="0%" stop-color="#F6F7F9"/>
+      <stop offset="48%" stop-color="#EEF2F6"/>
+      <stop offset="100%" stop-color="#EAF2F8"/>
+    </linearGradient>
+    <radialGradient id="g-soft" cx="50%" cy="44%" r="46%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="50%" stop-color="#EAF2F8" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#F6F7F9" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="g-shield" x1="18%" y1="6%" x2="82%" y2="94%">
+      <stop offset="0%" stop-color="#163554"/>
+      <stop offset="52%" stop-color="#0E2238"/>
+      <stop offset="100%" stop-color="#0A1A2C"/>
+    </linearGradient>
+    <linearGradient id="g-rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3A6FA0"/>
+      <stop offset="45%" stop-color="#244A73"/>
+      <stop offset="100%" stop-color="#1B3B5E"/>
+    </linearGradient>
+    <radialGradient id="g-glow" cx="50%" cy="48%" r="42%">
+      <stop offset="0%" stop-color="#3CC6D0" stop-opacity="0.18"/>
+      <stop offset="45%" stop-color="#244A73" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#244A73" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="f-shadow" x="-35%" y="-25%" width="170%" height="170%">
+      <feDropShadow dx="0" dy="32" stdDeviation="40" flood-color="#0E2238" flood-opacity="0.2"/>
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#13233A" flood-opacity="0.12"/>
+    </filter>
+  </defs>
+
+  <!-- Soft Attested Navy wash — no lattice, no network pins -->
+  <rect width="1600" height="1600" fill="url(#g-ground)"/>
+  <circle cx="800" cy="720" r="540" fill="url(#g-soft)"/>
+  <ellipse cx="800" cy="780" rx="380" ry="420" fill="url(#g-glow)"/>
+
+  <!-- Very faint rings for depth only (no node pins) -->
+  <g fill="none" stroke-linecap="round">
+    <circle cx="800" cy="760" r="520" stroke="#244A73" stroke-opacity="0.07" stroke-width="2"/>
+    <circle cx="800" cy="760" r="430" stroke="#3CC6D0" stroke-opacity="0.1" stroke-width="2"/>
+  </g>
+
+  <!--
+    Shield geometry scaled from attestra-mark.svg (viewBox 48):
+    path M24 8.5 36.5 13.2V23c0 8.2-5.3 14-12.5 16.5C16.8 37 11.5 31.2 11.5 23v-9.8Z
+    Mapped into a centered ~920px-tall shield.
+  -->
+  <g filter="url(#f-shadow)" transform="translate(800 760)">
+    <!-- Outer rim -->
+    <path d="M0 -420 L 292 -310 V -40 C 292 230 148 430 0 520 C -148 430 -292 230 -292 -40 V -310 Z"
+          fill="url(#g-rim)"/>
+    <!-- Inner face (Ink Navy) -->
+    <path d="M0 -380 L 258 -280 V -36 C 258 210 132 390 0 470 C -132 390 -258 210 -258 -36 V -280 Z"
+          fill="url(#g-shield)"/>
+    <!-- Soft inner panel -->
+    <path d="M0 -300 L 190 -210 V -20 C 190 160 110 300 0 360 C -110 300 -190 160 -190 -20 V -210 Z"
+          fill="#122A42" opacity="0.45"/>
+
+    <!-- White A — same proportions as the brand mark -->
+    <path d="M -168 220 L 0 -240 L 168 220"
+          fill="none" stroke="#FFFFFF" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Seal cyan tick — brand mark check, not a lock -->
+    <path d="M -110 90 L -28 170 L 130 -30"
+          fill="none" stroke="#3CC6D0" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

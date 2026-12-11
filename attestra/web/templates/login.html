@@ -4,14 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in &middot; Attestra</title>
-<link rel="stylesheet" href="/static/attestra.css?v=24">
-<script src="/static/attestra.js?v=27" defer></script>
+<link rel="icon" href="/static/brand/favicon-32.png?v=41" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png?v=41">
+<link rel="stylesheet" href="/static/attestra.css?v=54">
+<script src="/static/attestra.js?v=38" defer></script>
 </head>
 <body class="is-auth cm-public pg-login">
 <main class="lg-page" id="main">
   <section class="lg-brand" aria-labelledby="lg-headline">
     <div class="lg-logo-row">
-      <span class="lg-logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+      <span class="lg-logo" aria-hidden="true"><img src="/static/brand/attestra-mark.svg" alt="" width="44" height="44"></span>
       <div class="lg-wordmark"><span class="lg-name">Attestra</span><span class="lg-sub">Assess &middot; Secure &middot; Comply</span></div>
     </div>
     <h2 id="lg-headline" class="lg-headline">Advanced Security Assessment Platform</h2>
@@ -24,21 +26,7 @@
       <li><span class="lg-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 14l2 2 4-4"/></svg></span><span>Sealed, four-eyes-signed reports</span></li>
     </ul>
     {% if login_frameworks %}<p class="lg-fw">Frameworks in the library: {% for f in login_frameworks[:4] %}<span class="lg-fw-i">{{ f }}</span>{% if not loop.last %}, {% endif %}{% endfor %}{% if login_frameworks|length > 4 %} and {{ login_frameworks|length - 4 }} more{% endif %}.</p>{% endif %}
-    <svg class="lg-art" viewBox="0 0 400 400" aria-hidden="true" focusable="false">
-      <path class="a-arc" d="M30 330A190 190 0 0 1 30 70"/>
-      <path class="a-arc" d="M370 70A190 190 0 0 1 370 330"/>
-      <g class="a-trace">
-        <path d="M70 140H40L24 124M70 200H18M70 255H44L28 271M95 300H60L48 312"/>
-        <path d="M330 140H360L376 124M330 200H382M330 255H356L372 271M305 300H340L352 312"/>
-      </g>
-      <g class="a-node"><circle cx="24" cy="124" r="4"/><circle cx="18" cy="200" r="4"/><circle cx="28" cy="271" r="4"/><circle cx="48" cy="312" r="4"/><circle cx="376" cy="124" r="4"/><circle cx="382" cy="200" r="4"/><circle cx="372" cy="271" r="4"/><circle cx="352" cy="312" r="4"/></g>
-      <path class="a-shield" d="M200 40L330 90V200C330 285 275 345 200 370C125 345 70 285 70 200V90Z"/>
-      <path class="a-shield-in" d="M200 72L304 110V200C304 266 262 316 200 338C138 316 96 266 96 200V110Z"/>
-      <path class="a-shackle" d="M180 192V174a20 20 0 0 1 40 0V192"/>
-      <rect class="a-lock" x="166" y="190" width="68" height="56" rx="9"/>
-      <circle class="a-key" cx="200" cy="214" r="7"/>
-      <rect class="a-key" x="197.5" y="216" width="5" height="16" rx="2"/>
-    </svg>
+    <img class="lg-art" src="/static/brand/login-brand-shield.png?v=1" width="600" height="655" alt="" decoding="async" fetchpriority="low">
   </section>
 
   <section class="lg-panel">

@@ -428,6 +428,9 @@ _STATIC_TYPES = {
     ".woff2": "font/woff2",
     ".pdf": "application/pdf",
     ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon",
 }
 _STATIC_FILES = {
     "attestra.css": _STATIC_DIR / "attestra.css",
@@ -437,14 +440,29 @@ _STATIC_FILES = {
     "fonts/Inter.woff2": _STATIC_DIR / "fonts" / "Inter.woff2",
     "fonts/Fraunces.woff2": _STATIC_DIR / "fonts" / "Fraunces.woff2",
     "fonts/JetBrainsMono.woff2": _STATIC_DIR / "fonts" / "JetBrainsMono.woff2",
-    # Carbon Mono UI fonts (OFL-1.1, self-hosted; licences in docs/uiux/fonts/)
+    # Brand typography (OFL-1.1, self-hosted; licences in docs/uiux/fonts/)
     "fonts/IBMPlexSans-VF.woff2": _STATIC_DIR / "fonts" / "IBMPlexSans-VF.woff2",
-    # Navy light theme: Manrope for login headings and branding (OFL-1.1, self-hosted; licence in docs/uiux/fonts/)
+    "fonts/SpaceGrotesk-VF.woff2": _STATIC_DIR / "fonts" / "SpaceGrotesk-VF.woff2",
+    "fonts/WorkSans-600.woff2": _STATIC_DIR / "fonts" / "WorkSans-600.woff2",
+    # Legacy Manrope kept allow-listed so old clients with a cached CSS URL do not 404
     "fonts/Manrope-VF.woff2": _STATIC_DIR / "fonts" / "Manrope-VF.woff2",
     "fonts/JetBrainsMono-VF.woff2": _STATIC_DIR / "fonts" / "JetBrainsMono-VF.woff2",
     "samples/anthive-signed-authorization.pdf": _STATIC_DIR / "samples" / "anthive-signed-authorization.pdf",
     # Welcome email hero (portal UI screenshot); served same-origin for Gmail img src
     "email/welcome-hero.jpg": _STATIC_DIR / "email" / "welcome-hero.jpg",
+    # Attested Navy Shield A brand marks (Direction 1)
+    "brand/attestra-mark.svg": _STATIC_DIR / "brand" / "attestra-mark.svg",
+    "brand/attestra-mark-48.png": _STATIC_DIR / "brand" / "attestra-mark-48.png",
+    "brand/attestra-mark-512.png": _STATIC_DIR / "brand" / "attestra-mark-512.png",
+    "brand/favicon-32.png": _STATIC_DIR / "brand" / "favicon-32.png",
+    "brand/apple-touch-icon.png": _STATIC_DIR / "brand" / "apple-touch-icon.png",
+    "brand/attestra-shield-a.png": _STATIC_DIR / "brand" / "attestra-shield-a.png",
+    "brand/attestra-shield-showcase.png": _STATIC_DIR / "brand" / "attestra-shield-showcase.png",
+    # Login brand panel — glossy Shield A hero + legacy scene/wash assets
+    "brand/login-brand-shield.png": _STATIC_DIR / "brand" / "login-brand-shield.png",
+    "brand/login-brand-scene.svg": _STATIC_DIR / "brand" / "login-brand-scene.svg",
+    "brand/login-brand-scene.png": _STATIC_DIR / "brand" / "login-brand-scene.png",
+    "brand/login-brand-panel.png": _STATIC_DIR / "brand" / "login-brand-panel.png",
 }
 # APP-004: only advertise the demo authorization PDF when it is actually shipped.
 templates.env.globals["sample_authorization_available"] = lambda: _STATIC_FILES[
@@ -470,6 +488,20 @@ def static_asset(name: str):
     if path.suffix == ".pdf":
         headers["Content-Disposition"] = f'attachment; filename="{path.name}"'
     return FileResponse(path, media_type=_STATIC_TYPES[path.suffix], headers=headers)
+
+
+@router.get("/favicon.ico", include_in_schema=False)
+def favicon_ico():
+    """Browser default /favicon.ico request; same Shield A PNG as the HTML link rel=icon."""
+    # @lat: [[interfaces#Web dashboard#Attested Navy theme]]
+    path = _STATIC_FILES["brand/favicon-32.png"]
+    if not path.is_file():
+        raise HTTPException(status_code=404)
+    return FileResponse(
+        path,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @router.get("/", response_class=HTMLResponse)

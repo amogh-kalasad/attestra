@@ -7,17 +7,17 @@ are unchanged — these values drive colours, type, and chrome.
 
 from __future__ import annotations
 
-# Ink and surfaces (enterprise consulting: white page, navy headings, grey panels).
-INK = "#16181d"
-NAVY = "#0f2744"
-QUIET = "#5b6170"
-RULE = "#d8dce3"
+# Ink and surfaces (Attested Navy: white page, navy headings, grey panels).
+INK = "#13233A"
+NAVY = "#0E2238"
+QUIET = "#556477"
+RULE = "#DCE2EA"
 RULE_STRONG = "#c9ccd4"
-ACCENT = "#1b3a6b"  # dark navy brand (replaces bright blue)
-SURFACE = "#f4f6f9"
-SURFACE_ALT = "#eef1f6"
+ACCENT = "#244A73"  # Deep Navy actions / brand accent
+SURFACE = "#F6F7F9"
+SURFACE_ALT = "#EEF1F5"
 WHITE = "#ffffff"
-NOTE_BG = "#f4f6f9"
+NOTE_BG = "#F6F7F9"
 
 # Severity: Critical red, High orange, Medium amber, Low blue, Info grey.
 # Written severity labels always accompany colour in templates/PDF badges.
@@ -42,7 +42,7 @@ STATUS = {
 PASSED = "#1d5f8a"
 FAILED = "#a1161b"
 CHIP_INTERNET_BG = "#e8f1f8"
-CHIP_INTERNET_FG = "#0f2744"
+CHIP_INTERNET_FG = "#0E2238"
 
 # Hex without '#' for ReportLab / DOCX / SVG badge builders.
 SEV_HEX = {k: v.lstrip("#") for k, v in SEV.items()}
@@ -303,7 +303,7 @@ def base_html_css() -> str:
   .fig-caption {{ color: var(--quiet); font-size: 12px; margin: 0 0 14px; }}
   pre.http-pair {{ background: var(--surface-alt); border:1px solid var(--rule); border-radius:4px; padding:12px 14px;
                   white-space:pre-wrap; word-break:break-word; max-height:420px; overflow:auto; font-size:11px; }}
-  .draft-mark {{ position: fixed; top: 40%; left: 10%; font-size: 64px; color: rgba(15,39,68,.06);
+  .draft-mark {{ position: fixed; top: 40%; left: 10%; font-size: 64px; color: rgba(14,34,56,.06);
                 transform: rotate(-28deg); pointer-events: none; z-index: 0; font-weight: 800; letter-spacing: .08em; }}
   footer {{ margin-top: 48px; color: var(--quiet); font-size: 12px; border-top:1px solid var(--rule); padding-top: 12px; }}
   @media print {{

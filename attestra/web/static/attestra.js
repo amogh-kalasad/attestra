@@ -136,7 +136,8 @@
     var dock = document.querySelector(".dock-slot"), cmd = document.querySelector(".cmd-slot");
     var vh = window.innerHeight, vw = document.documentElement.clientWidth || window.innerWidth;
     var topEdge = Math.max(EDGE, cmd ? cmd.getBoundingClientRect().bottom + EDGE : EDGE);
-    var bottomEdge = Math.min(vh - EDGE, dock ? dock.getBoundingClientRect().top - EDGE : vh - EDGE);
+    var dockRect = dock ? dock.getBoundingClientRect() : null;
+    var bottomEdge = Math.min(vh - EDGE, (dockRect && dockRect.height > 0) ? dockRect.top - EDGE : vh - EDGE);
     if (!vis.visible || r.bottom < topEdge || r.top > bottomEdge) { this.close(); return; } /* trigger scrolled out of sight */
     /* Very short viewports (landscape phone, <= ~400px tall): when neither side of the trigger has room for ~3 rows, use the whole viewport (QA dd-c P3). */
     if (Math.max(bottomEdge - (r.bottom + GAP), (r.top - GAP) - topEdge) < 150) { topEdge = EDGE; bottomEdge = vh - EDGE; }
@@ -255,24 +256,91 @@
   document.addEventListener("focusin", function (e) { if (openInst && !openInst.wrap.contains(e.target)) openInst.close(); });
 
 
-  /* <details> used as menus (top nav "More", avatar menu, any details.topnav-more / [data-menu]):
-     close on outside click and Esc (focus back to summary); opening one closes the others. */
+  /* <details> used as menus (dock/rail More + account, topnav, [data-menu]):
+     close on outside click and Esc; opening one closes the others.
+     Rail flyouts use position:fixed so .app-rail overflow:hidden cannot clip them. */
   var MENU = "details.dock-menu, details.topnav-more, details.rail-menu, details[data-menu]";
   function menus() { return document.querySelectorAll(MENU); }
+  function clearRailPopPlace(pop) {
+    if (!pop || !pop.hasAttribute("data-rail-placed")) return;
+    ["position", "left", "right", "top", "bottom", "width", "max-height", "transform", "z-index"].forEach(function (p) {
+      pop.style.removeProperty(p);
+    });
+    pop.removeAttribute("data-rail-placed");
+  }
+  function placeRailPop(details) {
+    if (!details || !details.classList || !details.classList.contains("rail-menu")) return;
+    var pop = details.querySelector(".menu-pop");
+    var sum = details.querySelector("summary");
+    if (!pop || !sum) return;
+    if (!details.open) { clearRailPopPlace(pop); return; }
+    var r = sum.getBoundingClientRect();
+    var gap = 8;
+    var vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    var maxW = Math.min(280, Math.max(200, vw - 16));
+    pop.style.position = "fixed";
+    pop.style.right = "auto";
+    pop.style.transform = "none";
+    pop.style.width = maxW + "px";
+    pop.style.zIndex = "460";
+    pop.setAttribute("data-rail-placed", "1");
+    // Open beside the rail (not over it) so rail chrome cannot cut through the panel.
+    var left = r.right + gap;
+    if (left + maxW > vw - 8) left = Math.max(8, r.left - gap - maxW);
+    pop.style.left = left + "px";
+    if (details.classList.contains("rail-account")) {
+      pop.style.top = "auto";
+      pop.style.bottom = Math.max(8, vh - r.bottom) + "px";
+      pop.style.maxHeight = Math.min(vh - 16, vh * 0.7) + "px";
+    } else {
+      var top = Math.max(8, Math.min(r.top, vh - 120));
+      pop.style.top = top + "px";
+      pop.style.bottom = "auto";
+      pop.style.maxHeight = Math.min(vh - top - 12, vh * 0.7) + "px";
+    }
+  }
+  function placeOpenRailMenus() {
+    Array.prototype.forEach.call(menus(), function (d) {
+      if (d.open && d.classList && d.classList.contains("rail-menu")) placeRailPop(d);
+    });
+  }
   document.addEventListener("toggle", function (e) {
     var d = e.target;
-    if (!d.matches || !d.matches(MENU) || !d.open) return;
-    Array.prototype.forEach.call(menus(), function (o) { if (o !== d && o.open && !o.contains(d)) o.open = false; });
+    if (!d.matches || !d.matches(MENU)) return;
+    if (!d.open) {
+      clearRailPopPlace(d.querySelector && d.querySelector(".menu-pop"));
+      return;
+    }
+    Array.prototype.forEach.call(menus(), function (o) {
+      if (o !== d && o.open && !o.contains(d)) {
+        o.open = false;
+        clearRailPopPlace(o.querySelector && o.querySelector(".menu-pop"));
+      }
+    });
+    placeRailPop(d);
   }, true);
   document.addEventListener("click", function (e) {
-    Array.prototype.forEach.call(menus(), function (d) { if (d.open && !d.contains(e.target)) d.open = false; });
+    Array.prototype.forEach.call(menus(), function (d) {
+      if (d.open && !d.contains(e.target)) {
+        d.open = false;
+        clearRailPopPlace(d.querySelector && d.querySelector(".menu-pop"));
+      }
+    });
   });
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape") return;
     Array.prototype.forEach.call(menus(), function (d) {
-      if (d.open) { d.open = false; var s = d.querySelector("summary"); if (s && d.contains(document.activeElement)) s.focus(); }
+      if (d.open) {
+        d.open = false;
+        clearRailPopPlace(d.querySelector && d.querySelector(".menu-pop"));
+        var s = d.querySelector("summary");
+        if (s && d.contains(document.activeElement)) s.focus();
+      }
     });
   });
+  window.addEventListener("resize", placeOpenRailMenus);
+  document.addEventListener("scroll", function () { placeOpenRailMenus(); }, true);
 
   document.addEventListener("click", function (e) {
     var btn = e.target.closest && e.target.closest("#toggle-pw");
@@ -1490,21 +1558,21 @@
     if (!root || isOpen()) return;
     opener = document.activeElement;
     root.hidden = false; document.body.classList.add("cmdk-open");
-    var b = $("p-cmd"); if (b) b.setAttribute("aria-expanded", "true");
+    document.querySelectorAll(".p-cmd").forEach(function (b) { b.setAttribute("aria-expanded", "true"); });
     input.value = ""; render(); input.focus();
     load().then(function () { if (isOpen()) render(); });
   }
   function close() {
     if (!isOpen()) return;
     root.hidden = true; document.body.classList.remove("cmdk-open");
-    var b = $("p-cmd"); if (b) b.setAttribute("aria-expanded", "false");
+    document.querySelectorAll(".p-cmd").forEach(function (b) { b.setAttribute("aria-expanded", "false"); });
     if (opener && opener.focus) opener.focus(); opener = null;
   }
   function go(k) { var els = list.querySelectorAll(".cmdk-item"); if (els[k]) window.location.href = els[k].getAttribute("href"); }
   function init() {
     root = $("cmdk"); if (!root) return;
     input = $("cmdk-input"); list = $("cmdk-list"); clearBtn = root.querySelector(".cmdk-clear");
-    var b = $("p-cmd"); if (b) b.addEventListener("click", open);
+    document.querySelectorAll(".p-cmd").forEach(function (b) { b.addEventListener("click", open); });
     root.addEventListener("click", function (e) {
       if (e.target.closest("[data-cmdk-close]")) close();
     });
@@ -2483,4 +2551,202 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", applyBarWidths);
   else applyBarWidths();
+})();
+
+/* Attested Navy: SoundManager + layout switcher + mobile rail */
+(function () {
+  "use strict";
+
+  function actorKey(base) {
+    var actor = (document.body && document.body.getAttribute("data-actor")) || "anon";
+    return base + "." + encodeURIComponent(actor);
+  }
+  function readStore(key, fallback) {
+    try {
+      var v = window.localStorage.getItem(key);
+      return v == null ? fallback : v;
+    } catch (e) { return fallback; }
+  }
+  function writeStore(key, value) {
+    try { window.localStorage.setItem(key, value); } catch (e) { /* ignore quota / private mode */ }
+  }
+
+  /* Portal sound model (SaaS / enterprise UX): no hover audio.
+     Click = short quiet bandpass tick (~40ms). Confirm = soft success cue.
+     Mute always wins; AudioContext unlocks after first gesture. */
+  var SoundManager = {
+    _ctx: null,
+    _enabled: true,
+    _ready: false,
+    _lastClick: 0,
+    _lastConfirm: 0,
+    init: function () {
+      if (this._ready) return;
+      this._ready = true;
+      var stored = readStore(actorKey("attestra.sound.enabled"), "true");
+      this.setEnabled(stored !== "false" && stored !== "0");
+      var self = this;
+      function unlock() {
+        self._ensureCtx();
+        document.removeEventListener("pointerdown", unlock, true);
+        document.removeEventListener("keydown", unlock, true);
+      }
+      document.addEventListener("pointerdown", unlock, true);
+      document.addEventListener("keydown", unlock, true);
+      document.addEventListener("click", function (e) {
+        if (!self.getEnabled()) return;
+        var t = e.target && e.target.closest && e.target.closest(
+          "a,button,.rail-link,.topnav-link,.chrome-btn,.dock-btn,.btn,button.primary,.btn.primary,[data-sound='click']"
+        );
+        if (!t || t.disabled || t.getAttribute("aria-disabled") === "true") return;
+        if (t.classList && (t.classList.contains("layout-switcher") || t.getAttribute("data-sound") === "confirm")) {
+          self.playConfirm();
+          return;
+        }
+        self.playClick();
+      }, true);
+    },
+    _ensureCtx: function () {
+      if (this._ctx) {
+        if (this._ctx.state === "suspended") this._ctx.resume().catch(function () {});
+        return this._ctx;
+      }
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { this._ctx = new AC(); } catch (e) { return null; }
+      return this._ctx;
+    },
+    _tone: function (freq, dur, type, gain) {
+      var ctx = this._ensureCtx();
+      if (!ctx || !this._enabled) return;
+      try {
+        var o = ctx.createOscillator();
+        var g = ctx.createGain();
+        o.type = type || "sine";
+        o.frequency.value = freq;
+        g.gain.value = 0.0001;
+        o.connect(g); g.connect(ctx.destination);
+        var now = ctx.currentTime;
+        g.gain.exponentialRampToValueAtTime(gain || 0.02, now + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        o.start(now); o.stop(now + dur + 0.015);
+      } catch (e) { /* unsupported */ }
+    },
+    _tick: function (peakGain) {
+      var ctx = this._ensureCtx();
+      if (!ctx || !this._enabled) return;
+      try {
+        var dur = 0.038;
+        var n = Math.max(1, Math.floor(ctx.sampleRate * dur));
+        var buf = ctx.createBuffer(1, n, ctx.sampleRate);
+        var data = buf.getChannelData(0);
+        for (var i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / n);
+        var src = ctx.createBufferSource();
+        src.buffer = buf;
+        var bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.value = 1650;
+        bp.Q.value = 1.4;
+        var g = ctx.createGain();
+        g.gain.value = 0.0001;
+        src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+        var now = ctx.currentTime;
+        g.gain.exponentialRampToValueAtTime(peakGain || 0.04, now + 0.002);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        src.start(now); src.stop(now + dur + 0.01);
+      } catch (e) { /* unsupported */ }
+    },
+    /* Kept as no-op: hover audio is intentionally omitted for portal UX. */
+    playHover: function () {},
+    playClick: function () {
+      var now = Date.now();
+      if (now - this._lastClick < 70) return;
+      this._lastClick = now;
+      this._tick(0.038);
+    },
+    playConfirm: function () {
+      var now = Date.now();
+      if (now - this._lastConfirm < 120) return;
+      this._lastConfirm = now;
+      this._tone(620, 0.04, "sine", 0.014);
+      var self = this;
+      setTimeout(function () { self._tone(880, 0.035, "sine", 0.01); }, 28);
+    },
+    setEnabled: function (on) {
+      this._enabled = !!on;
+      writeStore(actorKey("attestra.sound.enabled"), this._enabled ? "true" : "false");
+      if (document.body) document.body.setAttribute("data-sound", this._enabled ? "on" : "off");
+      document.querySelectorAll(".sound-toggle").forEach(function (btn) {
+        btn.setAttribute("aria-pressed", SoundManager._enabled ? "true" : "false");
+        btn.setAttribute("aria-label", SoundManager._enabled ? "Mute interface sounds" : "Unmute interface sounds");
+        btn.title = SoundManager._enabled ? "Mute interface sounds" : "Unmute interface sounds";
+        var lab = btn.querySelector("[data-sound-label]");
+        if (lab) lab.textContent = SoundManager._enabled ? "Sound on" : "Sound off";
+      });
+    },
+    getEnabled: function () { return !!this._enabled; }
+  };
+  window.SoundManager = SoundManager;
+
+  function applyLayout(mode) {
+    mode = mode === "horizontal" ? "horizontal" : "vertical";
+    document.body.setAttribute("data-layout", mode);
+    writeStore(actorKey("attestra.layout.mode"), mode);
+    document.body.classList.remove("is-rail-open");
+    var scrim = document.getElementById("nav-scrim");
+    if (scrim) scrim.hidden = true;
+    var openBtn = document.getElementById("nav-open");
+    if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+    document.querySelectorAll(".layout-switcher").forEach(function (btn) {
+      var next = mode === "vertical" ? "horizontal" : "vertical";
+      var nextLabel = next === "horizontal" ? "bottom dock" : "vertical sidebar";
+      var curLabel = mode === "horizontal" ? "bottom dock" : "vertical sidebar";
+      btn.setAttribute("aria-pressed", mode === "horizontal" ? "true" : "false");
+      btn.setAttribute("aria-label", "Switch to " + nextLabel + " navigation");
+      btn.title = "Current layout: " + curLabel + ". Click to switch to " + nextLabel + ".";
+      var lab = btn.querySelector("[data-layout-label]");
+      if (lab) lab.textContent = mode === "vertical" ? "Vertical" : "Bottom dock";
+    });
+  }
+
+  function setRailOpen(open) {
+    document.body.classList.toggle("is-rail-open", !!open);
+    var scrim = document.getElementById("nav-scrim");
+    if (scrim) scrim.hidden = !open;
+    var openBtn = document.getElementById("nav-open");
+    if (openBtn) openBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  function initChrome() {
+    if (!document.body || !document.body.classList.contains("is-app")) return;
+    SoundManager.init();
+    var storedLayout = readStore(actorKey("attestra.layout.mode"), "vertical");
+    if (storedLayout !== "vertical" && storedLayout !== "horizontal") storedLayout = "vertical";
+    applyLayout(storedLayout);
+
+    document.querySelectorAll(".layout-switcher").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var cur = document.body.getAttribute("data-layout") || "vertical";
+        applyLayout(cur === "vertical" ? "horizontal" : "vertical");
+      });
+    });
+    document.querySelectorAll(".sound-toggle").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        SoundManager.setEnabled(!SoundManager.getEnabled());
+      });
+    });
+
+    var openBtn = document.getElementById("nav-open");
+    var closeBtn = document.getElementById("rail-close");
+    var scrim = document.getElementById("nav-scrim");
+    if (openBtn) openBtn.addEventListener("click", function () { setRailOpen(true); });
+    if (closeBtn) closeBtn.addEventListener("click", function () { setRailOpen(false); });
+    if (scrim) scrim.addEventListener("click", function () { setRailOpen(false); });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && document.body.classList.contains("is-rail-open")) setRailOpen(false);
+    });
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initChrome);
+  else initChrome();
 })();

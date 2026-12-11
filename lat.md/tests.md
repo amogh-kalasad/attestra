@@ -1355,7 +1355,9 @@ Static asset serving for the web UI: the allow-listed stylesheet, script and fon
 
 ### Stylesheet and fonts are served same origin
 
-`/static/attestra.css` and `/static/attestra.js` return 200 with CSS and JavaScript content types, and the stylesheet references and the allow-list serves Inter, Manrope, JetBrains Mono and IBM Plex Sans as `font/woff2`.
+Shared CSS/JS and brand font files are served same-origin with the expected content types and typography tokens.
+
+`/static/attestra.css` and `/static/attestra.js` return 200. The stylesheet and allow-list serve Inter, Space Grotesk, Work Sans 600, JetBrains Mono and IBM Plex Sans as `font/woff2`. Tokens `--font-primary`, `--font-display`, `--font-secondary` and `--font-numeric` are present; Manrope is absent from the stylesheet.
 
 ### Static route serves only allow-listed files
 
@@ -1376,6 +1378,78 @@ Path traversal such as `/static/../ui.py` and unknown font names return 404, bec
 ### Light theme tokens and layers are served
 
 `attestra.css` sets `color-scheme: light`, defines `--field-line`, has no dark colour scheme, contains the L-A, L-B and L-C layer markers and the `.lg-card` login rules, and the temporary `light-pages-*.css` files return 404.
+
+### Attested Navy brand assets are served
+
+`/static/brand/` mark, favicon, apple-touch, and login scene assets return 200 from the allow-list.
+
+[[attestra/web/ui.py#_STATIC_FILES]] serves mark/favicon/apple-touch plus `login-brand-shield.png`, `login-brand-scene.svg` / `.png`, and `login-brand-panel.png`. `/favicon.ico` matches `favicon-32.png`. Unknown brand paths return 404.
+
+### Attested Navy dual-nav shell markers are present
+
+CSS and JS ship Attested Navy tokens, dual-nav shell, gap tokens, and SoundManager keys.
+
+Login HTML references the Shield A mark and glossy `login-brand-shield.png` as `.lg-art`; login CSS uses `--brand-soft` on the brand panel.
+
+`attestra.css` includes `#0E2238`, `#244A73`, `#3CC6D0`, `--ico-gap-tight` / `--ico-gap` / `--ico-gap-loose` (0.5 / 0.75 / 0.875rem), flex dock menu rows, `.app-rail` / `.dock-slot`, vertical `--dock-h:0px`, horizontal `--dock-h:81px`, and `data-layout` rules. `attestra.js` exposes SoundManager plus actor-scoped `attestra.layout.mode` / `attestra.sound.enabled` keys, and `placeRailPop` for rail More/account flyouts.
+
+## e2e/test_uiux_portal.py
+
+Live Playwright UI/UX suite for portal chrome, menus, logo, spacing, and staff page tour (`tests/e2e/test_uiux_portal.py`).
+
+### Portal UI/UX Playwright suite
+
+Optional live Playwright suite for portal chrome, menus, brand tokens, dual-nav, and staff page layout checks.
+
+Uses `ATTESTRA_E2E_BASE_URL` / `ATTESTRA_E2E_USER` / `ATTESTRA_E2E_PASSWORD`. Covers login/register brand, Attested Navy tokens, vertical More/account beside-rail flyouts, menu exclusivity, dual-nav dock, sound toggle, vertical and horizontal staff page tours, engagement shell when listed, command palette, and the mobile rail drawer.
+
+### Login page brand and assets
+
+Login loads cache-busted `attestra.css` / `attestra.js` and shows the Shield A brand mark with username and password fields.
+
+### Register page brand when enabled
+
+When self-service registration is on, `/register` loads Attestra CSS and a registration form without horizontal overflow.
+
+### Attested Navy design tokens
+
+Authenticated shell resolves `--logo-bg` `#0E2238`, `--accent` `#244A73`, and `--logo-tick` `#3CC6D0` on the body.
+
+### Vertical rail More and account menus visible
+
+On the home vertical shell, opening More and the user avatar places fixed flyouts beside the rail (not clipped by `.app-rail` overflow) with Library/Ops links and Sign out.
+
+### Rail menus mutual exclusive and outside click
+
+Opening the account menu closes More; a main-area click closes the open rail menu.
+
+### Layout switcher and dock menus
+
+Switching to bottom dock shows the classic dock height and opens dock More and account menus with visible panels.
+
+### Sound toggle persists data-sound
+
+The chrome sound control flips `data-sound` between on and off.
+
+### Staff page tour logo shell spacing
+
+Staff routes keep vertical rail, visible logo, chrome controls, and no horizontal document overflow with comfortable main padding.
+
+### Horizontal page tour keeps dock chrome
+
+Sample staff routes in horizontal mode keep the bottom dock, layout switcher, and no horizontal overflow.
+
+### Engagement detail shell when listed
+
+When home lists an engagement, its detail page keeps rail logo chrome and optional subnav chip sizing.
+
+### Command palette opens
+
+Ctrl/Cmd+K or the search control opens `#cmdk`; Escape dismisses it.
+
+### Mobile rail drawer
+
+At a phone viewport the `#nav-open` drawer opens the rail; account menu stays visible; the scrim closes the drawer.
 
 ## test_cert_expiry.py
 

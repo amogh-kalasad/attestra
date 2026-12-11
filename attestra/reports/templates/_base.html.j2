@@ -6,8 +6,8 @@
 <title>{% block title %}Attestra report{% endblock %} · {{ tenant }}</title>
 <style>
   /* Enterprise consulting palette — keep in sync with presentation_tokens.base_html_css() */
-  :root { --ink:#16181d; --navy:#0f2744; --quiet:#5b6170; --rule:#d8dce3; --rule-strong:#c9ccd4; --accent:#1b3a6b;
-          --surface:#f4f6f9; --surface-alt:#eef1f6;
+  :root { --ink:#13233A; --navy:#0E2238; --quiet:#556477; --rule:#DCE2EA; --rule-strong:#c9ccd4; --accent:#244A73;
+          --surface:#F6F7F9; --surface-alt:#EEF1F5;
           --crit:#a1161b; --high:#d0461b; --med:#b7791f; --low:#1d5f8a; --info:#6b7280; }
   * { box-sizing: border-box; }
   body { font: 14px/1.55 -apple-system, "Segoe UI", Inter, Roboto, sans-serif; color: var(--ink); background:#fff;
@@ -26,7 +26,7 @@
   .sev { display:inline-block; padding: 2px 10px; border-radius: 4px; color:#fff; font-size: 12px; font-weight:600; text-transform: capitalize; }
   .sev-critical{background:var(--crit)} .sev-high{background:var(--high)} .sev-medium{background:var(--med)}
   .sev-low{background:var(--low)} .sev-info{background:var(--info)}
-  .chip-internet { background: #e8f1f8; color: #0f2744; }
+  .chip-internet { background: #e8f1f8; color: #0E2238; }
   .status-passed { color: #1d5f8a; font-weight: 600; }
   .status-failed { color: #a1161b; font-weight: 600; }
   .st { font-weight: 600; text-transform: capitalize; }
@@ -123,7 +123,7 @@
   .fig-caption { color: var(--quiet); font-size: 12px; margin: 0 0 14px; }
   pre.http-pair { background: var(--surface-alt); border:1px solid var(--rule); border-radius:4px; padding:12px 14px;
                   white-space:pre-wrap; word-break:break-word; max-height:420px; overflow:auto; font-size:11px; }
-  .draft-mark { position: fixed; top: 40%; left: 10%; font-size: 64px; color: rgba(15,39,68,.06);
+  .draft-mark { position: fixed; top: 40%; left: 10%; font-size: 64px; color: rgba(14,34,56,.06);
                 transform: rotate(-28deg); pointer-events: none; z-index: 0; font-weight: 800; letter-spacing: .08em; }
   footer { margin-top: 48px; color: var(--quiet); font-size: 12px; border-top:1px solid var(--rule); padding-top: 12px; }
   @media print {
@@ -131,7 +131,7 @@
     h2 { page-break-after: avoid; }
     .finding-head { page-break-inside: avoid; page-break-after: avoid; }
     .draft-mark { position: fixed; }
-    @page { margin: 16mm 14mm 18mm; @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 9px; color: #5b6170; } }
+    @page { margin: 16mm 14mm 18mm; @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 9px; color: #556477; } }
   }
 </style>
 </head>

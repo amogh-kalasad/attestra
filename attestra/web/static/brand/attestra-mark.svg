@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="Attestra">
+  <rect width="48" height="48" rx="11" fill="#0E2238"/>
+  <path d="M24 8.5 36.5 13.2V23c0 8.2-5.3 14-12.5 16.5C16.8 37 11.5 31.2 11.5 23v-9.8Z" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M18.8 32 24 18l5.2 14" fill="none" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M20.4 27.2 22.9 29.6 28.4 24" fill="none" stroke="#3CC6D0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

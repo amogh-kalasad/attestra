@@ -6,7 +6,8 @@
   <a href="/">Home</a><span aria-hidden="true">/</span><span class="current">Subscription required</span>
 </nav>
 <div class="card locked-page">
-  <div class="lock-big" aria-hidden="true"><svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div>
+  {% from "_icons.html" import icon_lock %}
+  <div class="lock-big" aria-hidden="true">{{ icon_lock() }}</div>
   {% if decision.reason == "quota_exceeded" %}
     <h1>Plan limit reached</h1>
     <p>{{ decision.message }}</p>

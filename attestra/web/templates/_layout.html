@@ -4,12 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Attestra{% endblock %}</title>
-<link rel="stylesheet" href="/static/attestra.css?v=25">
+<link rel="icon" href="/static/brand/favicon-32.png?v=41" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png?v=41">
+<link rel="stylesheet" href="/static/attestra.css?v=45">
 <meta name="csrf-token" content="{{ csrf_token() }}">
 <script src="/static/csrf.js?v=1" defer></script>
-<script src="/static/attestra.js?v=32" defer></script>
+<script src="/static/attestra.js?v=39" defer></script>
 </head>
-<body class="{% if (not actor) or path.startswith('/login') or path.startswith('/invite') %}is-auth{% else %}is-app{% endif %}">
+<body class="{% if (not actor) or path.startswith('/login') or path.startswith('/invite') %}is-auth{% else %}is-app{% endif %}"{% if actor %} data-actor="{{ actor|e }}" data-layout="vertical" data-sound="on"{% endif %}>
+{% from "_icons.html" import ico, icon_eng, icon_sites, icon_pci, icon_lib, icon_ai, icon_more, icon_portal, icon_sub, icon_new, icon_lock, icon_search, icon_layout, icon_sound_on, icon_sound_off, icon_menu, icon_close, icon_templates, icon_shares, icon_dashboard, icon_tuning, icon_users, icon_alerts, icon_domain, icon_cert, icon_ownership, icon_credits, icon_plans, icon_subscriptions, icon_billing, icon_docs, icon_signout, icon_pricing %}
 {% set role = principal.role if principal else None %}
 {% set staff = role and role not in ("client_viewer", "auditor") %}
 {% set use_shell = actor and not path.startswith('/login') and not path.startswith('/invite') %}
@@ -23,7 +26,9 @@
 {% if use_shell %}
 {% set more_current = path.startswith('/library') or path.startswith('/tuning') or path.startswith('/users') or path.startswith('/settings') or path.startswith('/dashboard') or path.startswith('/shares') or path.startswith('/credits') or path.startswith('/admin') %}
 {% set lib_current = path == '/library' or (path.startswith('/library/') and not path.startswith('/library/templates')) %}
-{# Palette "Pages" index: same can() gates as the dock and menus (D9). #}
+{% set eng_current = path == '/' or (path.startswith('/engagements/') and path != '/engagements/new') %}
+{% set portal_current = path == '/portal' or path.startswith('/portal/') %}
+{# Palette "Pages" index: same can() gates as the nav menus (D9). #}
 {% set pages = [] %}
 {% if staff %}
 {% set _ = pages.append({"label": "Engagements", "href": "/", "hint": "home"}) %}
@@ -55,18 +60,158 @@
 {% endif %}
 {% if ent %}{% set _ = pages.append({"label": "Subscription & billing", "href": "/account/subscription", "hint": "account"}) %}{% endif %}
 {% set _ = pages.append({"label": "Plans & pricing", "href": "/pricing", "hint": "account"}) %}
+
+{% macro brand_mark(size=32) -%}
+<img class="brand-mark" src="/static/brand/attestra-mark.svg" width="{{ size }}" height="{{ size }}" alt="" decoding="async">
+{%- endmacro %}
+
+{% macro more_menu_links() %}
+  {% if can(role, "finding.write") or can(role, "share.manage") %}
+  <div class="menu-label">Library</div>
+  {% if can(role, "finding.write") %}
+  <a class="menu-item" href="/library" {{ 'aria-current=page' if lib_current }}>{{ icon_lib() }}<span>Findings library</span></a>
+  <a class="menu-item" href="/library/templates" {{ 'aria-current=page' if path.startswith('/library/templates') }}>{{ icon_templates() }}<span>Report templates</span></a>
+  {% endif %}
+  {% if can(role, "share.manage") %}
+  <a class="menu-item" href="/shares" {{ 'aria-current=page' if path == '/shares' or path.startswith('/shares/') }}>{{ icon_shares() }}<span>Share links</span></a>
+  {% endif %}
+  {% endif %}
+  <div class="menu-label">Ops</div>
+  <a class="menu-item" href="/dashboard" {{ 'aria-current=page' if path == '/dashboard' }}>{{ icon_dashboard() }}<span>Metrics dashboard</span></a>
+  <a class="menu-item" href="/tuning/false-positives" {{ 'aria-current=page' if path == '/tuning/false-positives' }}>{{ icon_tuning() }}<span>False-positive rates</span></a>
+  {% if role in ("admin", "lead") %}
+  <a class="menu-item" href="/users" {{ 'aria-current=page' if path == '/users' or path.startswith('/users/') }}>{{ icon_users() }}<span>Users</span></a>
+  <a class="menu-item" href="/settings/alerts" {{ 'aria-current=page' if path.startswith('/settings/alerts') }}>{{ icon_alerts() }}<span>Email alerts</span></a>
+  <a class="menu-item" href="/settings/ai" {{ 'aria-current=page' if path.startswith('/settings/ai') }}>{{ icon_ai() }}<span>AI provider</span></a>
+  <a class="menu-item" href="/settings/domain-ownership" {{ 'aria-current=page' if path.startswith('/settings/domain-ownership') }}>{{ icon_domain() }}<span>Domain ownership</span></a>
+  {% endif %}
+  {% if can(role, "certification.manage") %}
+  <a class="menu-item" href="/settings/certification-authority" {{ 'aria-current=page' if path.startswith('/settings/certification-authority') }}>{{ icon_cert() }}<span>Certification Authority</span></a>
+  {% endif %}
+  {% if can(role, "ownership.configure") %}
+  <a class="menu-item" href="/settings/ownership" {{ 'aria-current=page' if path.startswith('/settings/ownership') }}>{{ icon_ownership() }}<span>Ownership validity</span></a>
+  {% endif %}
+  {% if can(role, "credits.read") %}
+  <a class="menu-item" href="/credits" {{ 'aria-current=page' if path.startswith('/credits') }}>{{ icon_credits() }}<span>Organization credits</span></a>
+  {% endif %}
+  <a class="menu-item" href="/portal" {{ 'aria-current=page' if portal_current }}>{{ icon_portal() }}<span>Client portal</span></a>
+  {% if can(role, "subscription.administer") %}
+  <div class="menu-label">Billing administration</div>
+  <a class="menu-item" href="/admin/plans" {{ 'aria-current=page' if path.startswith('/admin/plans') }}>{{ icon_plans() }}<span>Plans</span></a>
+  <a class="menu-item" href="/admin/subscriptions" {{ 'aria-current=page' if path.startswith('/admin/subscriptions') or path.startswith('/admin/tenants') }}>{{ icon_subscriptions() }}<span>Subscriptions</span></a>
+  <a class="menu-item" href="/admin/billing/events" {{ 'aria-current=page' if path.startswith('/admin/billing') }}>{{ icon_billing() }}<span>Billing events</span></a>
+  {% endif %}
+  <div class="menu-sep" role="separator"></div>
+  <a class="menu-item" href="/docs">{{ icon_docs() }}<span>API docs</span></a>
+{% endmacro %}
+
+{% macro account_menu_links() %}
+  <div class="menu-user"><strong>{{ actor }}</strong><span>{% if role %}{{ role_labels.get(role, role) }}{% endif %}</span></div>
+  {% if ent %}<a class="menu-item" href="/account/subscription" {{ 'aria-current=page' if path.startswith('/account/subscription') }}>{{ icon_sub() }}<span>Subscription &amp; billing</span><span class="menu-hint">{{ ent.plan_name }}</span></a>{% endif %}
+  <a class="menu-item" href="/pricing" {{ 'aria-current=page' if path.startswith('/pricing') }}>{{ icon_pricing() }}<span>Plans &amp; pricing</span></a>
+  {% if org_credits and staff %}
+  <a class="menu-item menu-credits{{ ' is-exhausted' if org_credits.exhausted }}" href="/credits" title="{{ org_credits.label }}">{{ icon_credits() }}<span>{{ org_credits.balance }} / {{ org_credits.grant_total }} credits{% if not org_credits.enforcement %} (info){% endif %}</span></a>
+  {% elif can(role, "credits.read") %}
+  <a class="menu-item" href="/credits">{{ icon_credits() }}<span>Organization credits</span></a>
+  {% endif %}
+  <div class="menu-sep" role="separator"></div>
+  <form method="post" action="/logout">
+    <input type="hidden" name="next" value="/login">
+    <button type="submit" class="menu-signout">{{ icon_signout() }}<span>Sign out</span></button>
+  </form>
+{% endmacro %}
+
+{% macro chrome_controls(compact=false) %}
+  <div class="chrome-controls">
+    <button type="button" class="chrome-btn layout-switcher" data-sound="click" aria-pressed="false" title="Switch navigation layout" aria-label="Switch to bottom dock navigation">
+      {{ icon_layout() }}
+      {% if not compact %}<span class="chrome-btn-label" data-layout-label>Vertical</span>{% endif %}
+    </button>
+    <button type="button" class="chrome-btn sound-toggle" data-sound="click" aria-pressed="true" title="Mute interface sounds" aria-label="Mute interface sounds">
+      {{ icon_sound_on() }}{{ icon_sound_off() }}
+      {% if not compact %}<span class="chrome-btn-label" data-sound-label>Sound on</span>{% endif %}
+    </button>
+  </div>
+{% endmacro %}
+
 <div class="app">
   <div class="gridbg" aria-hidden="true"></div>
   <a class="skip-link" href="#main">Skip to content</a>
-  <header class="cmd-slot">
-    <button type="button" class="p-cmd" id="p-cmd" aria-haspopup="dialog" aria-controls="cmdk" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K">
-      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><span class="p-cmd-ph">Search engagements, findings, controls, reports…</span><kbd>Ctrl+K</kbd>
-    </button>
-  </header>
-  <div class="workspace" id="workspace">
+  <div class="nav-scrim" id="nav-scrim" hidden></div>
+
+  <aside class="app-rail" id="app-rail" aria-label="Primary">
+    <div class="rail-brand">
+      <a class="rail-brand-link" href="{% if staff %}/{% else %}/portal{% endif %}">
+        {{ brand_mark(32) }}
+        <span class="rail-wordmark">Attestra</span>
+      </a>
+      <button type="button" class="chrome-btn rail-close" id="rail-close" aria-label="Close navigation" hidden>&times;</button>
+    </div>
+    <nav class="rail-nav" aria-label="Main">
+      {% if staff %}
+      <a class="rail-link" href="/" {{ 'aria-current=page' if eng_current }}>{{ icon_eng() }}<span>Engagements</span></a>
+      <a class="rail-link" href="/sites" {{ 'aria-current=page' if path.startswith('/sites') }}>{{ icon_sites() }}<span>Sites</span></a>
+      <a class="rail-link" href="/compliance/pci-calendar" {{ 'aria-current=page' if path == '/compliance/pci-calendar' }}>{{ icon_pci() }}<span>PCI calendar</span></a>
+      {% if can(role, "finding.write") %}
+      <a class="rail-link" href="/library" {{ 'aria-current=page' if lib_current }}>{{ icon_lib() }}<span>Findings library</span></a>
+      {% endif %}
+      {% if role in ("admin", "lead") %}
+      <a class="rail-link" href="/settings/ai" {{ 'aria-current=page' if path.startswith('/settings/ai') }}>{{ icon_ai() }}<span>AI provider</span></a>
+      {% endif %}
+      <details class="rail-menu{{ ' is-current' if more_current }}" data-menu>
+        <summary class="rail-link" title="More">{{ icon_more() }}<span>More</span></summary>
+        <div class="menu-pop rail-pop">{{ more_menu_links() }}</div>
+      </details>
+      {% if can(role, "engagement.create") and path != "/engagements/new" %}
+        {% if feature_allowed(ent, "engagement.create") %}
+        <a class="rail-link rail-new" href="/engagements/new">{{ icon_new() }}<span>New engagement</span></a>
+        {% else %}
+        <a class="rail-link rail-new is-locked" href="/pricing" title="Creating engagements needs a paid subscription - view plans">{{ icon_lock() }}<span>New engagement</span></a>
+        {% endif %}
+      {% endif %}
+      {% else %}
+      <a class="rail-link" href="/portal" {{ 'aria-current=page' if portal_current }}>{{ icon_portal() }}<span>{% if role == "auditor" %}Auditor view{% else %}Client portal{% endif %}</span></a>
+      {% if ent %}<a class="rail-link" href="/account/subscription" {{ 'aria-current=page' if path.startswith('/account/subscription') }}>{{ icon_sub() }}<span>Subscription</span></a>{% endif %}
+      {% endif %}
+    </nav>
+    <div class="rail-foot">
+      {{ chrome_controls(compact=false) }}
+      <details class="rail-menu rail-account" data-menu>
+        <summary class="rail-avatar" aria-label="Account menu" title="{{ actor }}"><span aria-hidden="true">{{ initials }}</span><span class="rail-avatar-meta"><strong>{{ actor }}</strong>{% if role %}<em>{{ role_labels.get(role, role) }}</em>{% endif %}</span></summary>
+        <div class="menu-pop rail-pop menu-pop-end">{{ account_menu_links() }}</div>
+      </details>
+    </div>
+  </aside>
+
+  <div class="app-stage">
+    {# Mobile vertical only: hamburger + brand. Horizontal mode uses classic bottom dock (no top menu). #}
+    <header class="app-topbar" aria-label="Application">
+      <div class="topbar-start">
+        <button type="button" class="chrome-btn topbar-menu-btn" id="nav-open" aria-controls="app-rail" aria-expanded="false" aria-label="Open navigation">{{ icon_menu() }}</button>
+        <a class="topbar-brand" href="{% if staff %}/{% else %}/portal{% endif %}">
+          {{ brand_mark(28) }}
+          <span class="topbar-wordmark">Attestra</span>
+        </a>
+      </div>
+      <div class="topbar-end">
+        {{ chrome_controls(compact=true) }}
+        <details class="topnav-more topnav-account" data-menu>
+          <summary class="dock-avatar topbar-avatar" aria-label="Account menu" title="{{ actor }}"><span aria-hidden="true">{{ initials }}</span></summary>
+          <div class="menu-pop menu-pop-end">{{ account_menu_links() }}</div>
+        </details>
+      </div>
+    </header>
+
+    <div class="cmd-slot">
+      <button type="button" class="p-cmd" id="p-cmd" aria-haspopup="dialog" aria-controls="cmdk" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K">
+        {{ icon_search() }}<span class="p-cmd-ph">Search engagements, findings, controls, reports…</span><kbd>Ctrl+K</kbd>
+      </button>
+    </div>
+
+    <div class="workspace" id="workspace">
 {% else %}
 <header class="auth-top">
-  <a class="brand" href="/"><span class="mark" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span> Attestra</a>
+  <a class="brand" href="/"><span class="mark" aria-hidden="true"><img src="/static/brand/attestra-mark.svg" width="28" height="28" alt=""></span> Attestra</a>
   {% if path != "/login" %}<a class="auth-signin" href="/login">Sign in</a>{% endif %}
 </header>
 {% endif %}
@@ -78,99 +223,51 @@
 </main>
 
 {% if use_shell %}
-  </div>
+    </div>{# /.workspace #}
+  </div>{# /.app-stage #}
+
+  {# Classic floating bottom dock — shown only when data-layout=horizontal #}
   <div class="dock-slot">
     <nav class="dock" aria-label="Main">
       {% if staff %}
-      <a class="dock-btn" href="/" title="Engagements" aria-label="Engagements" {{ 'aria-current=page' if path == '/' or (path.startswith('/engagements/') and path != '/engagements/new') }}><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></a>
-      <a class="dock-btn" href="/sites" title="Sites" aria-label="Sites" {{ 'aria-current=page' if path.startswith('/sites') }}><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></a>
-      <a class="dock-btn" href="/compliance/pci-calendar" title="PCI calendar" aria-label="PCI calendar" {{ 'aria-current=page' if path == '/compliance/pci-calendar' }}><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></a>
+      <a class="dock-btn" href="/" title="Engagements" aria-label="Engagements" {{ 'aria-current=page' if eng_current }}>{{ icon_eng() }}</a>
+      <a class="dock-btn" href="/sites" title="Sites" aria-label="Sites" {{ 'aria-current=page' if path.startswith('/sites') }}>{{ icon_sites() }}</a>
+      <a class="dock-btn" href="/compliance/pci-calendar" title="PCI calendar" aria-label="PCI calendar" {{ 'aria-current=page' if path == '/compliance/pci-calendar' }}>{{ icon_pci() }}</a>
       {% if can(role, "finding.write") %}
-      <a class="dock-btn" href="/library" title="Findings library" aria-label="Findings library" {{ 'aria-current=page' if lib_current }}><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h10"/></svg></a>
+      <a class="dock-btn" href="/library" title="Findings library" aria-label="Findings library" {{ 'aria-current=page' if lib_current }}>{{ icon_lib() }}</a>
       {% endif %}
       {% if role in ("admin", "lead") %}
-      <a class="dock-btn" href="/settings/ai" title="AI provider" aria-label="AI provider" {{ 'aria-current=page' if path.startswith('/settings/ai') }}><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/></svg></a>
+      <a class="dock-btn" href="/settings/ai" title="AI provider" aria-label="AI provider" {{ 'aria-current=page' if path.startswith('/settings/ai') }}>{{ icon_ai() }}</a>
       {% endif %}
       <details class="dock-menu dock-more{{ ' is-current' if more_current }}" data-menu>
-        <summary class="dock-btn" title="More" aria-label="More"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg></summary>
-        <div class="menu-pop">
-          {% if can(role, "finding.write") or can(role, "share.manage") %}
-          <div class="menu-label">Library</div>
-          {% if can(role, "finding.write") %}
-          <a href="/library" {{ 'aria-current=page' if lib_current }}>Findings library</a>
-          <a href="/library/templates" {{ 'aria-current=page' if path.startswith('/library/templates') }}>Report templates</a>
-          {% endif %}
-          {% if can(role, "share.manage") %}
-          <a href="/shares" {{ 'aria-current=page' if path == '/shares' or path.startswith('/shares/') }}>Share links</a>
-          {% endif %}
-          {% endif %}
-          <div class="menu-label">Ops</div>
-          <a href="/dashboard" {{ 'aria-current=page' if path == '/dashboard' }}>Metrics dashboard</a>
-          <a href="/tuning/false-positives" {{ 'aria-current=page' if path == '/tuning/false-positives' }}>False-positive rates</a>
-          {% if role in ("admin", "lead") %}
-          <a href="/users" {{ 'aria-current=page' if path == '/users' or path.startswith('/users/') }}>Users</a>
-          <a href="/settings/alerts" {{ 'aria-current=page' if path.startswith('/settings/alerts') }}>Email alerts</a>
-          <a href="/settings/ai" {{ 'aria-current=page' if path.startswith('/settings/ai') }}>AI provider</a>
-          <a href="/settings/domain-ownership" {{ 'aria-current=page' if path.startswith('/settings/domain-ownership') }}>Domain ownership</a>
-          {% endif %}
-          {% if can(role, "certification.manage") %}
-          <a href="/settings/certification-authority" {{ 'aria-current=page' if path.startswith('/settings/certification-authority') }}>Certification Authority</a>
-          {% endif %}
-          {% if can(role, "ownership.configure") %}
-          <a href="/settings/ownership" {{ 'aria-current=page' if path.startswith('/settings/ownership') }}>Ownership validity</a>
-          {% endif %}
-          {% if can(role, "credits.read") %}
-          <a href="/credits" {{ 'aria-current=page' if path.startswith('/credits') }}>Organization credits</a>
-          {% endif %}
-          <a href="/portal" {{ 'aria-current=page' if path == '/portal' or path.startswith('/portal/') }}>Client portal</a>
-          {% if can(role, "subscription.administer") %}
-          <div class="menu-label">Billing administration</div>
-          <a href="/admin/plans" {{ 'aria-current=page' if path.startswith('/admin/plans') }}>Plans</a>
-          <a href="/admin/subscriptions" {{ 'aria-current=page' if path.startswith('/admin/subscriptions') or path.startswith('/admin/tenants') }}>Subscriptions</a>
-          <a href="/admin/billing/events" {{ 'aria-current=page' if path.startswith('/admin/billing') }}>Billing events</a>
-          {% endif %}
-          <div class="menu-sep" role="separator"></div>
-          <a href="/docs">API docs</a>
-        </div>
+        <summary class="dock-btn" title="More" aria-label="More">{{ icon_more() }}</summary>
+        <div class="menu-pop">{{ more_menu_links() }}</div>
       </details>
       {% else %}
-      <a class="dock-btn" href="/portal" title="{{ "Auditor view" if role == "auditor" else "Client portal" }}" aria-label="{{ "Auditor view" if role == "auditor" else "Client portal" }}" {{ 'aria-current=page' if path == '/portal' or path.startswith('/portal/') }}><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></a>
-      {% if ent %}<a class="dock-btn" href="/account/subscription" title="Subscription" aria-label="Subscription" {{ 'aria-current=page' if path.startswith('/account/subscription') }}><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/></svg></a>{% endif %}
+      <a class="dock-btn" href="/portal" title="{% if role == 'auditor' %}Auditor view{% else %}Client portal{% endif %}" aria-label="{% if role == 'auditor' %}Auditor view{% else %}Client portal{% endif %}" {{ 'aria-current=page' if portal_current }}>{{ icon_portal() }}</a>
+      {% if ent %}<a class="dock-btn" href="/account/subscription" title="Subscription" aria-label="Subscription" {{ 'aria-current=page' if path.startswith('/account/subscription') }}>{{ icon_sub() }}</a>{% endif %}
       {% endif %}
       <span class="dock-sep" aria-hidden="true"></span>
       {% if staff and can(role, "engagement.create") and path != "/engagements/new" %}
       {% if feature_allowed(ent, "engagement.create") %}
-      <a class="dock-btn dock-new" href="/engagements/new" title="New engagement" aria-label="New engagement"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a>
+      <a class="dock-btn dock-new" href="/engagements/new" title="New engagement" aria-label="New engagement">{{ icon_new() }}</a>
       {% else %}
-      <a class="dock-btn dock-new is-locked" href="/pricing" title="Creating engagements needs a paid subscription - view plans" aria-label="New engagement (locked: subscription required). View plans"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span class="sr-only">New engagement - view plans</span></a>
+      <a class="dock-btn dock-new is-locked" href="/pricing" title="Creating engagements needs a paid subscription - view plans" aria-label="New engagement (locked: subscription required). View plans">{{ icon_lock() }}<span class="sr-only">New engagement - view plans</span></a>
       {% endif %}
       {% endif %}
+      {{ chrome_controls(compact=true) }}
       <details class="dock-menu dock-account" data-menu>
         <summary class="dock-avatar" aria-label="Account menu" title="{{ actor }}"><span aria-hidden="true">{{ initials }}</span></summary>
-        <div class="menu-pop menu-pop-end">
-          <div class="menu-user"><strong>{{ actor }}</strong><span>{% if role %}{{ role_labels.get(role, role) }}{% endif %}</span></div>
-          {% if ent %}<a href="/account/subscription" {{ 'aria-current=page' if path.startswith('/account/subscription') }}>Subscription &amp; billing <span class="menu-hint">{{ ent.plan_name }}</span></a>{% endif %}
-          <a href="/pricing" {{ 'aria-current=page' if path.startswith('/pricing') }}>Plans &amp; pricing</a>
-          {% if org_credits and staff %}
-          <a href="/credits" class="menu-credits{{ ' is-exhausted' if org_credits.exhausted }}" title="{{ org_credits.label }}">{{ org_credits.balance }} / {{ org_credits.grant_total }} credits{% if not org_credits.enforcement %} (info){% endif %}</a>
-          {% elif can(role, "credits.read") %}
-          <a href="/credits">Organization credits</a>
-          {% endif %}
-          <div class="menu-sep" role="separator"></div>
-          <form method="post" action="/logout">
-            <input type="hidden" name="next" value="/login">
-            <button type="submit" class="menu-signout">Sign out</button>
-          </form>
-        </div>
+        <div class="menu-pop menu-pop-end">{{ account_menu_links() }}</div>
       </details>
     </nav>
   </div>
-</div>
+</div>{# /.app #}
 <div class="cmdk" id="cmdk" hidden data-eng-base="{{ '/engagements/' if staff else '/portal/engagements/' }}" data-findings="{{ '1' if can(role, 'finding.read') else '0' }}">
   <div class="cmdk-back" data-cmdk-close></div>
   <div class="cmdk-box" role="dialog" aria-modal="true" aria-label="Command palette">
     <div class="cmdk-q">
-      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      {{ icon_search() }}
       <input id="cmdk-input" type="text" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search engagements, findings, pages…">
       <button type="button" class="cmdk-clear" aria-label="Clear search" hidden>&times;</button>
       <kbd>esc</kbd>
