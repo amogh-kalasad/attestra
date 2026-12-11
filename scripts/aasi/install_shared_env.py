@@ -91,15 +91,71 @@ def venv_python(root: Path) -> Path:
     return root / "venv" / "bin" / "python"
 
 
-def ensure_venv(root: Path) -> Path:
+def venv_has_pip(py: Path) -> bool:
+    """Return True when ``python -m pip --version`` works in this interpreter."""
+    proc = subprocess.run(
+        [str(py), "-m", "pip", "--version"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.returncode == 0
+
+
+def ensure_pip(py: Path) -> None:
+    """Bootstrap pip into a venv that has Python but no ``pip`` module.
+
+    Common on minimal distro images and venvs created with ``--without-pip``,
+    or when ``python3-venv`` / ensurepip was incomplete at create time.
+    """
+    if venv_has_pip(py):
+        return
+    print(f"==> Bootstrapping pip into {py} (ensurepip)")
+    boot = subprocess.run(
+        [str(py), "-m", "ensurepip", "--upgrade"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if boot.returncode != 0 or not venv_has_pip(py):
+        detail = ((boot.stdout or "") + (boot.stderr or "")).strip() or "ensurepip failed"
+        raise SystemExit(
+            f"Shared venv at {py} has no pip and ensurepip could not install it.\n"
+            f"{detail}\n"
+            "Fix on the host, then re-run:\n"
+            "  1. sudo apt-get install -y python3-venv python3-pip\n"
+            "  2. python3 scripts/aasi/install_shared_env.py --root … --force-venv\n"
+            "Or remove the broken tree:  rm -rf <root>/venv"
+        )
+    print("OK: pip bootstrapped via ensurepip")
+
+
+def ensure_venv(root: Path, *, force: bool = False) -> Path:
     py = venv_python(root)
+    venv_dir = root / "venv"
+    if force and venv_dir.exists():
+        print(f"==> Removing existing venv (--force-venv): {venv_dir}")
+        shutil.rmtree(venv_dir)
+        py = venv_python(root)
     if py.is_file():
         print(f"OK: existing venv python {py}")
+        ensure_pip(py)
         return py
-    print(f"==> Creating single shared venv at {root / 'venv'}")
-    subprocess.run([sys.executable, "-m", "venv", str(root / "venv")], check=True)
-    if not py.is_file():
-        raise SystemExit(f"venv created but python missing: {py}")
+    print(f"==> Creating single shared venv at {venv_dir}")
+    # Prefer pip-enabled venvs; some distros still omit pip without ensurepip later.
+    create = subprocess.run(
+        [sys.executable, "-m", "venv", str(venv_dir)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if create.returncode != 0 or not py.is_file():
+        detail = ((create.stdout or "") + (create.stderr or "")).strip()
+        raise SystemExit(
+            f"venv create failed for {venv_dir}.\n{detail}\n"
+            "On Debian/Ubuntu install: sudo apt-get install -y python3-venv python3-pip"
+        )
+    ensure_pip(py)
     return py
 
 
@@ -224,6 +280,7 @@ def pip_install_ai_scanners(py: Path, *, upgrade_pip: bool) -> int:
     Policy: keep openai 3.x for PyRIT; install Garak without pulling openai<3;
     Attestra Garak runs REST (Anthropic/LiteLLM packages present for generators).
     """
+    ensure_pip(py)
     if upgrade_pip:
         print("==> Upgrading pip in shared venv")
         subprocess.run([str(py), "-m", "pip", "install", "--upgrade", "pip"], check=True)
@@ -546,6 +603,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="Only ensure layout + Node (unless --skip-node) + npm Promptfoo + manifests",
     )
     p.add_argument("--force-node", action="store_true", help="Re-download Node even if present")
+    p.add_argument(
+        "--force-venv",
+        action="store_true",
+        help="Delete <root>/venv and recreate it (use when pip/ensurepip is broken)",
+    )
     p.add_argument("--no-upgrade-pip", action="store_true", help="Do not upgrade pip first")
     return p.parse_args(argv)
 
@@ -561,7 +623,7 @@ def main(argv: list[str] | None = None) -> int:
     py: Path | None = None
     rc = 0
     if not args.skip_python:
-        py = ensure_venv(root)
+        py = ensure_venv(root, force=args.force_venv)
         # Guard: never create a second venv name.
         if (root / "venv-scanners").exists() or (root / "scanner-venv").exists():
             raise SystemExit("Extra scanner venv directories are forbidden under the shared root.")

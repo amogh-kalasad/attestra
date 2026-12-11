@@ -71,6 +71,14 @@ Useful flags:
 | `--skip-promptfoo` | Skip npm install |
 | `--promptfoo-only` | Layout + Node (unless skipped) + Promptfoo + manifests |
 | `--force-node` | Re-download Node |
+| `--force-venv` | Delete `<root>/venv` and recreate (broken / pip-less venv) |
+
+If install fails with `No module named pip`, the venv was created without pip. The installer now runs `ensurepip` automatically; if that still fails on Debian/Ubuntu:
+
+```bash
+sudo apt-get install -y python3-venv python3-pip
+python3 scripts/aasi/install_shared_env.py --root /opt/attestra/runtime --force-venv --force-node
+```
 
 Promptfoo-only wrapper:
 

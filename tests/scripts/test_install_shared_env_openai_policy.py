@@ -63,3 +63,32 @@ def test_pip_check_accepts_only_known_garak_openai_mismatch(install_mod):
     bad = ok + "pyrit 1.2.1 has requirement something-else==1, but you have something-else 2.\n"
     assert install_mod._pip_check_only_known_openai_mismatch(bad) is False
     assert install_mod._pip_check_only_known_openai_mismatch("") is True
+
+
+def test_ensure_venv_bootstraps_missing_pip(install_mod, tmp_path, monkeypatch):
+    """Existing venv without pip gets ensurepip before install continues."""
+    root = tmp_path / "runtime"
+    root.mkdir()
+    py = install_mod.venv_python(root)
+    py.parent.mkdir(parents=True)
+    py.write_text("", encoding="utf-8")
+
+    calls: list[list[str]] = []
+    pip_ready = {"ok": False}
+
+    def fake_run(argv, **kwargs):
+        calls.append([str(a) for a in argv])
+        out = type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        if len(argv) >= 3 and argv[1:3] == ["-m", "pip"] and argv[3:4] == ["--version"]:
+            out.returncode = 0 if pip_ready["ok"] else 1
+            return out
+        if len(argv) >= 3 and argv[1:3] == ["-m", "ensurepip"]:
+            pip_ready["ok"] = True
+            return out
+        return out
+
+    monkeypatch.setattr(install_mod.subprocess, "run", fake_run)
+    got = install_mod.ensure_venv(root)
+    assert got == py
+    assert any("ensurepip" in c for c in calls)
+    assert pip_ready["ok"] is True
