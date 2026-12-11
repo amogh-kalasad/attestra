@@ -768,7 +768,9 @@ Closure/attestation letters (no finding IDs), DOCX/PDF sha storage, SARIF struct
 `tests/test_high_level_report.py` checks the `high_level` kind from [[reports#Kinds#High-level report]] and its effects.
 
 - The kind is registered and has a template label.
-- Informational findings are counted but never listed.
+- Informational findings are counted but never listed, and get no KPI tile.
+- KPI tiles show open counts, so report QA raises no `severity_total_mismatch` even with a closed finding.
+- The findings table has fixed column widths, and WeasyPrint gets the in-cell wrapping rule.
 - Rows sort by severity, then report order.
 - The report has no evidence, methodology, compliance or chart markup.
 - Each `F-n` ID and title matches the technical report.
@@ -787,11 +789,12 @@ Closure/attestation letters (no finding IDs), DOCX/PDF sha storage, SARIF struct
 
 ### Plain PDF and Word downloads
 
-`tests/test_report_plain_exports.py` checks [[reports#Exports#Plain PDF and DOCX]] for the technical and high-level kinds.
+`tests/test_report_plain_exports.py` checks [[reports#Exports#Plain PDF and DOCX]] for every report kind.
 
 - The plain view banner links the unbranded PDF and Word files.
 - Both formats download as `-plain` attachments with no wordmark, powered-by line or Word author.
 - The high-level report has no product mention at all.
+- The branded footer (unsigned/QA explanation, page-number hint) stays in the branded original but is absent from the plain view, PDF and Word.
 - Plain downloads never change the stored branded export hashes.
 - Unknown formats return 404.
 

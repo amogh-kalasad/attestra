@@ -7,7 +7,7 @@ from html import unescape
 from pathlib import Path
 from types import SimpleNamespace
 
-ROW_RE = re.compile(r'<td class="mono">(F-\d+)</td>\s*<td>(.*?)</td>', re.S)
+ROW_RE = re.compile(r'<td class="hl-id">(F-\d+)</td>\s*<td>(.*?)</td>', re.S)
 
 
 def _body(html: str) -> str:
@@ -77,7 +77,8 @@ def test_high_level_report_has_summary_and_no_evidence(loaded):
 
     assert "findings summary report" in body.lower()  # cover title
     assert 'id="summary"' in body and 'id="findings"' in body
-    assert "count only" in body  # informational shown as a count
+    assert "counted only, not listed" in body  # informational shown as a count in text
+    assert 'sev-info">' not in body.split('id="findings"')[0]  # no Info KPI tile
     assert ROW_RE.search(body), "expected at least one finding row"
     # Nothing from the evidence / methodology / compliance parts of the technical report.
     for marker in ('class="http-pair"', "<figure", 'class="fig-caption"', "Compliance readiness",
@@ -101,6 +102,37 @@ def test_high_level_ids_match_technical_report(loaded):
         title = unescape(title).strip()
         # Same F-number and title appear together in the technical report.
         assert re.search(re.escape(fid) + r"\b.{0,400}?" + re.escape(title), tech_body, re.S), (fid, title)
+
+
+def test_high_level_passes_report_qa_severity_totals(loaded):
+    """KPI tiles show open counts, so report QA's severity check agrees even with closed rows."""
+    from attestra import db, services
+    from attestra.models import Finding
+    from attestra.reports import generate_report
+    from attestra.reports.qa.runner import run_report_qa
+
+    with db.session() as s:
+        ranked = [f for f in services.list_findings(s, loaded) if f.severity != "info"]
+        assert ranked
+        s.get(Finding, ranked[0].id).status = "fixed"  # a closed finding must not count as open
+    with db.session() as s:
+        r = generate_report(s, loaded, kind="high_level", actor="tester")
+        result = run_report_qa(s, r.id)
+    codes = [i.code for i in result.issues]
+    assert "severity_total_mismatch" not in codes, [i.message for i in result.issues]
+
+
+def test_high_level_findings_table_fits_pdf_page():
+    """Fixed column widths + in-cell wrapping keep the list inside the page (WeasyPrint)."""
+    from attestra.reports.pdf import prepare_html
+
+    base = (Path(__file__).resolve().parents[1] / "attestra" / "reports" / "templates"
+            / "_base.html.j2").read_text(encoding="utf-8")
+    assert ".high-level-findings { table-layout: fixed;" in base
+    assert ".high-level-findings .hl-id { white-space: nowrap;" in base
+    out = prepare_html("<html><head><style></style></head><body><p>x</p></body></html>",
+                       kind="high_level", draft=False, for_engine="weasyprint")
+    assert "td, th { overflow-wrap: anywhere; }" in out
 
 
 def test_high_level_exports_pdf_and_docx(loaded):

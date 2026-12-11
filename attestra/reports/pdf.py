@@ -1197,6 +1197,11 @@ def prepare_html(html: str, *, kind: str, draft: bool, for_engine: str = "xhtml2
             f".cover {{ page-break-after: always; border-bottom: none; }}"
             f"h1, h2, h3 {{ color: {NAVY}; }}"
             f".brand {{ color: {ACCENT}; }}"
+            # Auto table layout sizes columns to their longest unbreakable word, so one long
+            # token (TLS cipher name, URL) pushed tables past the right page edge and clipped
+            # text. ``anywhere`` lets cells wrap such tokens; normal words still break at spaces.
+            "td, th { overflow-wrap: anywhere; }"
+            "table { max-width: 100%; }"
         )
         if draft:
             extra_css += (

@@ -41,27 +41,56 @@ def _assert_unbranded(text: str, kind: str) -> None:
     assert not re.search(r"(?i)generated\s+[^.\n]{0,120}\bwith\s+attestra", text)  # powered-by footer
     if kind == "high_level":
         assert not re.search(r"(?i)\battestra\b", text)
+    # The branded sign-off footer (generated-by line, unsigned/QA explanation, page-number
+    # hint) is shown on branded copies only.
+    flat = re.sub(r"\s+", " ", text)
+    for phrase in _BRANDED_FOOTER_PHRASES:
+        assert phrase not in flat, phrase
+
+
+_BRANDED_FOOTER_PHRASES = (
+    "While this generation is unsigned",
+    "not yet printed below",
+    "Page numbers appear when printed",
+)
+
+
+def _all_kinds():
+    from attestra.reports.render import KINDS
+
+    return list(KINDS)
 
 
 # @lat: [[tests#Phase 4 report tests#Plain PDF and Word downloads]]
-@pytest.mark.parametrize("kind", ["technical", "high_level"])
+@pytest.mark.parametrize("kind", _all_kinds())
 def test_plain_pdf_and_docx_downloads(client, loaded, kind):
+    from html import unescape
+    from pathlib import Path
+
     from attestra import db
     from attestra.reports import generate_report
 
     with db.session() as s:
-        rid = generate_report(s, loaded, kind=kind, actor="tester").id
+        extra = {"framework": "pci_dss_4"} if kind == "compliance" else {}
+        r = generate_report(s, loaded, kind=kind, actor="tester", **extra)
+        rid, sealed = r.id, Path(r.path).read_text(encoding="utf-8")
     _login(client)
+    if kind not in ("closure_letter", "attestation_letter"):
+        assert "Page numbers appear when printed" in sealed  # branded original keeps the footer
+    assert "While this generation is unsigned" in sealed
 
     # The plain view banner offers the unbranded PDF / Word downloads.
     page = client.get(f"/reports/{rid}?branding=plain")
     assert page.status_code == 200
     assert f"/reports/{rid}/export/pdf?branding=plain" in page.text
     assert f"/reports/{rid}/export/docx?branding=plain" in page.text
+    flat_page = re.sub(r"\s+", " ", unescape(page.text))
+    for phrase in _BRANDED_FOOTER_PHRASES:
+        assert phrase not in flat_page, phrase
 
     pdf = client.get(f"/reports/{rid}/export/pdf?branding=plain")
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
-    assert f"-{kind}-v1-plain.pdf" in pdf.headers["content-disposition"]
+    assert re.search(rf"-{kind}-(?:[a-z0-9_]+-)?v1-plain\.pdf", pdf.headers["content-disposition"])
     _assert_unbranded(_pdf_text(pdf.content), kind)
 
     docx = client.get(f"/reports/{rid}/export/docx?branding=plain")

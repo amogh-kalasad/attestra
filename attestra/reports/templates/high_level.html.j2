@@ -17,20 +17,21 @@
 {% endif %}
 </p>
 
+{# KPI tiles show OPEN counts (same meaning as the technical/executive KPIs and report QA
+   check_severity_totals); totals and the informational count stay as plain text, not tiles. #}
 <div class="kpis">
   {% for s in hl_severities %}
-  <div class="kpi"><span class="sev sev-{{ s }}">{{ s|severity_label }}</span><b>{{ hl_by_sev.get(s, 0) }}</b>{{ hl_open_by_sev.get(s, 0) }} open</div>
+  <div class="kpi"><span class="sev sev-{{ s }}">{{ s|severity_label }}</span><b>{{ hl_open_by_sev.get(s, 0) }}</b>open of {{ hl_by_sev.get(s, 0) }}</div>
   {% endfor %}
-  <div class="kpi"><span class="sev sev-info">{{ "info"|severity_label }}</span><b>{{ hl_informational }}</b>count only</div>
 </div>
-<p class="meta">Total findings: {{ hl_total }} ({{ hl_open }} open). Informational observations ({{ hl_informational }}) are counted here and not listed below.</p>
+<p class="meta">Total findings: {{ hl_total }} ({{ hl_open }} open). Informational observations: {{ hl_informational }} (counted only, not listed below).</p>
 
 <h2 id="findings">Findings</h2>
 <table class="high-level-findings">
   <tr><th>ID</th><th>Finding</th><th>Severity</th><th>Asset / location</th><th>Status</th><th>Recommended fix</th></tr>
   {% for f in hl_findings %}
   <tr>
-    <td class="mono">{{ flabel(f) }}</td>
+    <td class="hl-id">{{ flabel(f) }}</td>
     <td>{{ f.title }}</td>
     <td><span class="sev sev-{{ f.severity }}">{{ f.severity|severity_label }}</span></td>
     <td class="mono">{{ (f.location or "")|truncate(90, True, '…')|param_label }}</td>
