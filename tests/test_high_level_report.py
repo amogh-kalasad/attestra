@@ -78,12 +78,73 @@ def test_high_level_report_has_summary_and_no_evidence(loaded):
     assert "findings summary report" in body.lower()  # cover title
     assert 'id="summary"' in body and 'id="findings"' in body
     assert "counted only, not listed" in body  # informational shown as a count in text
-    assert 'sev-info">' not in body.split('id="findings"')[0]  # no Info KPI tile
+    assert '<div class="kpi"><span class="sev sev-info">' not in body  # no Info KPI tile
     assert ROW_RE.search(body), "expected at least one finding row"
-    # Nothing from the evidence / methodology / compliance parts of the technical report.
+    # No evidence images, PoC pairs, per-finding cards or compliance tables.
     for marker in ('class="http-pair"', "<figure", 'class="fig-caption"', "Compliance readiness",
-                   'id="methodology"', "<svg"):
+                   'class="finding ', "<svg"):
         assert marker not in body, marker
+
+
+SECTION_IDS = [
+    ("document-control", "Document control"), ("scope", "Scope and authorization"),
+    ("methodology", "Methodology and data sources"), ("standards", "Standards and test types"),
+    ("risk-legend", "Risk Rating Legend"), ("summary", "Executive summary"),
+    ("findings-overview", "Findings overview"), ("findings", "Detailed findings"),
+    ("automated-testing-evidence", "Automated testing evidence"),
+    ("disclaimer", "Assumptions, limitations and confidentiality"),
+    ("retesting", "Retesting information"), ("conclusion", "Conclusion"),
+]
+
+
+def test_high_level_has_contents_and_all_sections_in_order(loaded):
+    from attestra import db
+    from attestra.reports import generate_report
+
+    with db.session() as s:
+        r = generate_report(s, loaded, kind="high_level", actor="tester")
+        body = _body(Path(r.path).read_text(encoding="utf-8"))
+
+    toc = re.search(r'<nav class="toc" id="toc">(.*?)</nav>', body, re.S).group(1)
+    assert re.findall(r'href="#([a-z-]+)"', toc) == [sid for sid, _ in SECTION_IDS]
+    positions = []
+    for n, (sid, title) in enumerate(SECTION_IDS, 1):
+        m = re.search(rf'<h2 id="{sid}">{n}\. {re.escape(title)}</h2>', body)
+        assert m, (sid, title)
+        positions.append(m.start())
+    assert positions == sorted(positions)
+    # Signing rewrites these exact Document control placeholders (same as the technical report).
+    from attestra.reports.render import _polish_signed_placeholders
+
+    signed = _polish_signed_placeholders(body, qa_by="qa.reviewer", approved_by="lead.signer")
+    dc = signed.split('id="document-control"', 1)[1].split("</table>", 1)[0]
+    assert "Signed (this generation)" in dc and "qa.reviewer" in dc and "lead.signer" in dc
+    assert "Pending QA (DRAFT)" not in dc and "Pending approval (DRAFT)" not in dc
+
+
+def test_high_level_automated_summary_counts_without_images():
+    from attestra.reports.render import _high_level_automated_summary
+
+    runs = [{"id": 7, "target": "https://app.example", "status": "COMPLETED", "ended_at": "2026-12-01",
+             "cases": [{"status": "PASSED", "evidence": ["img"]}, {"status": "FINDING"},
+                       {"status": "FAILED"}, {"status": "SKIPPED"}, {"status": "DEFERRED"}]}]
+    (row,) = _high_level_automated_summary(runs)
+    assert (row["total"], row["passed"], row["issues"], row["not_tested"]) == (5, 1, 2, 2)
+    assert "evidence" not in row and "cases" not in row
+    assert _high_level_automated_summary([]) == []
+
+
+def test_weasyprint_contents_lists_sections_with_page_numbers():
+    from attestra.reports.pdf import prepare_html
+
+    html = ('<html><head><style></style></head><body><section class="cover" id="cover"><h1>x</h1></section>'
+            '<nav class="toc" id="toc"><h2>Contents</h2></nav>'
+            '<h2 id="scope">1. Scope</h2><p>a</p><h2 id="findings">2. Detailed findings</h2><p>b</p>'
+            '<h2 id="conclusion">3. Conclusion</h2></body></html>')
+    out = prepare_html(html, kind="high_level", draft=False, for_engine="weasyprint")
+    toc = re.search(r'<ul class="pdf-toc">(.*?)</ul>', out, re.S).group(1)
+    assert re.findall(r'href="#([a-z]+)"', toc) == ["scope", "findings", "conclusion"]
+    assert "target-counter(attr(href), page)" in out
 
 
 def test_high_level_ids_match_technical_report(loaded):

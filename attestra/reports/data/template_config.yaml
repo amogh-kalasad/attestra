@@ -133,8 +133,19 @@ kinds:
     assessment_types: [va, pt, vapt, continuous, retest]
     sections:
       - cover
+      - toc
+      - document_control
+      - scope
+      - methodology
+      - standards
+      - risk_legend
       - summary
+      - findings_overview
       - findings_list
+      - automated_testing
+      - disclaimer
+      - retesting
+      - conclusion
 
 methodology_phases:
   - Planning and authorization

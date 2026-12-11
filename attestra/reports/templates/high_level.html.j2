@@ -1,11 +1,135 @@
 {% extends "_base.html.j2" %}
-{# High-level report: summary + short findings list only. No evidence, PoC, methodology or
-   compliance tables; full detail and evidence live in the technical report (same F-numbers). #}
+{# Findings Summary report: the same section structure as the technical report, kept short.
+   Findings are one row each; no evidence images, PoC or per-finding writeups — those live in
+   the technical report under the same F-numbers. #}
 {% block title %}Findings Summary Report{% endblock %}
 {% block body %}
-<h2 id="summary">Summary</h2>
-<p class="meta"><b>{{ eng.name|words_title }}</b> · {{ type_label }} · Window {{ eng.window_start or "n/a" }} to {{ eng.window_end or "n/a" }}</p>
+{% set sec = namespace(n=0) %}
+<nav class="toc" id="toc">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#document-control">Document control</a></li>
+    <li><a href="#scope">Scope and authorization</a></li>
+    <li><a href="#methodology">Methodology and data sources</a></li>
+    <li><a href="#standards">Standards and test types</a></li>
+    <li><a href="#risk-legend">Risk Rating Legend</a></li>
+    <li><a href="#summary">Executive summary</a></li>
+    <li><a href="#findings-overview">Findings overview</a></li>
+    <li><a href="#findings">Detailed findings</a></li>
+    <li><a href="#automated-testing-evidence">Automated testing evidence</a></li>
+    <li><a href="#disclaimer">Assumptions, limitations and confidentiality</a></li>
+    <li><a href="#retesting">Retesting information</a></li>
+    <li><a href="#conclusion">Conclusion</a></li>
+  </ol>
+</nav>
 
+{# Same placeholder markup as the technical report: signing (_polish_signed_html) replaces
+   these exact anchors with the recorded QA reviewer and signer. #}
+{% set sec.n = sec.n + 1 %}<h2 id="document-control">{{ sec.n }}. Document control</h2>
+<table>
+  <tr><th>Version</th><th>Status</th><th>Generated</th><th>Author</th><th>QA</th><th>Approved</th><th>Change</th><th>SHA-256</th></tr>
+  <tr>
+    <td>v{{ version }}</td>
+    <td>Draft (this generation)</td>
+    <td>{{ generated_at|format_date }}</td>
+    <td>{{ generated_by }}</td>
+    <td>Pending QA (DRAFT)</td>
+    <td>Pending approval (DRAFT)</td>
+    <td>Draft generated</td>
+    <td class="mono">pending freeze</td>
+  </tr>
+  {% for r in report_history %}
+  <tr>
+    <td>v{{ r.version }}</td>
+    <td>{{ r.status|status_label }}</td>
+    <td>{{ r.generated_at|format_date if r.generated_at else "—" }}</td>
+    <td>{{ r.generated_by }}</td>
+    <td>{% if r.qa_by %}{{ r.qa_by }}{% elif r.status in ("draft", "submitted", "rejected") %}Pending QA (DRAFT){% else %}—{% endif %}</td>
+    <td>{% if r.approved_by %}{{ r.approved_by }}{% elif r.status == "signed" %}—{% elif r.status == "qa_approved" %}Pending signature{% else %}Pending approval (DRAFT){% endif %}</td>
+    <td>{{ r.change or "—" }}</td>
+    <td class="mono">{{ r.sha256[:16] }}…</td>
+  </tr>
+  {% endfor %}
+</table>
+{% if contact_name or contact_email %}
+<p class="meta">Tester / client contact: {{ contact_name or "—" }}{% if contact_email %} · {{ contact_email }}{% endif %}</p>
+{% endif %}
+
+{% set sec.n = sec.n + 1 %}<h2 id="scope">{{ sec.n }}. Scope and authorization</h2>
+<div class="meta">Type: {{ type_label }} · Window: {{ eng.window_start or "n/a" }} to {{ eng.window_end or "n/a" }} · Frameworks: {{ eng.frameworks|frameworks_label }}</div>
+<table>
+  <tr><th>Environment URL</th><th>Type</th><th>Environment</th><th>Criticality</th><th>Exposure</th><th>Test types</th></tr>
+  {% for a in eng.assets %}
+  <tr>
+    <td class="mono">{{ a.identifier }}</td>
+    <td>{{ asset_kind_label(a.kind) if asset_kind_label is defined else a.kind }}</td>
+    <td>{{ a.environment|environment_label }}</td>
+    <td>{{ a.criticality }}/5</td>
+    <td>{{ effective_exposure_label(a) if effective_exposure_label is defined else a.exposure|exposure_label }}</td>
+    <td>{% if a.test_types %}{% if test_type_label is defined %}{% for k in a.test_types %}{{ test_type_label(k) }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}{{ a.test_types|join(", ") }}{% endif %}{% else %}—{% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="6">No assets recorded.</td></tr>{% endfor %}
+</table>
+<table>
+  <tr><th>Authorization document</th><th>Signer</th><th>Valid</th><th>Environments</th></tr>
+  {% for a in authorizations %}
+  <tr>
+    <td>{{ a.document_name }}</td>
+    <td>{{ a.signer }}</td>
+    <td>{{ a.signed_on }} to {{ a.expires_on }}</td>
+    <td>{% if a.environments %}{% for env in a.environments %}{{ env|environment_label }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}{{ "all"|environment_label }}{% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="4">No signed authorization recorded.</td></tr>{% endfor %}
+</table>
+
+{% set sec.n = sec.n + 1 %}<h2 id="methodology">{{ sec.n }}. Methodology and data sources</h2>
+<ol>
+  {% for phase in methodology_phases %}
+  <li>{{ phase }}</li>
+  {% endfor %}
+</ol>
+<p>Automated assessment results were imported from the tools below, normalized to a common schema, de-duplicated by fingerprint
+and ranked by risk. Manual validation follows the OWASP Web Security Testing Guide (WSTG); a finding is marked <em>validated</em>
+only after a named tester confirms it with evidence.</p>
+<table>
+  <tr><th>Tool</th><th>Version</th></tr>
+  {% for row in tools_and_versions %}
+  <tr><td>{{ row.tool|tool_label }}</td><td class="mono">{{ row.version }}</td></tr>
+  {% else %}
+  <tr><td colspan="2">No tools recorded for this engagement yet.</td></tr>
+  {% endfor %}
+</table>
+<p class="meta">{{ plural(imports|length, "result file") }} imported{% if scan_history %} · {{ plural(scan_history|length, "scan run") }} recorded{% endif %}. Import hashes and the full scan history are in the technical report.</p>
+
+{% set sec.n = sec.n + 1 %}<h2 id="standards">{{ sec.n }}. Standards and test types</h2>
+{% if test_types %}
+<table>
+  <tr><th>Test type</th><th>Standard</th></tr>
+  {% for t in test_types %}
+  <tr><td>{{ t.label }}</td><td>{{ t.standard }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="meta">No explicit test types recorded on assets; defaults apply per asset kind when scans run.</p>
+{% endif %}
+{% if standards %}
+<p><b>Standards referenced:</b> {{ standards|join("; ") }}</p>
+{% endif %}
+
+{% set sec.n = sec.n + 1 %}<h2 id="risk-legend">{{ sec.n }}. Risk Rating Legend</h2>
+<p class="meta"><b>Technical severity</b> (Critical–Info) follows CVSS score bands and is the severity of record for each finding.</p>
+<table>
+  <tr><th>Severity</th><th>CVSS range</th></tr>
+  {% for s in severities %}
+  <tr>
+    <td><span class="sev sev-{{ s }}">{{ s|severity_label }}</span></td>
+    <td>{{ cvss_legend.get(s, "—") }}</td>
+  </tr>
+  {% endfor %}
+</table>
+
+{% set sec.n = sec.n + 1 %}<h2 id="summary">{{ sec.n }}. Executive summary</h2>
+<p class="meta"><b>{{ eng.name|words_title }}</b> · {{ type_label }} · Window {{ eng.window_start or "n/a" }} to {{ eng.window_end or "n/a" }}</p>
 {% set crit_high_open = hl_open_by_sev.get("critical", 0) + hl_open_by_sev.get("high", 0) %}
 <p class="note">
 {% if hl_total == 0 %}
@@ -16,7 +140,6 @@
   {{ plural(hl_total, "finding") }} identified; {{ plural(crit_high_open, "Critical or High-severity issue") }} {{ "remains" if crit_high_open == 1 else "remain" }} open and should be fixed first.
 {% endif %}
 </p>
-
 {# KPI tiles show OPEN counts (same meaning as the technical/executive KPIs and report QA
    check_severity_totals); totals and the informational count stay as plain text, not tiles. #}
 <div class="kpis">
@@ -24,9 +147,23 @@
   <div class="kpi"><span class="sev sev-{{ s }}">{{ s|severity_label }}</span><b>{{ hl_open_by_sev.get(s, 0) }}</b>open of {{ hl_by_sev.get(s, 0) }}</div>
   {% endfor %}
 </div>
-<p class="meta">Total findings: {{ hl_total }} ({{ hl_open }} open). Informational observations: {{ hl_informational }} (counted only, not listed below).</p>
 
-<h2 id="findings">Findings</h2>
+{% set sec.n = sec.n + 1 %}<h2 id="findings-overview">{{ sec.n }}. Findings overview</h2>
+<table class="hl-overview">
+  <tr><th>Severity</th><th>Total</th><th>Open</th><th>Closed</th></tr>
+  {% for s in hl_severities %}
+  <tr>
+    <td><span class="sev sev-{{ s }}">{{ s|severity_label }}</span></td>
+    <td>{{ hl_by_sev.get(s, 0) }}</td>
+    <td>{{ hl_open_by_sev.get(s, 0) }}</td>
+    <td>{{ hl_by_sev.get(s, 0) - hl_open_by_sev.get(s, 0) }}</td>
+  </tr>
+  {% endfor %}
+  <tr><td><b>Total</b></td><td><b>{{ hl_total }}</b></td><td><b>{{ hl_open }}</b></td><td><b>{{ hl_total - hl_open }}</b></td></tr>
+</table>
+<p class="meta">Informational observations: {{ hl_informational }} (counted only, not listed below). False positives excluded: {{ false_positives }}.</p>
+
+{% set sec.n = sec.n + 1 %}<h2 id="findings">{{ sec.n }}. Detailed findings</h2>
 <table class="high-level-findings">
   <tr><th>ID</th><th>Finding</th><th>Severity</th><th>Asset / location</th><th>Status</th><th>Recommended fix</th></tr>
   {% for f in hl_findings %}
@@ -43,4 +180,58 @@
   {% endfor %}
 </table>
 <p class="meta">Full descriptions, evidence and step-by-step remediation for each finding are in the technical report under the same ID.</p>
+
+{% set sec.n = sec.n + 1 %}<h2 id="automated-testing-evidence">{{ sec.n }}. Automated testing evidence</h2>
+{% if hl_automated %}
+<p class="meta">Case counts per automated security test run. Skipped, deferred or blocked cases count as not tested, never as passed. Evidence images are in the technical report.</p>
+<table>
+  <tr><th>Run</th><th>Target</th><th>Status</th><th>Finished</th><th>Cases</th><th>Passed</th><th>Failed / finding</th><th>Not tested</th></tr>
+  {% for run in hl_automated %}
+  <tr>
+    <td>#{{ run.id }}</td>
+    <td class="mono">{{ run.target }}</td>
+    <td>{{ run.status|status_label }}</td>
+    <td>{{ run.ended_at or "—" }}</td>
+    <td>{{ run.total }}</td>
+    <td>{{ run.passed }}</td>
+    <td>{{ run.issues }}</td>
+    <td>{{ run.not_tested }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>No automated security test runs are recorded on this engagement. Results come from the imported tool output listed under Methodology and data sources.</p>
+{% endif %}
+
+{% set sec.n = sec.n + 1 %}<h2 id="disclaimer">{{ sec.n }}. Assumptions, limitations and confidentiality</h2>
+<p>{{ disclaimer }}</p>
+<ul>
+  <li>Skipped or blocked checks are <em>not</em> passed; incomplete coverage must not be read as a clean result.</li>
+  <li>Unvalidated scanner alerts are <em>not</em> confirmed vulnerabilities until a named tester validates them with evidence.</li>
+  <li>Failed or incomplete scans are not evidence of absence of vulnerabilities.</li>
+  <li>Testing was performed within the authorized scope, window and environments recorded above.</li>
+</ul>
+<p class="meta">This report is confidential to {{ tenant }} and authorized recipients. Do not redistribute without client approval.</p>
+
+{% set sec.n = sec.n + 1 %}<h2 id="retesting">{{ sec.n }}. Retesting information</h2>
+{% if retest_requests %}
+<table>
+  <tr><th>Finding</th><th>Result</th><th>Requested</th><th>Finalized</th></tr>
+  {% for rt in retest_requests %}
+  <tr>
+    <td class="mono">{{ rt.finding_label }}</td>
+    <td>{{ (rt.result or "requested")|status_label }}</td>
+    <td>{{ rt.created_at|format_date if rt.created_at else "—" }}</td>
+    <td>{% if rt.finalized_at %}{{ rt.finalized_at|format_date }}{% else %}—{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>No retest requests are recorded yet. After remediation, request a retest from the engagement findings view or the client portal; a finding is marked fixed only after a retest scan reaches the affected asset and confirms the fix.</p>
+{% endif %}
+
+{% set sec.n = sec.n + 1 %}<h2 id="conclusion">{{ sec.n }}. Conclusion</h2>
+<p>This {{ type_label }} engagement identified {{ plural(findings|length, "reportable finding") }}:
+{{ plural(hl_total, "security finding") }} ({{ hl_open }} open) and {{ plural(hl_informational, "informational observation") }}.
+{% if crit_high_open %}Fix the open Critical and High issues first, then request a retest.{% elif hl_open %}Fix the remaining open issues by severity, then request a retest.{% else %}No security finding remains open at generation time.{% endif %} Full detail and evidence are in the technical report.</p>
 {% endblock %}

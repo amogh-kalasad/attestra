@@ -878,6 +878,24 @@ def _plain(html_frag: str) -> str:
     return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", "", html_frag or ""))).strip()
 
 
+_H2_WITH_ID = re.compile(r'(?is)<h2\b[^>]*\bid="([^"]+)"[^>]*>(.*?)</h2>')
+
+
+def _weasyprint_toc(html: str) -> str:
+    """Contents list for the WeasyPrint copy, built from the report's ``<h2 id>`` headings.
+
+    WeasyPrint has no ``pdf:toc``; page numbers come from CSS ``target-counter`` (see
+    ``prepare_html``). Headings already carry their section numbers, so the list is unnumbered.
+    """
+    items = []
+    for m in _H2_WITH_ID.finditer(html):
+        hid, text = m.group(1), _plain(m.group(2))
+        if text and hid != "toc":
+            items.append(f'<li><a href="#{escape(hid, quote=True)}">{escape(text)}</a></li>')
+    head = '<h2 class="toc-title">Contents</h2>'
+    return head + ('<ul class="pdf-toc">' + "".join(items) + "</ul>" if items else "")
+
+
 def _inject_overview_sev_summary(html: str) -> str:
     """Add compact severity counts + densify overview table on the PDF copy (large lists)."""
     if "overview-sev-summary" in html:
@@ -1154,7 +1172,8 @@ def prepare_html(html: str, *, kind: str, draft: bool, for_engine: str = "xhtml2
             )
         elif for_engine in ("weasyprint", "minimal") and long_enough:
             # Keep the word "Contents" visible without pdf:toc (DOCX builds its own TOC).
-            extras.append('<h2 class="toc-title">Contents</h2>')
+            # Real Contents list with page numbers (target-counter in the WeasyPrint CSS below).
+            extras.append(_weasyprint_toc(out) if for_engine == "weasyprint" else '<h2 class="toc-title">Contents</h2>')
         if 'id="risk-legend"' not in out:
             extras.append(_legend_html())
     if extras:
@@ -1202,6 +1221,10 @@ def prepare_html(html: str, *, kind: str, draft: bool, for_engine: str = "xhtml2
             # text. ``anywhere`` lets cells wrap such tokens; normal words still break at spaces.
             "td, th { overflow-wrap: anywhere; }"
             "table { max-width: 100%; }"
+            ".pdf-toc { list-style: none; padding: 0; margin: 0 0 12px; page-break-after: always; }"
+            ".pdf-toc li { margin: 4px 0; }"
+            ".pdf-toc a { color: inherit; text-decoration: none; }"
+            ".pdf-toc a::after { content: leader('.') target-counter(attr(href), page); }"
         )
         if draft:
             extra_css += (

@@ -1666,6 +1666,36 @@ def _high_level_context(reportable: list) -> dict:
     }
 
 
+_AUTOMATED_PASSED = frozenset({"PASSED"})
+_AUTOMATED_ISSUE = frozenset({"FINDING", "FAILED"})
+
+
+def _high_level_automated_summary(runs: list[dict]) -> list[dict]:
+    """Per-run case counts for the Findings Summary (no evidence images).
+
+    PASSED counts as passed; FINDING / FAILED as an issue; every other status (skipped,
+    deferred, blocked, not tested, error) as not tested, so incomplete work never reads as passed.
+    """
+    # @lat: [[reports#Kinds#High-level report]]
+    out = []
+    for run in runs or []:
+        statuses = [str(c.get("status") or "").upper() for c in run.get("cases") or []]
+        passed = sum(1 for st in statuses if st in _AUTOMATED_PASSED)
+        issues = sum(1 for st in statuses if st in _AUTOMATED_ISSUE)
+        out.append({
+            "id": run.get("id"),
+            "target": run.get("target") or "",
+            "status": run.get("status") or "",
+            "ended_at": run.get("ended_at") or "",
+            "total": len(statuses),
+            "passed": passed,
+            "issues": issues,
+            "not_tested": len(statuses) - passed - issues,
+            "error": run.get("error") or "",
+        })
+    return out
+
+
 def _next_version(s: Session, engagement_id: int, kind: str, framework: str) -> int:
     """Next report version for (engagement, kind, framework)."""
     from attestra.persistence.mongo import report_reads
@@ -1724,6 +1754,7 @@ def render_html(
         )
     if kind == "high_level":
         ctx.update(_high_level_context(ctx["findings"]))
+        ctx["hl_automated"] = _high_level_automated_summary(ctx.get("automated_runs") or [])
     # Generated files are always draft until the separate sign-off workflow completes.
     ctx.update(kind=kind, version=version, generated_by=actor,
                generated_at=generated_at if generated_at is not None else utcnow(), is_draft=True)

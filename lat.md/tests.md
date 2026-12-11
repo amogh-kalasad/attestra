@@ -772,7 +772,10 @@ Closure/attestation letters (no finding IDs), DOCX/PDF sha storage, SARIF struct
 - KPI tiles show open counts, so report QA raises no `severity_total_mismatch` even with a closed finding.
 - The findings table has fixed column widths, and WeasyPrint gets the in-cell wrapping rule.
 - Rows sort by severity, then report order.
-- The report has no evidence, methodology, compliance or chart markup.
+- The report has a Contents list and the twelve numbered sections in order; signing fills its Document control QA and signer cells.
+- Automated runs are summarised as case counts (skipped or deferred count as not tested) with no images.
+- WeasyPrint gets a Contents list built from the section headings, with page numbers.
+- The report has no evidence images, PoC pairs, per-finding cards, compliance or chart markup.
 - Each `F-n` ID and title matches the technical report.
 - The plain (unbranded) view drops the logo and the Attestra footer but keeps the list.
 
