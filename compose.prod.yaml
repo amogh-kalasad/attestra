@@ -21,6 +21,15 @@
 #   re-declare group_add here — Compose merges lists and duplicate GIDs fail validation)
 # - hardens the API filesystem (read-only root + tmpfs /tmp)
 #
+# UI static assets are not bind-mounted here either: brand marks, fonts, icons,
+# and CSS/JS come from the same image package-data + `_STATIC_FILES` allow-list
+# as compose.yaml (rebuild api after static changes).
+#
+# AASI shared env: install on the EC2 host at /opt/attestra/runtime (Node 22 +
+# Promptfoo 0.127.x), set ATTESTRA_DOCKER_HOST_SHARED_ENV_DIR and
+# ATTESTRA_SHARED_ENV_ROOT in `.env`, then recreate api/workers so the bind
+# mount from compose.yaml is live. Keep ATTESTRA_AASI=off until verified.
+#
 # Do not use this overlay for the local Windows/macOS lab; keep plain `compose.yaml` there.
 
 services:

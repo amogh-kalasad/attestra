@@ -88,9 +88,9 @@ def test_check_node_and_promptfoo(shared_root, monkeypatch):
         out.returncode = 0
         out.stderr = ""
         if "node" in Path(argv[0]).name.lower():
-            out.stdout = "v20.11.1\n"
+            out.stdout = "v22.24.0\n"
         else:
-            out.stdout = "0.118.5\n"
+            out.stdout = "0.127.0\n"
         return out
 
     monkeypatch.setattr(
@@ -98,9 +98,9 @@ def test_check_node_and_promptfoo(shared_root, monkeypatch):
         fake_run,
     )
     node = check_node(env=shared_root)
-    assert node.ok and node.installed == "20.11.1"
+    assert node.ok and node.installed == "22.24.0"
     pf = check_promptfoo(env=shared_root)
-    assert pf.ok and pf.installed == "0.118.5"
+    assert pf.ok and pf.installed == "0.127.0"
 
 
 def test_check_all_keys(shared_root, monkeypatch):
@@ -110,9 +110,9 @@ def test_check_all_keys(shared_root, monkeypatch):
         out.stderr = ""
         name = Path(argv[0]).name.lower()
         if "node" in name:
-            out.stdout = "v20.0.0\n"
+            out.stdout = "v22.0.0\n"
         elif "promptfoo" in name:
-            out.stdout = "0.118.0\n"
+            out.stdout = "0.127.0\n"
         else:
             # shared python -c metadata
             pkg = argv[-1]
@@ -140,9 +140,9 @@ def test_health_report_no_docker(shared_root, monkeypatch):
         out.stderr = ""
         name = Path(argv[0]).name.lower()
         if "node" in name:
-            out.stdout = "v20.5.0\n"
+            out.stdout = "v22.5.0\n"
         elif "promptfoo" in name:
-            out.stdout = "0.118.9\n"
+            out.stdout = "0.127.9\n"
         else:
             pkg = argv[-1]
             pins = {"garak": "0.17.1", "safelabs-eval": "0.12.0", "pyrit": "1.2.1"}
@@ -173,7 +173,7 @@ def test_health_report_flags_extra_venv(shared_root):
 def test_manifest_roundtrip(shared_root):
     path = write_manifest(
         "install",
-        {"garak": "0.17.1", "promptfoo": "0.118.5"},
+        {"garak": "0.17.1", "promptfoo": "0.127.0"},
         env=shared_root,
     )
     assert path.parent == shared_root.manifests

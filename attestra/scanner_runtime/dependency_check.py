@@ -107,7 +107,7 @@ def check_python_package(
 
 
 def check_node(*, env: SharedEnvironment | None = None) -> PackageStatus:
-    """Check Node major version under ``tools/node`` against the 20.x pin."""
+    """Check Node major version under ``tools/node`` against the 22.x pin."""
     shared = env or resolve_shared_env()
     node = shared.node
     if not node.is_file():
@@ -154,7 +154,7 @@ def check_node(*, env: SharedEnvironment | None = None) -> PackageStatus:
 
 
 def check_promptfoo(*, env: SharedEnvironment | None = None) -> PackageStatus:
-    """Check Promptfoo CLI version (npm) against ~0.118.x."""
+    """Check Promptfoo CLI version (npm) against ~0.127.x."""
     shared = env or resolve_shared_env()
     try:
         cli = require_promptfoo(shared)
@@ -206,7 +206,7 @@ def check_promptfoo(*, env: SharedEnvironment | None = None) -> PackageStatus:
 def _parse_promptfoo_version(raw: str) -> str | None:
     if not raw:
         return None
-    # Common forms: "0.118.12", "promptfoo/0.118.12", first token with digits.
+    # Common forms: "0.127.0", "promptfoo/0.127.0", first token with digits.
     for token in raw.replace(",", " ").split():
         cleaned = token.strip().lstrip("vV")
         if cleaned and cleaned[0].isdigit() and "." in cleaned:

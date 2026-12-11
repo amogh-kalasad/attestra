@@ -12,6 +12,17 @@
 # Docs:   docs/DOCKER_DEPLOYMENT_GUIDE.md, docs/EC2_DOCKER_PRODUCTION.md,
 #         docs/mongodb_migration/ATLAS_MIGRATION_RUNBOOK.md
 #
+# UI static assets (CSS/JS/fonts, /static/brand/* marks + login shield, Lucide SVGs,
+# vendor docs assets, samples) ship inside the api/worker image via setuptools
+# package-data in pyproject.toml. Runtime serving is the allow-list in
+# attestra/web/ui.py `_STATIC_FILES` (no host bind-mount of web/static).
+#
+# AASI V5.1 shared env (Garak/Promptfoo/SafeLabs/PyRIT): install on the host under
+# ATTESTRA_DOCKER_HOST_SHARED_ENV_DIR (EC2: /opt/attestra/runtime), bind-mount into
+# api/workers at /opt/attestra/runtime, and set ATTESTRA_SHARED_ENV_ROOT to that
+# in-container path. Keep ATTESTRA_AASI=off until the shared env is healthy.
+# Docs: docs/ai_security/AASI_DEPLOYMENT_RUNBOOK.md, AASI_V51_INSTALL.md.
+#
 # Scanner digests (ZAP/Nuclei/testssl/Naabu): defaults match docker/scanner-digests.env.
 # Override via root `.env`. One-shot `scanner-pull` validates + pulls them on up.
 #
@@ -110,6 +121,9 @@ services:
       # AI Narratives bootstrap (default off). Prefer UI Settings → AI provider for keys.
       # Other ATTESTRA_AI_* values still load from optional env_file .env when present.
       ATTESTRA_AI_NARRATIVES: ${ATTESTRA_AI_NARRATIVES:-off}
+      # AASI V5.1: native shared env (host install + bind mount below). Off until ready.
+      ATTESTRA_AASI: ${ATTESTRA_AASI:-off}
+      ATTESTRA_SHARED_ENV_ROOT: ${ATTESTRA_SHARED_ENV_ROOT:-/opt/attestra/runtime}
       ATTESTRA_CREDENTIAL_FERNET_KEY: ${ATTESTRA_CREDENTIAL_FERNET_KEY:-}
       ATTESTRA_API_KEY_PEPPER: ${ATTESTRA_API_KEY_PEPPER:-attestra-dev-pepper-change-me}
       ATTESTRA_INITIAL_TEST_RUN_CREDITS: ${ATTESTRA_INITIAL_TEST_RUN_CREDITS:-10}
@@ -194,6 +208,8 @@ services:
     volumes:
       # Bind mount so nested scanner `docker run -v` can use ATTESTRA_DOCKER_HOST_DATA_DIR.
       - ${ATTESTRA_DOCKER_HOST_DATA_DIR:-./data}:/data
+      # AASI V5.1 shared env (Node 22 + Promptfoo npm + Python scanners). Host install path.
+      - ${ATTESTRA_DOCKER_HOST_SHARED_ENV_DIR:-./.attestra-runtime}:/opt/attestra/runtime
     healthcheck:
       test: ["CMD", "attestra", "healthcheck", "--role", "api"]
       interval: 30s
@@ -287,6 +303,9 @@ services:
       ATTESTRA_LICENSE_POLICY: ${ATTESTRA_LICENSE_POLICY:-}
       ATTESTRA_AUTH_WEB_ENABLED: ${ATTESTRA_AUTH_WEB_ENABLED:-0}
       ATTESTRA_AI_NARRATIVES: ${ATTESTRA_AI_NARRATIVES:-off}
+      # AASI V5.1: native shared env (host install + bind mount below). Off until ready.
+      ATTESTRA_AASI: ${ATTESTRA_AASI:-off}
+      ATTESTRA_SHARED_ENV_ROOT: ${ATTESTRA_SHARED_ENV_ROOT:-/opt/attestra/runtime}
       ATTESTRA_CREDENTIAL_FERNET_KEY: ${ATTESTRA_CREDENTIAL_FERNET_KEY:-}
       ATTESTRA_API_KEY_PEPPER: ${ATTESTRA_API_KEY_PEPPER:-attestra-dev-pepper-change-me}
       ATTESTRA_INITIAL_TEST_RUN_CREDITS: ${ATTESTRA_INITIAL_TEST_RUN_CREDITS:-10}
@@ -377,6 +396,8 @@ services:
         condition: service_completed_successfully
     volumes:
       - ${ATTESTRA_DOCKER_HOST_DATA_DIR:-./data}:/data
+      # AASI V5.1 shared env (Node 22 + Promptfoo + Python AI scanners).
+      - ${ATTESTRA_DOCKER_HOST_SHARED_ENV_DIR:-./.attestra-runtime}:/opt/attestra/runtime
       # Dev/compose only: lets the worker docker-run scanner containers on the host engine.
       # Tradeoff: grants the worker Docker control on the host — do not copy this into production.
       - /var/run/docker.sock:/var/run/docker.sock
@@ -435,6 +456,9 @@ services:
       ATTESTRA_LICENSE_POLICY: ${ATTESTRA_LICENSE_POLICY:-}
       ATTESTRA_AUTH_WEB_ENABLED: ${ATTESTRA_AUTH_WEB_ENABLED:-0}
       ATTESTRA_AI_NARRATIVES: ${ATTESTRA_AI_NARRATIVES:-off}
+      # AASI V5.1: native shared env (host install + bind mount below). Off until ready.
+      ATTESTRA_AASI: ${ATTESTRA_AASI:-off}
+      ATTESTRA_SHARED_ENV_ROOT: ${ATTESTRA_SHARED_ENV_ROOT:-/opt/attestra/runtime}
       ATTESTRA_CREDENTIAL_FERNET_KEY: ${ATTESTRA_CREDENTIAL_FERNET_KEY:-}
       ATTESTRA_API_KEY_PEPPER: ${ATTESTRA_API_KEY_PEPPER:-attestra-dev-pepper-change-me}
       ATTESTRA_INITIAL_TEST_RUN_CREDITS: ${ATTESTRA_INITIAL_TEST_RUN_CREDITS:-10}
@@ -517,6 +541,8 @@ services:
         condition: service_completed_successfully
     volumes:
       - ${ATTESTRA_DOCKER_HOST_DATA_DIR:-./data}:/data
+      # AASI V5.1 shared env (Node 22 + Promptfoo + Python AI scanners).
+      - ${ATTESTRA_DOCKER_HOST_SHARED_ENV_DIR:-./.attestra-runtime}:/opt/attestra/runtime
       - /var/run/docker.sock:/var/run/docker.sock
     command: ["attestra", "worker"]
     healthcheck:

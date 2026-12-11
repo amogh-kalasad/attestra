@@ -24,8 +24,8 @@ Companions: [`AASI_V51_INSTALL.md`](./AASI_V51_INSTALL.md), [`AASI_DEPENDENCY_AN
 | OpenAI SDK | pip | `openai>=3,<4` | Required by PyRIT; preferred in shared env |
 | Anthropic SDK | pip | `anthropic>=0.40.0,<1.0.0` | Garak generators (non-OpenAI) |
 | LiteLLM | pip | `litellm>=1.84.0` | Garak generators / routing |
-| Promptfoo | npm | `promptfoo@0.118.17` | npm (`engines.node: >=20.0.0`) |
-| Node.js | portable | `20.20.2` (LTS Iron) | nodejs.org dist |
+| Promptfoo | npm | `promptfoo@0.127.0` | npm (`engines.node: >=22.22.2 <23`) |
+| Node.js | portable | `22.24.0` (LTS Jod) | nodejs.org dist |
 
 `ai-scanners` extras list (exact — **no garak**; installer stages garak separately):
 

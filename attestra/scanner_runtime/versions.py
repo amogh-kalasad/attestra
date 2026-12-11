@@ -1,7 +1,7 @@
 """Supported version pins for the AASI V5.1 shared scanner runtime.
 
 Python scanners (garak, safelabs-eval, pyrit) install into the single shared
-venv. Promptfoo is Node/npm under the same root — never pip. Node is 20.x.
+venv. Promptfoo is Node/npm under the same root — never pip. Node is 22.x.
 """
 
 from __future__ import annotations
@@ -13,9 +13,9 @@ PYTHON_PACKAGE_PINS: dict[str, str] = {
     "pyrit": "1.2.1",
 }
 
-# Semver-ish ranges: ~0.118.x means 0.118.*; 20.x means major 20.
-PROMPTFOO_PIN = "~0.118.x"
-NODE_PIN = "20.x"
+# Semver-ish ranges: ~0.127.x means 0.127.*; 22.x means major 22.
+PROMPTFOO_PIN = "~0.127.x"
+NODE_PIN = "22.x"
 
 SUPPORTED: dict[str, str] = {
     **PYTHON_PACKAGE_PINS,
@@ -38,7 +38,7 @@ def version_matches(installed: str | None, expected: str) -> bool:
     """Return True when ``installed`` satisfies the pin in ``expected``.
 
     Exact pins compare equality after stripping a leading ``v``. Range pins:
-    ``~0.118.x`` / ``0.118.x`` match major.minor; ``20.x`` matches major only.
+    ``~0.127.x`` / ``0.127.x`` match major.minor; ``22.x`` matches major only.
     """
     if not installed:
         return False
@@ -47,7 +47,7 @@ def version_matches(installed: str | None, expected: str) -> bool:
     if exp.startswith("~"):
         exp = exp[1:]
     if exp.endswith(".x"):
-        prefix = exp[:-2]  # "0.118" or "20"
+        prefix = exp[:-2]  # "0.127" or "22"
         parts_exp = prefix.split(".")
         parts_got = got.split(".")
         if len(parts_exp) == 1:

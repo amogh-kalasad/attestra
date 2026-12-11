@@ -86,9 +86,9 @@ def test_promptfoo_version_probe_mocked(monkeypatch):
 
     monkeypatch.setattr(
         "attestra.scanner_runtime.check_promptfoo",
-        lambda: _pkg_status("promptfoo", "0.118.12"),
+        lambda: _pkg_status("promptfoo", "0.127.0"),
     )
-    assert PromptfooAdapter().version() == "promptfoo 0.118.12"
+    assert PromptfooAdapter().version() == "promptfoo 0.127.0"
 
 
 # @lat: [[tests#Gap 10 report stack versions#Safelabs version probe mocked]]

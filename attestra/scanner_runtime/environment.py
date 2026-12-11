@@ -249,7 +249,7 @@ def require_promptfoo(env: SharedEnvironment | None = None) -> Path:
         raise SharedEnvError(
             f"promptfoo CLI not found under {shared.npm}; "
             "install promptfoo with npm into the shared root "
-            f"(expected ~0.118.x). Path tried: {cli}"
+            f"(expected ~0.127.x). Path tried: {cli}"
         )
     return cli
 

@@ -1,49 +1,49 @@
 # Attestra runtime requirements.
 # Kept in sync with pyproject.toml [project].dependencies (+ common [dev] tools).
-# Floors refreshed from PyPI (2026-11-10). Install runtime:  pip install -r requirements.txt
+# Floors refreshed from PyPI (2026-12-12). Install runtime:  pip install -r requirements.txt
 # Prefer editable install for development:  pip install -e ".[dev]"
 
-fastapi>=0.162.3
-uvicorn>=0.54.0
-sqlalchemy>=2.1.8
-pydantic>=2.14.3
+fastapi>=0.167.0
+uvicorn>=0.56.0
+sqlalchemy>=2.1.10
+pydantic>=2.14.4
 jinja2>=3.1.6
-pyyaml>=6.0.3
-python-multipart>=0.0.33
-cryptography>=50.0.2
+pyyaml>=6.0.4
+python-multipart>=0.0.34
+cryptography>=51.0.1
 dnspython>=2.9.2
 defusedxml>=0.7.1
-xhtml2pdf>=0.2.28
+xhtml2pdf>=0.2.29
 python-docx>=1.2.0
 openpyxl>=3.1.5
 # MongoDB persistence (pymongo + bson + gridfs).
-pymongo>=4.19.0
+pymongo>=4.20.3
 # Kubernetes scanner runtime talks to the API server over HTTPS (attestra/runner/k8s_jobs.py).
 # Also listed in the [dev] extra (test client).
-httpx>=0.28.1
+httpx>=0.29.0
 # The following are also exposed as named extras (oidc/docs/s3/screenshots/temporal)
 # so existing pip install -e ".[name]" commands keep working. Code still ImportError-guards
 # several of them, but they are core [project].dependencies (same pins as pyproject.toml).
-authlib>=1.9.5
+authlib>=1.9.11
 docxtpl>=0.20.2
 weasyprint>=70.0
-boto3>=1.43.127
+boto3>=1.44.23
 Pillow>=13.0.0
-temporalio>=1.35.0
+temporalio>=1.38.0
 
 # Development and tests (pyproject [dev] extra)
 pytest>=9.2.0
-pytest-xdist>=3.8.0
-httpx2>=2.16.0
-ruff>=0.17.4
+pytest-xdist>=3.9.0
+httpx2>=2.18.1
+ruff>=0.17.7
 
 # Remaining optional extras (uncomment, or: pip install -e ".[name]").
 # Code imports these behind feature flags / ImportError guards.
-# playwright>=1.65.0                                        # playwright extra; auth_web crawl / browser capture
-# opentelemetry-api>=1.45.2                                 # observability
-# opentelemetry-sdk>=1.45.2
-# opentelemetry-instrumentation-fastapi>=0.66b2
-# opentelemetry-exporter-otlp-proto-http>=1.45.2
+# playwright>=1.66.0                                        # playwright extra; auth_web crawl / browser capture
+# opentelemetry-api>=1.46.1                                 # observability
+# opentelemetry-sdk>=1.46.1
+# opentelemetry-instrumentation-fastapi>=0.67b1
+# opentelemetry-exporter-otlp-proto-http>=1.46.1
 
 # AI Narratives (optional report drafts, Step 8.5) use stock deps above
 # (cryptography for Fernet keys; HTTP via attestra/ai_providers.py).
@@ -65,7 +65,7 @@ ruff>=0.17.4
 # litellm>=1.84.0
 # garak==0.17.1  # installer: pip install --no-deps (REST/Anthropic/LiteLLM)
 # Promptfoo is an npm package (not pip). Pin lives in runtime/npm/package.json
-# (promptfoo@0.118.17). Install under ATTESTRA_SHARED_ENV_ROOT/npm via
+# (promptfoo@0.127.0, Node >=22.22.2 <23). Install under ATTESTRA_SHARED_ENV_ROOT/npm via
 # scripts/aasi/install_shared_env.py — never add promptfoo to this pip file.
 
 # Removed vs pre-Mongo requirements (no longer used at runtime):

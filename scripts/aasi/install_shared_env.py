@@ -34,8 +34,9 @@ DEFAULT_LOCAL_ROOT = REPO_ROOT / ".attestra-runtime"
 COMMITTED_PACKAGE_JSON = REPO_ROOT / "runtime" / "npm" / "package.json"
 
 # Pinned for V5.1 (see docs/ai_security/AASI_V51_DEPENDENCIES.md).
-NODE_VERSION = "20.20.2"
-PROMPTFOO_VERSION = "0.118.17"
+# Promptfoo >=0.125 needs Node ^22.22.2; pin Node 22 LTS (Jod) + promptfoo 0.127.0.
+NODE_VERSION = "22.24.0"
+PROMPTFOO_VERSION = "0.127.0"
 # Prefer openai 3.x for PyRIT. Garak is installed with --no-deps (REST/Anthropic/LiteLLM).
 OPENAI_PIN = "openai>=3,<4"
 ANTHROPIC_PIN = "anthropic>=0.40.0,<1.0.0"
@@ -408,7 +409,7 @@ def download_node(root: Path, *, force: bool) -> None:
     except Exception as exc:  # noqa: BLE001 — surface actionable install failure
         raise SystemExit(
             f"Node auto-download failed ({exc}).\n"
-            "On Windows, install Node 20 LTS manually into the shared root:\n"
+            "On Windows, install Node 22 LTS manually into the shared root:\n"
             f"  1. Download https://nodejs.org/dist/v{NODE_VERSION}/node-v{NODE_VERSION}-win-x64.zip\n"
             f"  2. Extract so that {root / 'tools' / 'node' / 'node.exe'} exists\n"
             "  3. Re-run: python scripts/aasi/install_shared_env.py --skip-python --promptfoo-only\n"
@@ -432,7 +433,7 @@ def install_promptfoo(root: Path) -> int:
     env["npm_config_cache"] = str(root / "cache" / "npm")
     (root / "cache" / "npm").mkdir(parents=True, exist_ok=True)
     # Windows npm.cmd / node-gyp resolve `node` from PATH. System Node (e.g. 24)
-    # breaks better-sqlite3 prebuilds for the pinned Promptfoo Node 20 engine.
+    # can break better-sqlite3 prebuilds for the pinned Promptfoo Node 22 engine.
     bdir = str(node_bin_dir(root))
     path_sep = ";" if platform.system() == "Windows" else ":"
     env["PATH"] = bdir + path_sep + env.get("PATH", "")

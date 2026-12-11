@@ -118,6 +118,12 @@ ATTESTRA_DOCKER_HOST_DATA_DIR=/opt/attestra/data
 ATTESTRA_DATA_DIR=/data
 ATTESTRA_AUTH_SECRET_DIR=/data/auth-secrets
 
+# AASI V5.1 (optional): host shared env bind-mounted into api/workers.
+# Install first (Node 22.24.0 + promptfoo@0.127.0), keep ATTESTRA_AASI=off until verified.
+ATTESTRA_DOCKER_HOST_SHARED_ENV_DIR=/opt/attestra/runtime
+ATTESTRA_SHARED_ENV_ROOT=/opt/attestra/runtime
+# ATTESTRA_AASI=off
+
 ATTESTRA_MONGODB_URI=mongodb+srv://...
 ATTESTRA_MONGODB_DB=attestra
 ATTESTRA_STORAGE=mongo

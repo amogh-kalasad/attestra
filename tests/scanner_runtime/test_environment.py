@@ -41,13 +41,13 @@ def test_supported_pins():
     assert SUPPORTED["garak"] == "0.17.1"
     assert SUPPORTED["safelabs-eval"] == "0.12.0"
     assert SUPPORTED["pyrit"] == "1.2.1"
-    assert SUPPORTED["promptfoo"] == "~0.118.x"
-    assert SUPPORTED["node"] == "20.x"
+    assert SUPPORTED["promptfoo"] == "~0.127.x"
+    assert SUPPORTED["node"] == "22.x"
     assert version_matches("0.17.1", "0.17.1")
-    assert version_matches("0.118.7", "~0.118.x")
-    assert version_matches("v20.11.1", "20.x")
-    assert not version_matches("0.119.0", "~0.118.x")
-    assert not version_matches("18.20.0", "20.x")
+    assert version_matches("0.127.0", "~0.127.x")
+    assert version_matches("v22.24.0", "22.x")
+    assert not version_matches("0.128.0", "~0.127.x")
+    assert not version_matches("20.20.2", "22.x")
 
 
 def test_resolve_uses_env_var_and_layout(tmp_path: Path, monkeypatch):

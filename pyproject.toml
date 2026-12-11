@@ -9,46 +9,46 @@ description = "Attestra: security testing evidence, OWASP-aligned findings and c
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-  "fastapi>=0.162.3",
-  "uvicorn>=0.54.0",
-  "sqlalchemy>=2.1.8",
-  "pydantic>=2.14.3",
+  "fastapi>=0.167.0",
+  "uvicorn>=0.56.0",
+  "sqlalchemy>=2.1.10",
+  "pydantic>=2.14.4",
   "jinja2>=3.1.6",
-  "pyyaml>=6.0.3",
-  "python-multipart>=0.0.33",
-  "cryptography>=50.0.2",
+  "pyyaml>=6.0.4",
+  "python-multipart>=0.0.34",
+  "cryptography>=51.0.1",
   "dnspython>=2.9.2",
   "defusedxml>=0.7.1",
   # Pure-Python PDF engine so report PDFs work on a fresh install (Windows included).
-  "xhtml2pdf>=0.2.28",
+  "xhtml2pdf>=0.2.29",
   "python-docx>=1.2.0",
   "openpyxl>=3.1.5",
   # MongoDB persistence; SQLAlchemy remains as the MongoSession schema/query builder only.
-  "pymongo>=4.19.0",
+  "pymongo>=4.20.3",
   # Kubernetes scanner runtime talks to the API server over HTTPS (attestra/runner/k8s_jobs.py).
-  "httpx>=0.28.1",
-  "authlib>=1.9.5",
-  "docxtpl>=0.20.2", 
+  "httpx>=0.29.0",
+  "authlib>=1.9.11",
+  "docxtpl>=0.20.2",
   "weasyprint>=70.0",
-  "boto3>=1.43.127",
+  "boto3>=1.44.23",
   "Pillow>=13.0.0",
-  "temporalio>=1.35.0"
+  "temporalio>=1.38.0"
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2.0", "pytest-xdist>=3.8.0", "httpx>=0.28.1", "httpx2>=2.16.0", "ruff>=0.17.4"]
-oidc = ["authlib>=1.9.5"]
+dev = ["pytest>=9.2.0", "pytest-xdist>=3.9.0", "httpx>=0.29.0", "httpx2>=2.18.1", "ruff>=0.17.7"]
+oidc = ["authlib>=1.9.11"]
 docs = ["docxtpl>=0.20.2", "weasyprint>=70.0"]
-s3 = ["boto3>=1.43.127"]
+s3 = ["boto3>=1.44.23"]
 screenshots = ["Pillow>=13.0.0"]
-temporal = ["temporalio>=1.35.0"]
+temporal = ["temporalio>=1.38.0"]
 # auth_web crawl / automated_vapt browser capture (ImportError-guarded).
-playwright = ["playwright>=1.65.0"]
+playwright = ["playwright>=1.66.0"]
 observability = [
-  "opentelemetry-api>=1.45.2",
-  "opentelemetry-sdk>=1.45.2",
-  "opentelemetry-instrumentation-fastapi>=0.66b2",
-  "opentelemetry-exporter-otlp-proto-http>=1.45.2",
+  "opentelemetry-api>=1.46.1",
+  "opentelemetry-sdk>=1.46.1",
+  "opentelemetry-instrumentation-fastapi>=0.67b1",
+  "opentelemetry-exporter-otlp-proto-http>=1.46.1",
 ]
 # AASI V5.1 native AI scanners (shared env only). Promptfoo is npm, not listed here.
 # Prefer openai 3.x for PyRIT. Garak is NOT in this extra — install_shared_env.py

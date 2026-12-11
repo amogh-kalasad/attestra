@@ -480,7 +480,12 @@ templates.env.globals["current_year"] = _current_year
 
 @router.get("/static/{name:path}", include_in_schema=False)
 def static_asset(name: str):
-    """Serve allow-listed UI stylesheet, fonts, sample downloads, and email hero (same origin for CSP)."""
+    """Serve allow-listed UI CSS/JS, fonts, brand marks, samples, and email hero (same-origin CSP).
+
+    Docker/Compose images include these paths via setuptools package-data
+    (`web/static/brand/*`, fonts, icons, vendor, samples); only names in
+    `_STATIC_FILES` are served at runtime.
+    """
     path = _STATIC_FILES.get(name)
     if path is None or not path.is_file():
         raise HTTPException(status_code=404)

@@ -25,8 +25,13 @@ Set a single managed root (example):
 
 ```bash
 export ATTESTRA_SHARED_ENV_ROOT=/opt/attestra/runtime
-# Also set in deployment .env / secrets — see .env.example
+# Also set in deployment .env / secrets — see .env.example / .env.production.example
+# Compose: ATTESTRA_DOCKER_HOST_SHARED_ENV_DIR=/opt/attestra/runtime
+#          ATTESTRA_SHARED_ENV_ROOT=/opt/attestra/runtime
+# (api/worker/worker-2 bind-mount the host dir at /opt/attestra/runtime)
 ```
+
+On EC2 Compose, install the shared env **on the host** at `/opt/attestra/runtime` (Linux Node 22 + npm Promptfoo), then recreate api/workers so the bind mount is live. Container uid is `10001` — make the tree readable/executable by that user (for example `sudo chown -R 10001:10001 /opt/attestra/runtime` after install, or group-readable).
 
 Expected layout under that root (one Python venv only; Node/npm for Promptfoo):
 

@@ -10,7 +10,7 @@ One shared runtime root for AI scanners (Garak, SafeLabs, PyRIT, Promptfoo). No 
 | Path | Purpose |
 | --- | --- |
 | `venv/` | Single shared Python virtualenv |
-| `tools/node/` | Node 20.x binary tree |
+| `tools/node/` | Node 22.x binary tree |
 | `npm/` | npm prefix (Promptfoo CLI lives here) |
 | `manifests/` | Install / version manifests (JSON) |
 | `logs/` | Runtime logs |
@@ -26,8 +26,8 @@ Windows paths use `venv/Scripts/python.exe` and `promptfoo.cmd`. POSIX uses `ven
 | garak | `0.17.1` | shared venv (pip) |
 | safelabs-eval | `0.12.0` | shared venv (pip) |
 | pyrit | `1.2.1` | shared venv (pip) |
-| promptfoo | `~0.118.x` | shared npm (Node — **not** pip) |
-| node | `20.x` | `tools/node` |
+| promptfoo | `~0.127.x` | shared npm (Node — **not** pip) |
+| node | `22.x` | `tools/node` |
 
 ## Absolute rules
 

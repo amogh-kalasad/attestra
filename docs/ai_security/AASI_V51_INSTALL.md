@@ -7,8 +7,8 @@ Operator steps to create **one** shared runtime root for Attestra + native AI sc
 ```text
 $ATTESTRA_SHARED_ENV_ROOT/          # default local: <repo>/.attestra-runtime
 ├── venv/                           # ONLY Python virtualenv
-├── tools/node/                     # Node 20.20.2 LTS (Iron)
-├── npm/                            # promptfoo@0.118.17 (+ lock after install)
+├── tools/node/                     # Node 22.24.0 LTS (Jod)
+├── npm/                            # promptfoo@0.127.0 (+ lock after install)
 ├── manifests/                      # python-runtime.json, garak/safelabs/pyrit/promptfoo.json
 ├── logs/
 ├── cache/
@@ -56,7 +56,7 @@ What it does:
    - `pip install garak==0.17.1 --no-deps`
    - Garak support deps from METADATA (openai excluded), then re-pin openai 3.x
    - import verification; `pip check` may WARN on the known garak↔openai mismatch (accepted)
-4. Attempts Node 20.20.2 portable download into `tools/node` (see Windows note below).
+4. Attempts Node 22.24.0 portable download into `tools/node` (see Windows note below).
 5. Copies committed `runtime/npm/package.json` → `<root>/npm/package.json` and runs `npm install`.
 6. Writes manifests under `<root>/manifests/`.
 7. Never creates a second venv; never docker-pulls.
@@ -138,7 +138,7 @@ python scripts/aasi/install_promptfoo_npm.py
 
 1. Download the official zip (x64 example):
 
-   `https://nodejs.org/dist/v20.20.2/node-v20.20.2-win-x64.zip`
+   `https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip`
 
 2. Extract so the shared root contains:
 
@@ -147,7 +147,7 @@ python scripts/aasi/install_promptfoo_npm.py
    <SHARED_ENV_ROOT>\tools\node\npm.cmd
    ```
 
-   (If the zip has a single top folder `node-v20.20.2-win-x64`, move its contents into `tools\node\`.)
+   (If the zip has a single top folder `node-v22.24.0-win-x64`, move its contents into `tools\node\`.)
 
 3. Install Promptfoo from the committed pin:
 
@@ -166,7 +166,7 @@ python scripts/aasi/install_promptfoo_npm.py
    python scripts\aasi\install_promptfoo_npm.py --skip-node
    ```
 
-If `npm install` fails with `better-sqlite3` / `node-gyp` / Visual Studio errors while reporting **Node 24** (or any version other than **v20.20.2**), a system Node on `PATH` is winning over the shared `tools\node`. The installer now prepends the shared Node directory for `npm install`. Clean and retry:
+If `npm install` fails with `better-sqlite3` / `node-gyp` / Visual Studio errors while reporting **Node 24** (or any version other than **v22.24.0**), a system Node on `PATH` is winning over the shared `tools\node`. The installer now prepends the shared Node directory for `npm install`. Clean and retry:
 
 ```powershell
 Remove-Item -Recurse -Force .\.attestra-runtime\npm\node_modules -ErrorAction SilentlyContinue
@@ -183,7 +183,7 @@ Verify with the shared Node binary (do not rely on a bare `promptfoo.cmd` while 
 Verify:
 
 ```powershell
-& "$root\tools\node\node.exe" --version    # expect v20.20.2
+& "$root\tools\node\node.exe" --version    # expect v22.24.0
 & "$root\npm\node_modules\.bin\promptfoo.cmd" --version
 ```
 
@@ -192,7 +192,7 @@ Verify:
 "$ATTESTRA_SHARED_ENV_ROOT/npm/node_modules/.bin/promptfoo" --version
 ```
 
-Committed pin file: `runtime/npm/package.json` → `"promptfoo": "0.118.17"` (Node engine `>=20 <21`). Newer Promptfoo lines (for example 0.125.x) require Node **≥22.22.0**; do not bump the npm pin without also bumping Node and re-testing.
+Committed pin file: `runtime/npm/package.json` → `"promptfoo": "0.127.0"` (Node engine `>=22.22.2 <23`, shared Node **22.24.0** LTS Jod). Keep Node and Promptfoo pins in sync when bumping.
 
 ## What not to do
 
